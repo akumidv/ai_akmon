@@ -137,6 +137,7 @@ inside each project's own forge-workspace. The vocabulary maps one-to-one onto t
 | **AItna** (Αἴτνη) — the volcano the forge sits under | each project's **dev-layer workspace** — the fire where the project is built; begins with **ai** | `_aitna/` |
 | **akmon** (ἄκμων) — the AnvIl in the forge | this **shared standard/engine**, mounted inside the workspace | `akmon` / repo `ai_akmon`, at `_aitna/akmon/` |
 | **Kyklōpes** (Κύκλωπες) — Zeus's smiths | the **delegates** — the `k-` prefix (`k_explorer`, `k_implementer`, …) | `k_*` (prefix kept) |
+| **Mētis** (Μῆτις) — the counsel Zeus swallowed, so that it spoke from inside him | the **decision module**: it answers its host's questions from inside it and learns from what was proven — its material passes from `doxa` (opinion) to `episteme` (knowledge) | `metis` |
 
 Containment is literal: the anvil sits **inside** the volcano-forge, exactly as `akmon/`
 sits inside `_aitna/`; the `k-` prefix of the delegates reads as *Kyklōpes*, the myth gloss of the delegates only

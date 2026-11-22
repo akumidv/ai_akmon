@@ -37,7 +37,7 @@ Drawn from the Google Python Style Guide and read for any language; a language's
   it is not; the language's checked rules set the number.
 - **Names say what a thing is**, without abbreviations and without its type.
 - **The public surface is documented; comments say why, not what.** An error message states the
-  condition that failed and names the value.
+  condition that failed, names the value and says what fixes it.
 - **A TODO carries a tracker link:** `TODO: <link> - <what>`.
 - **Be consistent with the surrounding code** (§ Reuse over re-implementation).
 

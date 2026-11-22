@@ -80,7 +80,7 @@ words and not a hard cap, for example `roadmap skill › hand-run trunk › plan
   owner's requirement for the owner's view; its worth for the model is part of the with-and-without
   digest measurement, not an assumption.
 
-Where the label comes from is open (**D-FOCUS-LABEL**):
+Where the label comes from is decided (**D-FOCUS-LABEL**, decided under [Open](#open); the table is the reasoning for it):
 
 | Source | Pro | Con |
 |---|---|---|
@@ -157,7 +157,7 @@ Rules:
 - **One screen, no dates.** A set longer than the screen is cut at a whole row with the overflow
   named, as in the view.
 - **The set is chosen, not the whole backlog:** the trunk of a goal, the athlos of one ergon, or the
-  ids the owner names (**D-A50-STATUS-SET**: which of these is the default).
+  ids the owner names (**D-A50-STATUS-SET** decided (b): the athloses of the active ergon are the default).
 - **Code prints the skeleton** — ids, labels, marks, remaining athlos, codes, holders. The orchestrator
   may rewrite the *What remains* prose in the owner's language when it renders the table in a reply;
   it adds no state the skeleton lacks.
@@ -277,8 +277,8 @@ branches                      ├── C153 annotation proposals ────�
 - **D-EDGE-FIELD** — whether a structured dependency field is ever added to the task row; not
   needed for the trunk, because the unparsed list measures how much the free-text parse misses.
 - **D-A59-REQ** — the requirements for the sessions branch.
-- **D-A50-STATUS-SET** — which set the [status table](#the-status-table--a-report-variant-for-the-owner)
-  covers when the owner names none: the trunk of the picked goal, the athlos of the active ergon, or
-  every active row with an ergon folder.
+- **D-A50-STATUS-SET** — decided (b): when the owner names none, the [status table](#the-status-table--a-report-variant-for-the-owner)
+  covers the athloses of the active ergon. The other sets (the trunk of the picked goal, every active row with
+  an ergon folder) stay available by name.
 - The answer-form conflict to settle in A58: C79's frontmatter rule asks for a result-first
   description, A56 point 3 for "Use this skill when…"; one form has to own it.

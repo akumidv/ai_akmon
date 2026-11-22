@@ -1,0 +1,34 @@
+# An unknown dispatch id is refused in one line, naming the dispatches that fit the operation
+# (ADR 0034/D01, the design's R1). Nothing is launched.
+id = "tools/dispatch-unknown-id"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:model_routing/dispatch"]
+
+[fixture.tree_files]
+"tools/model_routing/dispatches.json" = '''
+{
+  "dispatches": [
+    {
+      "id": "review-codex-auditor",
+      "operation": "review",
+      "role": "auditor",
+      "carrier": "codex",
+      "model": "sol",
+      "effort": null,
+      "write": false,
+      "data_classes": ["public", "internal"],
+      "recipient_classes": ["local", "team"]
+    }
+  ]
+}
+'''
+
+[run]
+tool = "model_routing/dispatch"
+argv = ["select", "--operation", "review", "--mode", "named", "--id", "nope"]
+
+[expected]
+exit = 1
+stderr = "dispatch: no dispatch 'nope'; the dispatches that fit 'review' are: review-codex-auditor\n"
+stdout = ""

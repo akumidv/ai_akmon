@@ -1,0 +1,35 @@
+# Automatic selection without a fresh passing score row is a typed no-route that names the check
+# that failed; the session's own carrier is not silently substituted (ADR 0034/D01, the design's
+# R3). The exit code is 3 — a typed outcome, not a usage error.
+id = "tools/dispatch-auto-no-route"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:model_routing/dispatch"]
+
+[fixture.tree_files]
+"tools/model_routing/dispatches.json" = '''
+{
+  "dispatches": [
+    {
+      "id": "review-codex-auditor",
+      "operation": "review",
+      "role": "auditor",
+      "carrier": "codex",
+      "model": "sol",
+      "effort": null,
+      "write": false,
+      "data_classes": ["public", "internal"],
+      "recipient_classes": ["local", "team"]
+    }
+  ]
+}
+'''
+
+[run]
+tool = "model_routing/dispatch"
+argv = ["select", "--operation", "review", "--mode", "auto", "--cases-sha", "deadbeef"]
+
+[expected]
+exit = 3
+stderr = ""
+stdout = "no-route: no passing score row for codex:sol on case set deadbeef\n"

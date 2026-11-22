@@ -388,6 +388,8 @@ SNAPSHOT_FILES = (
     "tools/model_routing/routing.py",
     "tools/model_routing/init.py",
     "tools/model_routing/models.py",
+    "tools/model_routing/dispatch.py",
+    "tools/model_routing/dispatches.json",
     "tools/model_routing/second_opinion.py",
     "tools/model_routing/gate_pack.py",
     "tools/model_routing/coverage_map.py",

@@ -14,6 +14,7 @@
     "./tools/browser": "./js/tools/browser.mjs",
     "./tools/model_profile/cli": "./js/tools/model_profile/cli.mjs",
     "./tools/model_routing/coverage_map": "./js/tools/model_routing/coverage_map.mjs",
+    "./tools/model_routing/dispatch": "./js/tools/model_routing/dispatch.mjs",
     "./tools/model_routing/gate_pack": "./js/tools/model_routing/gate_pack.mjs",
     "./tools/model_routing/init": "./js/tools/model_routing/init.mjs",
     "./tools/model_routing/models": "./js/tools/model_routing/models.mjs",

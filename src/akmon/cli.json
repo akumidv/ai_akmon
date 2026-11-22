@@ -16,6 +16,7 @@
     "browser",
     "model_profile/cli",
     "model_routing/coverage_map",
+    "model_routing/dispatch",
     "model_routing/gate_pack",
     "model_routing/init",
     "model_routing/models",

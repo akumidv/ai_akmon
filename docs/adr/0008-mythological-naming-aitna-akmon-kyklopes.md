@@ -76,7 +76,7 @@ inside it, a `lemnos` repository is the island that holds many.
 An ordinary project takes no name for being a workshop; only the general repository does. Whether
 `lemnos` is a value of the archetype field or a separate axis, and what it changes in behaviour, is
 decided in the ADR block that A51 produces, not here. This amendment only reserves and places the
-name.
+name. That record is [ADR 0035](0035-lemnos-the-general-repository.md): an archetype value, not an axis.
 
 ## Amendment — the reservoir gains ergon (A59)
 
@@ -85,3 +85,30 @@ folder `<DEV>/.ergon/` holds one kit per piece of work, live or parked, the way 
 holds work on the anvil. It is a place for work, not a state: the act of setting work aside is *park*
 ([ADR 0028](0028-park-and-resume-the-kit-and-the-dotted-layer.md)). In prose, `\.ergon\b` is the form to
 search for — the substring sits in "ergonomics".
+
+## Amendment — the reservoir gains metis (A88)
+
+**metis** (Μῆτις) joins the reservoir of §4. It names **the decision module**: the separable module that
+answers a host's questions — which route, is this finding real, does this hypothesis hold — and learns from
+what was later proven ([ADR 0034/D13](0034-work-orchestration.md)). Mētis is practical counsel, what to do in
+this case. Zeus swallowed her so that her counsel would speak from inside him, as the module lives inside its
+host and answers it; their daughter Athena came out of his head when Hephaestus split it with his axe, which
+seats the name in the forge of this ADR. In prose the module is still "the decision module"; `metis` is its
+name — folder, package, command and schema prefix (`metis.ask/1`).
+
+Its material has two levels, named by the folders that hold them:
+
+- **doxa** (δόξα), opinion not yet proven — the journal, the outcomes, the caches, the proposals;
+- **episteme** (ἐπιστήμη), proven knowledge — the parameters the review cycle accepted after its holdout gate.
+
+The review cycle is the passage from doxa to episteme. Where each level lives for a host is the module's
+design and, for akmon, [ADR 0034/D04](0034-work-orchestration.md).
+
+## Amendment — the reservoir gains peira (A92)
+
+**peira** (πεῖρα) joins the reservoir of §4. It names **the stage where a hypothesis is tried** before a design
+rests on it, and the folder that holds those trials, `<DEV>/peira/` ([ADR 0034/D18](0034-work-orchestration.md)).
+Peira is a trial, an attempt — the root of "empirical" and of "experiment"'s Greek kin. It completes the passage the
+metis amendment names: *doxa*, an opinion; *peira*, its trial against a bar fixed in advance; *episteme*, what
+survived. In prose the unit is still "a hypothesis"; `peira` is the stage, the folder and the tool
+(`akmon tool peira`).

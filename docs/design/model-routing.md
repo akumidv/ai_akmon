@@ -323,7 +323,8 @@ Run as `python _aitna/akmon/tools/model_routing/init.py [--orchestrator <alias>]
      (the model is per-user; §3), by init here and by the hook each time the orchestrator
      moves;
    - `.claude/model-routing.local.json` — the resolved binding, second-opinion opt-in,
-     registry hash for staleness detection (gitignored — per-user/per-machine, like `.env`).
+     registry hash for staleness detection (gitignored — per-user/per-machine, like `.env`). It and the
+     log move to `<DEV>/.local/model-routing/` (ADR 0028/D01, amended; task C228).
 
 ### 4.3 SessionStart + UserPromptSubmit hook (code) — `_aitna/akmon/hooks/model-routing.py`
 

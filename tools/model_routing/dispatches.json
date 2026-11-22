@@ -1,0 +1,26 @@
+{
+  "dispatches": [
+    {
+      "id": "review-codex-auditor",
+      "operation": "review",
+      "role": "auditor",
+      "carrier": "codex",
+      "model": "sol",
+      "effort": null,
+      "write": false,
+      "data_classes": ["public", "internal"],
+      "recipient_classes": ["local", "team"]
+    },
+    {
+      "id": "explore-claude-sonnet",
+      "operation": "explore-search",
+      "role": "explorer",
+      "carrier": "claude",
+      "model": "sonnet",
+      "effort": null,
+      "write": false,
+      "data_classes": ["public"],
+      "recipient_classes": ["local"]
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 # 0028 — Park and resume: the kit, the dotted layer and the active kit
 
-- **Status:** Accepted for **D01–D12**. The owner decided each choice in session and reviewed the
+- **Status:** Accepted for **D01–D12**; D01 amended under A83 by the owner's rule that the dot marks what git never
+  holds, with D-DOT-MATERIALS (a) and D-DOT-HARNESS-FILES (a). The owner decided each choice in session and reviewed the
   [design](../design/park-and-resume.md) and its plan before implementation: the dotted local layer
   (**D01**); one folder per piece of work, named *ergon* (**D02**); the word *park*, the state `parked`
   and `PARK.md` as the result of a parking (**D03**); one string for the folder and the branch, in a
@@ -150,6 +151,17 @@ state and model overlays. It and `<DEV>/.ergon/` (**D02**) are gitignored by one
 `init`, together with `.tmp/` at the project root. A single accessor returns both folders in Python
 and JavaScript, so no tool, hook or document restates the literal. `local/handoff/` and `local/plans/`
 retire; `local/tasks/` of 0022/D03 is left as it is.
+
+*Amended (A83, the owner's rule): the dot is the general mark.* Every location under `<DEV>/` that git never holds
+begins with a dot at its top folder — `.local/`, `.ergon/`, `.venv/` — and nothing ignored sits inside a committed
+folder; a committed folder carries no dot. A new ignored location is a dotted folder or lives under one: the raw
+materials of a piece of work stay in its kit, `<DEV>/.ergon/<id>-<name>/materials/`, so they travel and retire with
+it ([0023/D07](0023-project-documents-layout.md)). The same holds outside `<DEV>/`: what akmon itself writes and
+git must not hold lives under `<DEV>/.local/` — the work statistics in `stats/`, the routing binding and log in
+`model-routing/`, a second opinion's reports in `second-opinion/<provider>/` once a probe shows the provider may
+write there (D-DOT-HARNESS-FILES (a), task C228). A harness's own folder keeps only what that harness requires in
+it (`.claude/agents/k_*.md`, `.claude/settings.local.json`); names a third-party tool fixes (`node_modules/`,
+`__pycache__/`, `dist/`) stay as the tool names them.
 
 ### D02 — The kit: one folder per piece of work
 

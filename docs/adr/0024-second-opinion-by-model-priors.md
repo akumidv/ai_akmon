@@ -317,7 +317,9 @@ shipped harness:
   would otherwise have to derive; it can only state what only the owner knows.
 - **`report_dir`** is optional: a row that states none files its reports under
   `.<provider id>/second-opinion/`, the directory the shipped rows name, and the outside-the-project
-  check applies to that default as to a stated value.
+  check applies to that default as to a stated value. *(The default moves to
+  `<DEV>/.local/second-opinion/<provider id>/` per provider once a probe shows it may write there —
+  [0028/D01](0028-park-and-resume-the-kit-and-the-dotted-layer.md), amended; task C228.)*
 
 This is what removes the bottleneck the first draft carried. `common/runtime.json` still owns every
 carrier **akmon** ships, and a shipped row still needs its measured argv (D09 unchanged on that point,

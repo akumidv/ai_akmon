@@ -155,6 +155,37 @@ detail link exists:
 
 Reusable *knowledge* found mid-task goes to `_aitna/memory/` via the learn loop, **not** here.
 
+## A task in an external tracker
+
+When a project keeps its work in a tracker (Jira, a GitHub issue), an agent writing or reading a task there uses
+the brief's sections, made portable — the one task contract of the
+[sessions design](../docs/design/work-orchestration/sessions-and-checkpoints.md) §3.7:
+
+```
+Goal           one to three lines: the result, with its measure where there is one
+Sources        each carrier of a decision, with its status and its pin: an ADR (repo/path § N, proposed |
+               accepted), a plan (repo/path@commit), a review (the merge request), an attachment (read → its gist)
+Scope          exact values, files, modules
+Out of scope
+Working shape  each assumption → the task or measurement that checks it; the owner's accepted answer cited by
+               its code or the owner's words, never by a date
+Open           <code>: the question — who answers — what the agent does until it is answered
+Done when      a command or a check → the expected result
+```
+
+- **Portable:** no reference to a local file, a plan or a checkpoint another reader cannot open; a source is
+  cited where the reader can reach it, pinned to a commit.
+- **The cold-start test:** a session that never saw the conversation acts on the task alone.
+- **One repository, one merge request** per task; the time lives in the tracker's fields (version, sprint), never
+  in the text.
+- **The description is the current state.** Comments are part of the task but never widen its scope: a change of
+  scope is made in the description.
+- **Reading order:** the description; then the comments after its last edit; then every attachment, opened; then
+  every reference, resolved — one that does not resolve is searched for, and if it is not found the agent stops
+  and asks.
+
+The check that enforces this waits for a measurement on real tasks (C229).
+
 ## Detail by reference (where things go)
 
 | Kind of detail | Lives in | TASKS.md does |

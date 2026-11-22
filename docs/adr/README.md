@@ -199,3 +199,15 @@ Conventions ([design-flow](../../pipelines/design-flow.md) · [tasks](../../pipe
   — accepted D01–D06 (task A49): a floor for every agent, the owner-dialogue rules for the session the
   owner attends, `rules/unattended.md` for delegates and autonomous runs, each delivered by hooks per
   harness, one version where a harness cannot separate; amends 0018/D02 and 0012.
+- [0034 — Work orchestration: routing work to carriers, models and sessions, and learning from the return](0034-work-orchestration.md)
+  — accepted D01–D18 (task A83): a dispatch and a decision point; the material on four levels, raw
+  material local; a portable bundle; the pilot tool with its twin and its return half fixed; outcome
+  labels; one launch layer for every carrier start; several deciders ordered by cost; a review cycle
+  by a policy per point; live-session messaging as a measured carrier, a hand-over as a checkpoint and
+  a report; the decision module `metis`; one checkpoint per session; the plan view; the
+  development-efficiency concept; the specification's cycle as a pipeline, a tool and a skill, scaled by
+  risk; `peira`, hypotheses tried before a design. Amends 0030/D04; extends 0024, 0030, 0031.
+- [0035 — lemnos: the general repository, and where a new project starts](0035-lemnos-the-general-repository.md)
+  — accepted D01–D05 (task A51): an archetype, not a mount mode; one member table by remote with five
+  relation words; a command judged by its target's repository; task branches with no exception; a new
+  project tried in the lemnos's peira and copied out. Extends 0009 and 0034/D18.

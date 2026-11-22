@@ -6,6 +6,9 @@
   limited this record to what is **implemented and measured now**: the method and the runner. The
   score row, the ladder function, availability and the provider fields are future tasks, so their
   shape in the [design](../design/model-measurement.md) stays a design until they land.
+  D04's sentence on a per-user directory is amended by
+  [ADR 0034/D04](0034-work-orchestration.md#d04--the-material-lives-on-four-levels-raw-material-local-parameters-upward-by-scope)
+  for the decision module's material only; routing work to carriers and models lives in ADR 0034.
 - **Owner:** akuminov@gmail.com
 - **Extends:** [0004](0004-model-routing-capability-tiers.md) (tiers and the committed ladder — the
   measured ranking will feed that binding, it does not replace the tiers) ·

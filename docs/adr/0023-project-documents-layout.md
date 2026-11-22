@@ -1,11 +1,13 @@
 # 0023 — Where project documents live
 
-- **Status:** Accepted for **D01–D07**. The owner decided each choice in session: lasting knowledge
+- **Status:** Accepted for **D01–D08**. The owner decided each choice in session: lasting knowledge
   in `docs/` and process and evidence in `<DEV>`, the directory names, the flat shape, resolution by
   code, the migration of akmon's own records, and the names of the other folders of `docs/`. The
   owner then ordered akmon's own move ahead of the two accessors (**D05**); it is done in the
   working copy. The accessors are not started. After C194 the owner decided where an experiment's results and its
-  raw materials live (**D07**, D-EXPERIMENTS-HOME).
+  raw materials live (**D07**, D-EXPERIMENTS-HOME). Under A83 the owner decided that a design's
+  specification is written in OpenSpec's notation beside it and checked (**D08**, D-ORCH-SPEC), and then its
+  terms: D-A89-STEPS (a), D-A89-STATE (a), D-A89-ARCHIVE (a), D-SPEC-OPEN-MARKER (a), D-SPEC-EARS (a).
 - **Owner:** akuminov@gmail.com
 - **Amends:** the `docs/dev/` split recommended in [CONCEPT](../../meta/CONCEPT.md) § Dev docs — the
   recommendation becomes this layout.
@@ -183,3 +185,27 @@ The results document and the rows stand without them: no record defers to the ma
 common guardrail's § Documentation hygiene). A runner or fixture that other tasks keep reusing
 becomes a tool or a test fixture of the project, not material. Sealed inputs (D05) keep their bytes
 and names wherever their seal records them.
+
+### D08 — A specification stands beside its design, in OpenSpec's notation, and is checked
+
+`Decision-ID: ADR-0023/D08`
+
+A design that will be built has a **specification** beside it, `<subject>.spec.md` next to
+`<subject>.md`: what must hold when the design lands, and nothing else. A requirement `R<n>` carries
+one **SHALL** sentence and a delta marker — **ADDED**, **MODIFIED** naming the statement it
+replaces, or **REMOVED** naming the statement it removes; a scenario `R<n>.<m>` is **GIVEN / WHEN /
+THEN** and names its test (a unit test, the JavaScript twin's test, a conformance scenario, or a live
+run recorded as a measurement). The file's one state is its **stage** — proposed, accepted, landed.
+An athlos step that implements a scenario carries only the scenario's id, and a brief's accept-when
+is that list; whether a scenario is green is derived — its step checked, its test existing and
+passing — never written. **Landing** resolves the markers at the statements they name, keeps the
+specification as the block's living contract and rewrites its design's current truth and the user's
+documentation from it. A shipped check fails a requirement with no scenario, a checked step whose
+test does not exist, steps that differ from their athlos's scenarios, a step checked before the
+specification is accepted, and a landed one that keeps a marker. A question still open inside a specification
+is written where it stands, `[OPEN <code>: <question>]`, and an accepted or landed specification keeps none; the
+SHALL sentence may take an EARS form (`WHEN … THE SYSTEM SHALL …`), never required. The lifecycle around it — explore,
+specify, review, implement, verify, land, merge — and its scale are the
+[spec-notation](../design/work-orchestration/spec-notation.md) design's. This is OpenSpec's
+semantics in akmon's own carriers, as [0010](0010-alternatives-adoption-a11-verdicts.md) §4 accepted
+them: no `openspec/` tree and no installed tool — which answers the open question of installing it.
