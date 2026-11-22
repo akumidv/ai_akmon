@@ -22,6 +22,8 @@
     "model_routing/models",
     "model_routing/second_opinion",
     "model_routing/stats",
+    "park/brief",
+    "park/checkpoint",
     "park/park",
     "release/release_check",
     "spec",

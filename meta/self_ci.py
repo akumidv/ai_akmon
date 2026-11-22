@@ -188,6 +188,8 @@ def _make_fixture(root: Path, akmon_root: Path) -> None:
         "tools/model_routing/models.py",
         "tools/model_routing/second_opinion.py",
         "tools/model_routing/dispatch.py",
+        "tools/park/brief.json",
+        "tools/park/checkpoint.json",
         "tools/park/park.json",
         "tools/release/release.json",
         "tools/spec.json",

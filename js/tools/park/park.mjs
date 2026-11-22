@@ -2005,7 +2005,13 @@ function _ergonNames(root, { closed = false } = {}) {
     .sort(_compareCodePoints);
 }
 
-export { _texts as parkTexts, _ergonNames as ergonNames, CLOSED_DIR as CLOSED_DIR_NAME };
+export {
+  _texts as parkTexts,
+  _ergonNames as ergonNames,
+  CLOSED_DIR as CLOSED_DIR_NAME,
+  _headerValues as headerValues,
+  _splitNote as splitNote,
+};
 
 /**
  * @param {string} ergonName

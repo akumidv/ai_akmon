@@ -1,0 +1,25 @@
+id = "tools/brief-check-ok"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:park/brief"]
+
+# A brief that follows its contract: every section, sources that resolve with their status or pin, an Open item with its default, a gate with its expected result.
+
+[fixture]
+attach = "none"
+git = false
+
+[fixture.files]
+"_aitna/.akmon.toml" = ""
+"docs/adr/a.md" = "adr\n"
+"docs/design/d.md" = "design\n"
+"brief.md" = "# Brief\n\n## Goal\n\nBuild the tool.\n\n## Sources\n\n- `docs/design/d.md@abc1234` — design\n- docs/adr/a.md § D14 — accepted\n\n## Scope\n\nCheckpoint: meta/.ergon/A1-x/sessions/s1.md\nOwns tools/x.py.\n\n## Out of scope\n\nThe hook.\n\n## Working shape\n\nH: it is fast · bar: 1s\n\n## Decided\n\n- D-A a → ADR 1/D1\n\n## Open\n\n- D-X: which format — the owner — keep the old one until answered\n\n## Do\n\n1. Write it.\n2. Test it.\n\n## Done when\n\n- R1.1, R1.2\n- `uv run pytest -q → exit 0`\n\n## Report\n\nAs the report contract.\n"
+
+[run]
+tool = "park/brief"
+argv = ["check-brief", "brief.md", "--root", "."]
+
+[expected]
+exit = 0
+stderr = ""
+stdout = "brief.md: the brief follows its contract\n"

@@ -1,0 +1,27 @@
+id = "tools/checkpoint-write-ergon"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:park/checkpoint"]
+
+# A session holding an athlos of C5 writes its checkpoint: it lands beside that ergon, rendered in the canonical form, and stdout is its path from the project root.
+
+[fixture]
+attach = "none"
+git = false
+
+[fixture.files]
+"_aitna/.akmon.toml" = ""
+"_aitna/.ergon/C5-alpha/.keep" = ""
+"_aitna/.ergon/C6-beta/.keep" = ""
+"in.md" = "---\nsession: s1\nharness: claude\nmodel: opus@high\nrole: engineer\nstyle: delegating\nactor: developer\nunit: C5.1\nparent: —\nworktree: —\nbranch: —\nbase: abc1234\nbrief: —\nreport: —\nstate: working\nnext: write the tests\n---\n\n# Checkpoint\n\n## Goal\n\nBuild the checkpoint\n\n## Decisions\n\n- D-X a -> ADR 0034/D14\n\n## Open\n\nD-Y\n\n## Next\n\nrun the tests\n\n## Continue\n\nStart from the checkpoint.\n"
+
+[run]
+tool = "park/checkpoint"
+argv = ["write", "--writer", "s1", "--file", "in.md", "--root", "."]
+
+[expected]
+exit = 0
+stderr = ""
+stdout = "_aitna/.ergon/C5-alpha/sessions/s1.md\n"
+[expected.files]
+"_aitna/.ergon/C5-alpha/sessions/s1.md" = "---\nsession: s1\nharness: claude\nmodel: opus@high\nrole: engineer\nstyle: delegating\nactor: developer\nunit: C5.1\nparent: —\nworktree: —\nbranch: —\nbase: abc1234\nbrief: —\nreport: —\nstate: working\nnext: write the tests\n---\n\n# Checkpoint s1\n\n## Goal\n\nBuild the checkpoint\n\n## Decisions\n\n- D-X a -> ADR 0034/D14\n\n## Open\n\nD-Y\n\n## Next\n\nrun the tests\n\n## Continue\n\nStart from the checkpoint.\n"

@@ -1,0 +1,23 @@
+id = "tools/report-check-ok"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:park/brief"]
+
+# A report that follows its contract.
+
+[fixture]
+attach = "none"
+git = false
+
+[fixture.files]
+"_aitna/.akmon.toml" = ""
+"report.md" = "# Report\n\n## Files changed\n\n- tools/x.py\n\n## Public signatures changed\n\nnone\n\n## Tests changed\n\n- meta/tests/test_x.py\n\n## Accept-when\n\n| id | status | test |\n|---|---|---|\n| R1.1 | green | test_a |\n\n## Decisions\n\nnone\n\n## Out-of-scope findings\n\n- a defect — route: separate task\n\n## Gates\n\n- pytest → exit 0\n\n## Commit\n\nabc1234\n\n## For the orchestrator\n\nDone.\n"
+
+[run]
+tool = "park/brief"
+argv = ["check-report", "report.md", "--root", "."]
+
+[expected]
+exit = 0
+stderr = ""
+stdout = "report.md: the report follows its contract\n"

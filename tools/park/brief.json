@@ -1,0 +1,82 @@
+{
+  "invocation": "akmon tool park/brief",
+  "none_words": [
+    "none",
+    "_none_"
+  ],
+  "brief_sections": [
+    "Goal",
+    "Sources",
+    "Scope",
+    "Out of scope",
+    "Working shape",
+    "Decided",
+    "Open",
+    "Do",
+    "Done when",
+    "Report"
+  ],
+  "report_sections": [
+    "Files changed",
+    "Public signatures changed",
+    "Tests changed",
+    "Accept-when",
+    "Decisions",
+    "Out-of-scope findings",
+    "Gates",
+    "Commit",
+    "For the orchestrator"
+  ],
+  "sections": {
+    "goal": "Goal",
+    "sources": "Sources",
+    "scope": "Scope",
+    "open": "Open",
+    "do": "Do",
+    "done_when": "Done when",
+    "accept_when": "Accept-when",
+    "findings": "Out-of-scope findings"
+  },
+  "source_statuses": [
+    "accepted",
+    "proposed",
+    "landed",
+    "read"
+  ],
+  "routes": [
+    "later stage",
+    "separate task",
+    "rejected"
+  ],
+  "table_columns": [
+    "status",
+    "test"
+  ],
+  "problems": {
+    "missing_section": "section {{name}} is missing or empty → write it, in the order {{order}}",
+    "section_order": "the sections are not in the contract's order {{order}} → reorder them",
+    "scope_checkpoint": "Scope names no checkpoint path → add a line such as 'Checkpoint: <path>.md'",
+    "source_status": "source {{source}} has neither a status ({{statuses}}) nor a pin (path@commit) → add one",
+    "source_missing": "source {{source}} does not resolve: no {{path}} under the project root → write a path that exists, from the project root",
+    "source_absolute": "source {{source}} is an absolute path → write it from the project root",
+    "open_shape": "Open item {{item}} is not 'D-<code>: <question> — <who answers> — <what the stage does until then>' → rewrite it",
+    "open_default": "Open item {{code}} has no default: missing {{part}} → say what the stage does until it is answered",
+    "do_numbered": "Do holds no numbered step → number the steps, '1. …'",
+    "gate_expected": "gate {{gate}} in Done when has no expected result → write it as 'command → expected result'",
+    "report_table": "Accept-when holds no table of criteria with their status and test → add a table with a status and a test column",
+    "finding_route": "finding {{item}} has no route → add 'route: later stage', 'route: separate task' or 'route: rejected'"
+  },
+  "parts": {
+    "who_and_default": "who answers and the default",
+    "default": "what the stage does until it is answered"
+  },
+  "errors": {
+    "no_project_root_dir": "--root {{path}} is not a directory",
+    "unreadable": "{{path}} cannot be read: {{reason}}",
+    "refused": "{{path}}: {{problem}}"
+  },
+  "ok": {
+    "brief": "{{path}}: the brief follows its contract",
+    "report": "{{path}}: the report follows its contract"
+  }
+}

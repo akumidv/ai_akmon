@@ -1,0 +1,26 @@
+id = "tools/checkpoint-write-refused-second-live"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:park/checkpoint"]
+
+# A second live file for the same session without a move is refused, naming the live one.
+
+[fixture]
+attach = "none"
+git = false
+
+[fixture.files]
+"_aitna/.akmon.toml" = ""
+"_aitna/.ergon/C5-alpha/.keep" = ""
+"_aitna/.ergon/C6-beta/.keep" = ""
+"_aitna/.ergon/C5-alpha/sessions/s1.md" = "---\nsession: s1\nharness: claude\nmodel: opus@high\nrole: engineer\nstyle: delegating\nactor: developer\nunit: C5.1\nparent: —\nworktree: —\nbranch: —\nbase: abc1234\nbrief: —\nreport: —\nstate: working\nnext: write the tests\n---\n\n# Checkpoint\n\n## Goal\n\nBuild the checkpoint\n\n## Decisions\n\n- D-X a -> ADR 0034/D14\n\n## Open\n\nD-Y\n\n## Next\n\nrun the tests\n\n## Continue\n\nStart from the checkpoint.\n"
+"in.md" = "---\nsession: s1\nharness: claude\nmodel: opus@high\nrole: engineer\nstyle: delegating\nactor: developer\nunit: C6\nparent: —\nworktree: —\nbranch: —\nbase: abc1234\nbrief: —\nreport: —\nstate: working\nnext: write the tests\n---\n\n# Checkpoint\n\n## Goal\n\nBuild the checkpoint\n\n## Decisions\n\n- D-X a -> ADR 0034/D14\n\n## Open\n\nD-Y\n\n## Next\n\nrun the tests\n\n## Continue\n\nStart from the checkpoint.\n"
+
+[run]
+tool = "park/checkpoint"
+argv = ["write", "--writer", "s1", "--file", "in.md", "--root", "."]
+
+[expected]
+exit = 1
+stderr = "error: session s1 already has a live checkpoint at _aitna/.ergon/C5-alpha/sessions/s1.md; to take another unit write the new file with parent: _aitna/.ergon/C5-alpha/sessions/s1.md, so the old one moves with it\n"
+stdout = ""

@@ -1,0 +1,25 @@
+id = "tools/brief-check-refused"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:park/brief"]
+
+# A brief with a missing section, a source that does not resolve, an Open item with no default and a gate with no expected result: one line for each, exit 1.
+
+[fixture]
+attach = "none"
+git = false
+
+[fixture.files]
+"_aitna/.akmon.toml" = ""
+"docs/adr/a.md" = "adr\n"
+"docs/design/d.md" = "design\n"
+"brief.md" = "# Brief\n\n## Goal\n\nBuild the tool.\n\n## Sources\n\n- `docs/design/d.md@abc1234` — design\n- docs/adr/gone.md § D14 — accepted\n\n## Scope\n\nCheckpoint: meta/.ergon/A1-x/sessions/s1.md\nOwns tools/x.py.\n\n## Working shape\n\nH: it is fast · bar: 1s\n\n## Decided\n\n- D-A a → ADR 1/D1\n\n## Open\n\n- D-X: which format — the owner\n\n## Do\n\n1. Write it.\n2. Test it.\n\n## Done when\n\n- R1.1, R1.2\n- `uv run pytest`\n\n## Report\n\nAs the report contract.\n"
+
+[run]
+tool = "park/brief"
+argv = ["check-brief", "brief.md", "--root", "."]
+
+[expected]
+exit = 1
+stderr = "error: brief.md: section Out of scope is missing or empty → write it, in the order Goal, Sources, Scope, Out of scope, Working shape, Decided, Open, Do, Done when, Report\nerror: brief.md: source docs/adr/gone.md does not resolve: no docs/adr/gone.md under the project root → write a path that exists, from the project root\nerror: brief.md: Open item D-X has no default: missing what the stage does until it is answered → say what the stage does until it is answered\nerror: brief.md: gate `uv run pytest` in Done when has no expected result → write it as 'command → expected result'\n"
+stdout = ""

@@ -1,0 +1,23 @@
+id = "tools/report-check-refused"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:park/brief"]
+
+# A report with no commit section, no accept-when table and a finding with no route: one line for each.
+
+[fixture]
+attach = "none"
+git = false
+
+[fixture.files]
+"_aitna/.akmon.toml" = ""
+"report.md" = "# Report\n\n## Files changed\n\n- tools/x.py\n\n## Public signatures changed\n\nnone\n\n## Tests changed\n\n- meta/tests/test_x.py\n\n## Accept-when\n\nall green\n\n## Decisions\n\nnone\n\n## Out-of-scope findings\n\n- a defect — worth a look\n\n## Gates\n\n- pytest → exit 0\n\n## For the orchestrator\n\nDone.\n"
+
+[run]
+tool = "park/brief"
+argv = ["check-report", "report.md", "--root", "."]
+
+[expected]
+exit = 1
+stderr = "error: report.md: section Commit is missing or empty → write it, in the order Files changed, Public signatures changed, Tests changed, Accept-when, Decisions, Out-of-scope findings, Gates, Commit, For the orchestrator\nerror: report.md: Accept-when holds no table of criteria with their status and test → add a table with a status and a test column\nerror: report.md: finding a defect — worth a look has no route → add 'route: later stage', 'route: separate task' or 'route: rejected'\n"
+stdout = ""
