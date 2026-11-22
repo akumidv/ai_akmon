@@ -68,6 +68,13 @@ project's checks, and name the fix in every finding.
   THEN it passes. Test: `unit meta/tests/test_spec_check.py::test_track_specs_pass`.
 - **R5.5 — every finding names the file, the line, the rule and its fix.** GIVEN a requirement with no scenario ·
   WHEN the check runs · THEN its finding says which line to add. Test: `unit meta/tests/test_spec_check.py::test_finding_names_fix`.
+- **R5.6 — a reference resolves from the project root.** GIVEN `unit meta/tests/test_x.py::test_a`, `unit
+  test_x.py::test_a` with `[test] root = "meta/tests"`, and `unit /home/me/repo/meta/tests/test_x.py::test_a` · WHEN
+  the check runs · THEN the first two resolve and the absolute one fails, its finding naming the path to write.
+  Test: `unit meta/tests/test_spec_check.py::test_reference_from_project_root`.
+- **R5.7 — with no plans, the plan rules are skipped in one line.** GIVEN no ergon root · WHEN the check runs ·
+  THEN the steps-against-scenarios and declared-athlos rules are skipped and one line names them; the other rules
+  run. Test: `unit meta/tests/test_spec_check.py::test_no_plans_skips_plan_rules`.
 
 ### R6 — The cycle reaches an agent through its carriers · ADDED · A89.2
 

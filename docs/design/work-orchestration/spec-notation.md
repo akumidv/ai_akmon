@@ -148,7 +148,13 @@ A program reads every specification the project's record names and fails when:
 - a specification names an athlos no ergon plan declares;
 - a step is checked in a specification that is not `accepted`; a `landed` one keeps a marker;
 - a `MODIFIED` names a requirement of another specification — that one is listed as stale until the first lands;
-- an `accepted` or `landed` specification keeps an `[OPEN …]` marker.
+- an `accepted` or `landed` specification keeps an `[OPEN …]` marker;
+- a test reference is an absolute path, or a bare file name where the record names no `[test] root`
+  (D-A89-TESTREF (a): every path is written from the project root).
+
+**Where no plans exist** — CI, a fresh clone — the rules that read plans are skipped, and the check says so in one
+line (D-A89-NOPLANS (a)); it finds the plans through the shared ergon root, so a job worktree reads the main
+checkout's.
 
 **Each finding names its fix** (D-CHECK-FIX-HINT (a), [rules/code.md](../../../rules/code.md)): the file, the
 line, the rule that failed, and what makes it pass — `R2 has no scenario: add a line "- **R2.1 — …**" with its
@@ -196,6 +202,8 @@ contract is the grammar and its check, which §4 and §7 give here.
 | **D-A89-ARCHIVE** | (a) landing resolves the markers, keeps the specification as the living contract, rewrites the current truth and the documentation; `REMOVED` added | ADR 0023/D08, §6 |
 | **D-A89-FIRST** | (a) the check lands before the trunk; it ships, since the method is akmon's for every project | §7, the track README |
 | **D-A89-CARRIER** | (a) `pipelines/spec-flow.md` owns the cycle and the scale; the three pipelines and three roles name their stages; `akmon tool spec check\|show\|land`; a thin skill `spec` as the entry | ADR 0034/D17, §8 |
+| **D-A89-TESTREF** | (a) with the owner's rule: a path is written from the project root — it reads the same in the repository and on disk — and never as an absolute local path; a bare `unit` file name resolves from the `[test] root` the record names; `twin <file>::<name>` where a twin exists, a bare `twin` listed, not failed; `;` separates references; a note in parentheses is ignored | ADR 0023/D08, §7 |
+| **D-A89-NOPLANS** | (a) with no plans (CI, a fresh clone) the plan-based rules are skipped with one line; plans are read through the shared ergon root, so a worktree reads the main checkout's | §7 |
 | **D-SPEC-OPEN-MARKER** | (a) an open question is marked in place, `[OPEN D-…: …]`; an accepted specification keeps none | ADR 0023/D08, §4, §7 |
 | **D-SPEC-EARS** | (a) the EARS form is allowed for the SHALL sentence, never required | ADR 0023/D08, §4 |
 | **D-CHECK-FIX-HINT** | (a) a finding an agent reads names what fixes it | `rules/code.md`, §7 |
@@ -203,10 +211,7 @@ contract is the grammar and its check, which §4 and §7 give here.
 
 ## 11. Open
 
-| Code | The question | Recommendation — and what A89.1 does until it is answered |
-|---|---|---|
-| **D-A89-TESTREF** | how a test reference resolves: today the specifications write bare `test_dispatch.py` and full `meta/tests/…`, a bare `twin`, several references joined by `;`, notes like `(exists)` | a `unit` path from the `[test]` root the record names (akmon: `meta/tests/`), a full path also accepted; `conf` from the conformance scenarios folder; `twin <file>::<name>` required where a twin exists, a bare `twin` listed, not failed; `;` separates references; a parenthesized note is ignored |
-| **D-A89-NOPLANS** | what the plan-based rules (steps against scenarios, a named athlos declared) do where no plans exist — CI, a fresh clone, a worktree: `.ergon/` is ignored | they are skipped and the check prints one line naming the deferral; plans are found through the shared ergon root, so a worktree reads the main checkout's |
+None.
 
 ## 12. Resume point
 

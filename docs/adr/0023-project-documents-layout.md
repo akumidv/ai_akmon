@@ -7,7 +7,8 @@
   working copy. The accessors are not started. After C194 the owner decided where an experiment's results and its
   raw materials live (**D07**, D-EXPERIMENTS-HOME). Under A83 the owner decided that a design's
   specification is written in OpenSpec's notation beside it and checked (**D08**, D-ORCH-SPEC), and then its
-  terms: D-A89-STEPS (a), D-A89-STATE (a), D-A89-ARCHIVE (a), D-SPEC-OPEN-MARKER (a), D-SPEC-EARS (a).
+  terms: D-A89-STEPS (a), D-A89-STATE (a), D-A89-ARCHIVE (a), D-SPEC-OPEN-MARKER (a), D-SPEC-EARS (a),
+  D-A89-TESTREF (a).
 - **Owner:** akuminov@gmail.com
 - **Amends:** the `docs/dev/` split recommended in [CONCEPT](../../meta/CONCEPT.md) § Dev docs — the
   recommendation becomes this layout.
@@ -204,7 +205,8 @@ documentation from it. A shipped check fails a requirement with no scenario, a c
 test does not exist, steps that differ from their athlos's scenarios, a step checked before the
 specification is accepted, and a landed one that keeps a marker. A question still open inside a specification
 is written where it stands, `[OPEN <code>: <question>]`, and an accepted or landed specification keeps none; the
-SHALL sentence may take an EARS form (`WHEN … THE SYSTEM SHALL …`), never required. The lifecycle around it — explore,
+SHALL sentence may take an EARS form (`WHEN … THE SYSTEM SHALL …`), never required. A test reference names its
+file from the project root — the same in the repository and on disk — never by an absolute local path. The lifecycle around it — explore,
 specify, review, implement, verify, land, merge — and its scale are the
 [spec-notation](../design/work-orchestration/spec-notation.md) design's. This is OpenSpec's
 semantics in akmon's own carriers, as [0010](0010-alternatives-adoption-a11-verdicts.md) §4 accepted

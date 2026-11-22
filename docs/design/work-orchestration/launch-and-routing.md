@@ -90,6 +90,11 @@ style decides which targets an agent may use on its own:
 - **One return shape.** Whatever the target, the answer lands as a file the orchestrator reads — the
   report, or `answers/<session>.md` — and one evaluation row (§3.4) names the call. The orchestrator never
   relies on the answer staying in its context.
+- **A read-only stage returns through the launch layer** (D-TRUNK-OUTPUT (a)). A carrier that may not write — pi
+  exposes only read tools — ends its answer with one bounded block, the report's sections and the checkpoint's
+  fields, between fixed fence lines the brief names. The launch layer parses it and writes the report and the
+  stage's checkpoint itself; a missing or malformed block is a typed error naming what is missing, and the raw
+  answer is kept beside it.
 - **Live-session messaging is a carrier and is measured before it is relied on**
   ([ADR 0034/D12](../../adr/0034-work-orchestration.md#d12--live-session-messaging-is-a-measured-carrier-a-hand-over-is-a-checkpoint-and-a-report)).
   Claude Code lists local sessions and delivers a message to them; nothing is recorded yet for Codex, Qwen
@@ -147,6 +152,7 @@ the rest.
 |---|---|---|
 | **D-A83-MERGE** | (a) one launch layer; other routed processes, such as a data-collection run over several models, use it too | ADR 0034/D09 |
 | **D-DISPATCH-NAME**, **D-DISPATCH-HOME**, **D-EVAL-SCOPE** | as recorded | ADR 0034/D01, D08 |
+| **D-TRUNK-OUTPUT** | (a) a read-only stage prints one bounded block; the launch layer writes its report and checkpoint; a malformed block is a typed error, the raw answer kept | ADR 0034/D09 |
 | **D-ORCH-MESSAGING** | live-session messaging inside the track, after its probe; the printed prompt until then | ADR 0034/D12; the probe is the A85.3 step |
 
 ## 6. Open

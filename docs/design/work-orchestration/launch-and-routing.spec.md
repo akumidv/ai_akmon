@@ -106,6 +106,10 @@ The answer of every target SHALL land as a file the orchestrator reads — the c
 `answers/<session>.md` under the round record — and SHALL be named by the call's `call_id`.
 
 - **R8.1 — headless report.** Test: `unit test_launch.py::test_report_written_and_named` (carrier faked).
+- **R8.2 — a read-only stage's block becomes its report and checkpoint.** GIVEN a faked read-only carrier whose
+  answer ends with the bounded block · WHEN the launch layer reads it · THEN the report and the checkpoint are
+  written, the checkpoint naming the head's as its parent; GIVEN a block with a section missing · THEN a typed
+  error names it and the raw answer is kept. Test: `unit test_launch.py::test_read_only_block_written`.
 
 The live run of the trunk is [trunk.spec](trunk.spec.md) R1–R4, athlos A83.2, which comes after this one.
 

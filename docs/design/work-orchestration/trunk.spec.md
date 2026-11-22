@@ -13,9 +13,10 @@ launch layer.
   a list of scenario ids · WHEN the stage is launched · THEN it runs read-only and returns. Test: `live M<n>`.
 - **R1.2 — the same stage on `codex:sol`.** Test: `live M<n>`.
 
-### R2 — Each stage leaves its checkpoint and its report · ADDED · A83.2
+### R2 — Each stage leaves its checkpoint and its report · ADDED (D-TRUNK-OUTPUT (a): the launch layer writes them from the read-only stage's block) · A83.2
 
-- **R2.1 — the stage's checkpoint names the head's as its parent.** Test: `live M<n>`.
+- **R2.1 — the stage's checkpoint, written by the launch layer from the stage's block, names the head's as its
+  parent.** Test: `live M<n>`.
 - **R2.2 — the report returns every accept-when id with its status and its test output.** Test: `live M<n>`.
 
 ### R3 — The evaluation row is appended · ADDED · A83.2

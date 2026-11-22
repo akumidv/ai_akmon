@@ -3,7 +3,7 @@
 - **Status:** Accepted for **D01–D18**. The owner answered each code in session under task A83:
   D-DISPATCH-NAME (a), D-DECISION-NAME (a), D-DECISION-SCOPE (b), D-DECISION-EXTERNAL (a),
   D-PILOT-TOOL (a), D-PILOT-RETURN (b), D-EVAL-SCOPE (b), D-A83-MERGE (a), D-A83-DECIDERS (b),
-  D-A83-LEARN (b), D-A83-TRUNK (a), D-A83-A58 (a), D-A83-GATEWAY (a), D-ORCH-STORE (a), D-ORCH-MESSAGING (a), D-ORCH-AUTO-VERIFY (c), D-B2-HOME (b),
+  D-A83-LEARN (b), D-A83-TRUNK (a), D-A83-A58 (a), D-A83-GATEWAY (a), D-TRUNK-OUTPUT (a) (D09), D-ORCH-STORE (a), D-ORCH-MESSAGING (a), D-ORCH-AUTO-VERIFY (c), D-B2-HOME (b),
   D-B2-NAMES (a), D-B2-PRECOMPACT (a), D-B3-TOOL (a), D-B3-WORKING-BRANCH (a), D-A91-ADOPT (b), the
   owner's direction that the decision module is a separable module (D13) with D-DM-HOME (a), D-DM-TWIN (b),
   D-DM-NAME (a), D-DM-LEVELS (b), D-DM-LAYOUT (a) and D-DM-USERPATH (a) (D04, D13), and D-ORCH-ADR-HOME (a), which moved these
@@ -119,7 +119,8 @@ resolution, the effort check and the carrier's argv (ADR 0024 D14–D17) are **o
 process that starts another carrier uses it: the second opinion, a dispatch, a delegated stage, a
 data-collection run over several models, a measurement probe. No consumer parses a target or builds
 an argv of its own. A launch that may write runs only in a job worktree, under its lease, with the
-actor's guards carried to it. *Reason:* the second copy of the grammar disagreed with the first
+actor's guards carried to it. A launch that may not write returns one bounded block the layer itself writes into
+the report and the stage's checkpoint (D-TRUNK-OUTPUT (a)). *Reason:* the second copy of the grammar disagreed with the first
 within a day of being written.
 
 ### D10 — A decision point has several deciders, ordered by cost, and the rule always holds
