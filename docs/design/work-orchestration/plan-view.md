@@ -43,6 +43,8 @@ git, and **calls no model**:
 | `roadmap ergon <id>` | one ergon | the **roll-up**, §3.2 |
 | `roadmap sessions` | the checkout | every live checkpoint: session, harness, model, unit, worktree, state, next |
 | `roadmap gather <id>` | one ergon | the carry plan into its working branch, §3.4 |
+| `roadmap status` | the project | every active ergon's roll-up in one view, its athloses with their specification state, under the focus line (§3.6) |
+| `roadmap history [<id>]` | the project or one ergon | the working branch with a lane per job branch: where it forked, where main was merged into it, which commit carried it, what is still open (§3.6) |
 
 Every verb prints a view for the owner and takes `--json` for the orchestrator, and `--digest` for a
 fixed-size summary meant for a model's context. The owner's view is never injected into a context.
@@ -66,8 +68,12 @@ stale: A85.3 lease older than its checkpoint by 3 sessions
 
 - **changed** is `git diff --name-only <base>..<branch>` plus the worktree's uncommitted paths — read,
   never stored (B2 §3.2).
-- **carried** is decided by content, the way `park worktrees` already decides it: every path the
-  branch changed holds the same content in the working branch.
+- **carried** is decided by content, at the carry: some commit of the working branch after the fork
+  point holds every path the branch changed with the branch tip's content — that commit is the **carry
+  commit**. Comparing with the working branch's *current* tip is wrong: once a later commit edits one of
+  those paths, a carried branch reads as not carried (found when A86.1 and A89.1, both carried, showed as
+  `not-carried backup` after A85.1 landed). `park worktrees` takes the same rule; the roll-up and the
+  history read the carry commit from it.
 - **overlap** names the paths two live athloses both change — the parallel rule of the track README
   made visible before it becomes a merge conflict.
 - **stale** names a lease without a recent checkpoint, a checkpoint without a lease, a worktree no
@@ -108,6 +114,37 @@ plan's header (beside `id`, `name`, `title`, `tasks`), by default the branch the
 Nothing is gathered by the tool on its own, and nothing is lost: a branch without a confirmed carry
 stays, and the roll-up keeps showing it.
 
+### 3.6 The project status and the history (D-A50-PROJECT-STATUS)
+
+The owner asks for the state of the project, not of one ergon: what was built, what is in flight, which
+specification each piece serves, and how the branches ran. Two verbs answer it, both read by code:
+
+- **`roadmap status`** — the focus line, then each active ergon's roll-up rows with one more column,
+  **spec**: the athlos's scenarios counted from its steps and the specification that tags it — `done`
+  (step checked, test exists), `failing` (step checked, test missing), `open` — as `9/9` or `3/7 (1
+  failing)`, read through the specification check's own readers (`tools/spec.py`), never re-parsed.
+- **`roadmap history`** — the working branch as a line of commits, each job branch a lane under it:
+
+  ```
+               cf6bd16  f3934cd  76fefa8  fb0a6ea  e3d083e  a3774fb  4f677c4
+  main         ───●────────●────────●────────●────────●────────●────────●──────────▶
+  A83.1           ○═════════════════◆
+  A89.1                             ○════════◆
+  A86.1                                      ○════════◆
+  A85.1                                      ○════════╪═════════════════◆
+  A85.2                                                                 ○═════════⏳
+  ```
+
+  `○` the fork point (`git merge-base`), `╪` the working branch merged into the job branch, `◆` the carry
+  commit (§3.2), `⏳` open; a squash carry leaves no merge in git's own graph, so the lanes are
+  computed, never read from `git log --graph`. A lane is labelled with its athlos, and its row in
+  `--json` carries the branch, the commits and the specification state. A branch no athlos claims is a
+  lane labelled with its branch name.
+
+Both are views for the owner and digests for the orchestrator (§3.1). The entry for a person is the
+skill of A50.4 — *project status*, *what is where*, *show the branches* — which routes to these verbs and
+owns no rule; the work is the tool's.
+
 ### 3.5 How the head session uses it
 
 The orchestrator reads `roadmap ergon <id> --digest` at the start of a turn instead of recalling what
@@ -147,4 +184,6 @@ harness, model, worktree and changed paths. So the first athlos here is `roadmap
 | **D-B3-TOOL** | (a) one read-only tool `tools/roadmap/` for the graph and the roll-up, on park's readers | ADR 0034/D15 |
 | **D-B3-WORKING-BRANCH** | (a) the plan header's `branch` field, by default the owner's current branch | ADR 0034/D15 |
 | **D-A50-STATUS-SET** | (b) the athloses of the active ergon | [roadmap-view](../roadmap-view.md) |
+| **D-A50-PROJECT-STATUS** | the project view joins the roadmap, the roll-up, the specification state and the branch history: `roadmap status` and `roadmap history` in the tool, the A50.4 skill as the entry; carried is decided at the carry commit | §3.1, §3.2, §3.6 |
+| **D-HISTORY-WHERE** | (b) the branch history is a command, not a picture redrawn in chat: `roadmap history`, in the read-only tool by D-B3-TOOL | §3.6 |
 | **D-A50-ERGON** | (a) the A50 ergon is the roadmap's one folder | `meta/TASKS.md` A50 |

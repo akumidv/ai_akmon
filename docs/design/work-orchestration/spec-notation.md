@@ -254,6 +254,7 @@ contract is the grammar and its check, which §4 and §7 give here.
 | **D-A89-SPEC-LAYOUT** | (a) the folders of `docs/specs/` repeat those of `docs/design/` | ADR 0023/D08, §4.1 |
 | **D-A89-SPEC-DELTA** | (b) a change to a landed specification is a delta file, `<subject>.<id>.delta.spec.md`, with its own stage; landing merges it and deletes it; git is the archive. The `.spec.md` ending is the owner's, so one glob finds every delta | ADR 0023/D08, §4.2, §6 |
 | **D-A89-SPEC-TRACE** | (a) the way back from a test is computed — `akmon tool spec show --test <file>::<name>` — and an `ADDED` requirement of a new specification names its ground; a test carries no scenario id | ADR 0023/D08, §4, §8 |
+| **D-A89-R789-ACCEPT** | (a) requirements R7–R9 accepted as written; the specification stays `accepted` | spec-notation.spec.md R7–R9 |
 | **D-A89-REQ-FOLDER** | (b) no `docs/requirements/`: a standing requirement is a specification's; one with no test yet stays in its design, waiting for its specification | ADR 0023/D06 |
 | **D-A89-SCALE** | (a) the scale table as written: the signals are the athloses, a public contract, a rule for other work, the owner's decisions and an unchecked assumption — not the size of the diff | ADR 0034/D17, §3.1 |
 

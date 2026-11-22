@@ -108,7 +108,66 @@ stages without restating them, and the tool SHALL show an athlos's state and lan
 - **R6.8 — `akmon init` offers the check** to a consumer: its `[check]` gains the `spec` line, and `[spec] paths`
   its default. Test: `unit meta/tests/test_init.py::test_offers_spec_check`; `conf meta/conformance/scenarios/cli/init-spec-check.toml`.
 
+### R7 — A specification lives in `docs/specs/`, its folders repeating `docs/design/` · ADDED (D-A89-SPEC-HOME, D-A89-SPEC-LAYOUT (a)) · A89.3
+
+The check's default `[spec] paths` SHALL be `docs/specs/**/*.spec.md`; every specification of akmon SHALL live
+under `docs/specs/`, in the folder that repeats its design's; and a specification's file name SHALL be unique
+across the paths the record names (design §4.1).
+
+- **R7.1 — the default reads `docs/specs/`.** GIVEN a record with no `[spec] paths`, a specification in
+  `docs/specs/a/` and another in `docs/design/a/` · WHEN `akmon tool spec check` runs · THEN it reads the first and
+  not the second. Test: `conf meta/conformance/scenarios/tools/spec-check-default-home.toml`.
+- **R7.2 — akmon's specifications have moved.** GIVEN the tree · THEN no `*.spec.md` is under `docs/design/`; each
+  one is at `docs/specs/<its design's folder>/<subject>.spec.md`, its `Design:` link resolves, and its design
+  links to it. Test: `unit meta/tests/test_spec_check.py::test_specs_live_in_docs_specs`.
+- **R7.3 — a file name used twice fails.** GIVEN `docs/specs/a/x.spec.md` and `docs/specs/b/x.spec.md` · WHEN the
+  check runs · THEN it fails, naming both paths. Test: `unit meta/tests/test_spec_check.py::test_spec_name_unique`.
+
+### R8 — A change to a landed specification is a delta file · ADDED (D-A89-SPEC-DELTA (b)) · A89.3
+
+The check SHALL read `<subject>.<id>.delta.spec.md` as a delta of the `<subject>.spec.md` beside it: with its own
+stage, `proposed` or `accepted`; with its `ADDED` numbers above every number of its specification and of every
+other open delta of it; with each `MODIFIED` or `REMOVED` naming a number its specification holds. Landing SHALL
+merge a delta into its specification and delete it (design §4.2, §6).
+
+- **R8.1 — a delta is read with its specification.** GIVEN a landed `x.spec.md` with R1–R3 and an accepted
+  `x.A9.1.delta.spec.md` with R4 `ADDED` tagged `A9.1` · WHEN the check runs · THEN it passes, and A9.1's step
+  `R4.1` resolves in the delta. Test: `unit meta/tests/test_spec_check.py::test_delta_read_with_its_spec`.
+- **R8.2 — a delta of a missing or unlanded specification fails.** GIVEN a delta whose `x.spec.md` is absent, or
+  `accepted` · WHEN the check runs · THEN it fails, naming the specification. Test:
+  `unit meta/tests/test_spec_check.py::test_delta_needs_landed_spec`.
+- **R8.3 — a colliding number fails.** GIVEN two open deltas of `x.spec.md` that both add R4, or one that adds R2
+  which `x.spec.md` holds · WHEN the check runs · THEN it fails, naming both files and the next free number. Test:
+  `unit meta/tests/test_spec_check.py::test_delta_numbers_unique`.
+- **R8.4 — a change to a number the specification lacks fails.** GIVEN a delta with `R9 · MODIFIED (…)` against a
+  specification of R1–R3 · WHEN the check runs · THEN it fails. Test:
+  `unit meta/tests/test_spec_check.py::test_delta_changes_an_existing_number`.
+- **R8.5 — a delta is never `landed`.** GIVEN a delta whose stage line says `landed` · WHEN the check runs · THEN it
+  fails, saying that landing deletes it. Test: `unit meta/tests/test_spec_check.py::test_delta_never_landed`.
+- **R8.6 — the two implementations answer alike on deltas.** Test:
+  `conf meta/conformance/scenarios/tools/spec-check-delta.toml`.
+- **R8.7 — `land` merges a delta and deletes it.** GIVEN an accepted delta whose athloses are done · WHEN `land
+  --apply` runs on it · THEN its requirements take their places in the specification in number order with their
+  markers resolved, the delta file is deleted, and nothing is committed. Test:
+  `unit meta/tests/test_spec_check.py::test_land_merges_delta`. · A89.2
+
+### R9 — A test traces back to its intent · ADDED (D-A89-SPEC-TRACE (a)) · A89.3
+
+Every `ADDED` requirement of a specification, not of a delta, SHALL name its ground; and `akmon tool spec show
+--test <file>::<name>` SHALL print the scenario that names the test, its requirement, the requirement's ground and
+athloses, and the specification's design — read from the references, none written in the test (design §4, §8).
+
+- **R9.1 — a specification's `ADDED` without a ground fails; a delta's passes.** GIVEN `### R1 — … · ADDED · A9.1`
+  in a specification and the same line in a delta · WHEN the check runs · THEN the first fails, its finding naming
+  the form `ADDED (<decision>)`, and the second passes. Test: `unit meta/tests/test_spec_check.py::test_ground_required`.
+- **R9.2 — `show --test` prints the way back.** GIVEN a scenario `R2.1` of `x.spec.md` naming `unit
+  meta/tests/test_x.py::test_a`, its requirement `ADDED (ADR 0034/D17)` tagged `A9.1` · WHEN `akmon tool spec show
+  --test meta/tests/test_x.py::test_a` runs · THEN it prints `x#R2.1`, the requirement's title, `ADR 0034/D17`,
+  `A9.1` and the design's path; for a test no scenario names it says so and exits 1. Test:
+  `conf meta/conformance/scenarios/tools/spec-show-test.toml`.
+
 | Athlos | Requirements |
 |---|---|
 | A89.1 the check, shipped, with its twin and its registration | R1–R5 |
-| A89.2 the carriers: the pipeline, the roles, the skill, `show`, `land`, `park`'s gate (after A89.1) | R6 |
+| A89.2 the carriers: the pipeline, the roles, the skill, `show`, `land`, `park`'s gate (after A89.1) | R6, R8.7 |
+| A89.3 the home, the delta file and the trace: the move to `docs/specs/`, the delta rules, the ground, `show --test` (after A89.1) | R7, R8.1–R8.6, R9 |
