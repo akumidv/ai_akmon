@@ -1,0 +1,87 @@
+# Unit table: the `carrier:model@effort` target grammar (common/model_ref.py; JS mirror
+# js/common/model_ref.mjs, A85 / D-A85-VERIFY-SPLIT). Two pure string splits: `split_opinion_entry`
+# (the carrier before the FIRST colon) and `split_model_effort` (ADR 0024 D17: the effort after the
+# LAST `@`). The mouth is the generic one of `routing.toml` (the row format is the block comment above
+# `probe_routing` in probe.py); no row needs a world.
+
+[[case]]
+id = "so/split-bare"
+fn = "split_opinion_entry"
+args_json = '["claude"]'
+expected_json = '["claude", null]'
+
+[[case]]
+id = "so/split-pinned"
+fn = "split_opinion_entry"
+args_json = '["claude:opus"]'
+expected_json = '["claude", "opus"]'
+
+[[case]]
+# A model id may hold `:` and `/`; the carrier is whatever precedes the FIRST colon.
+id = "so/split-first-colon"
+fn = "split_opinion_entry"
+args_json = '["opencode:qwen3:8b"]'
+expected_json = '["opencode", "qwen3:8b"]'
+
+[[case]]
+id = "so/split-slash-model"
+fn = "split_opinion_entry"
+args_json = '["opencode:anthropic/claude-sonnet-4"]'
+expected_json = '["opencode", "anthropic/claude-sonnet-4"]'
+
+[[case]]
+# An empty pin is no pin.
+id = "so/split-empty-model"
+fn = "split_opinion_entry"
+args_json = '["claude:"]'
+expected_json = '["claude", null]'
+
+[[case]]
+id = "effort/split-none"
+fn = "split_model_effort"
+args_json = '[null]'
+expected_json = '[null, null]'
+
+[[case]]
+id = "effort/split-plain"
+fn = "split_model_effort"
+args_json = '["sol"]'
+expected_json = '["sol", null]'
+
+[[case]]
+id = "effort/split-effort"
+fn = "split_model_effort"
+args_json = '["sol@high"]'
+expected_json = '["sol", "high"]'
+
+[[case]]
+# The id is split at its LAST `@`.
+id = "effort/split-last-at"
+fn = "split_model_effort"
+args_json = '["a/b@c@d"]'
+expected_json = '["a/b@c", "d"]'
+
+[[case]]
+# An id that encodes the level itself stays one id: akmon never parses a model name.
+id = "effort/split-encoded-id"
+fn = "split_model_effort"
+args_json = '["acme/qwen3.8-27b-max"]'
+expected_json = '["acme/qwen3.8-27b-max", null]'
+
+[[case]]
+id = "effort/split-default"
+fn = "split_model_effort"
+args_json = '["default@high"]'
+expected_json = '["default", "high"]'
+
+[[case]]
+id = "effort/split-effort-only"
+fn = "split_model_effort"
+args_json = '["@high"]'
+expected_json = '[null, "high"]'
+
+[[case]]
+id = "effort/split-empty-effort"
+fn = "split_model_effort"
+args_json = '["m@"]'
+expected_json = '["m", ""]'

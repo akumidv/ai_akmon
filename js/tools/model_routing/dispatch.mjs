@@ -15,6 +15,9 @@
  * - `auto` — the measured rows rank the eligible dispatches; a missing or stale measurement is a
  *   typed *no-route*, never a silent fallback to another carrier.
  *
+ * A target is read and validated by the launch layer (`launchTarget`, ADR 0034/D09), never here:
+ * a dispatch can name nothing the second opinion would refuse.
+ *
  * The declarations are layered data: the shipped `dispatches.json`, then the project's routing
  * overlay, then the developer's own `<dev root>/.local/dispatches.json`. The strongest layer that
  * declares an operation and a role wins for it.
@@ -51,7 +54,6 @@ import {
   isDict,
   isDir,
   isFile,
-  pyError,
   pyPath,
   pySplitlines,
   pyStr,
@@ -61,9 +63,18 @@ import {
 } from "../../common/pyvalue.mjs";
 import { recordsPackageMode } from "../../common/record.mjs";
 import { codePointCompare } from "../../common/sort.mjs";
-import { loadRegistry, localOverlayPath, overlayPath, providers } from "./routing.mjs";
+import { buildCommand } from "./launch.mjs";
+import {
+  defaultModelToken,
+  launchTarget,
+  loadRegistry,
+  localOverlayPath,
+  overlayPath,
+  readModelAliases,
+} from "./routing.mjs";
 
 /** @typedef {import("./routing.mjs").AgentsData} AgentsData */
+/** @typedef {import("../../common/runtime.mjs").RuntimeData} RuntimeData */
 /** @typedef {import("../../common/pyvalue.mjs").Json} Json */
 
 /**
@@ -80,6 +91,7 @@ import { loadRegistry, localOverlayPath, overlayPath, providers } from "./routin
  * @property {string[]} [dataClasses]
  * @property {string[]} [recipientClasses]
  * @property {string} source
+ * @property {string} [problem]
  */
 
 /**
@@ -111,6 +123,7 @@ import { loadRegistry, localOverlayPath, overlayPath, providers } from "./routin
  * @property {string} explicit
  * @property {string} casesSha
  * @property {string} scores
+ * @property {boolean} dryRun
  * @property {boolean} write
  * @property {string} dataClass
  * @property {string} recipientClass
@@ -140,7 +153,7 @@ commands:
   list [--operation OPERATION] [--role ROLE]
   select --operation OPERATION [--role ROLE] [--mode {off,named,explicit,auto}]
          [--id DISPATCH_ID] [--explicit EXPLICIT] [--cases-sha CASES_SHA]
-         [--scores SCORES] [--write] [--data-class DATA_CLASS]
+         [--scores SCORES] [--dry-run] [--write] [--data-class DATA_CLASS]
          [--recipient-class RECIPIENT_CLASS]
 `;
 
@@ -169,6 +182,7 @@ export class Dispatch {
     this.dataClasses = [...(fields.dataClasses ?? [])];
     this.recipientClasses = [...(fields.recipientClasses ?? [])];
     this.source = fields.source;
+    this.problem = fields.problem ?? "";
     Object.freeze(this);
   }
 
@@ -204,8 +218,9 @@ export class Request {
  * The outcome of a selection: what serves the operation, or why nothing does.
  *
  * `status` is one of `off` (the session's own carrier serves it), `ok` (a dispatch was chosen),
- * `refused` (the request cannot be served as it was asked) and `no-route` (nothing is eligible,
- * and the check that failed is named).
+ * `refused` (the request cannot be served as it was asked), `invalid-target` (the launch layer
+ * refuses the target the session named) and `no-route` (nothing is eligible, and the check that
+ * failed is named).
  */
 export class Selection {
   /**
@@ -446,52 +461,34 @@ export function readDispatches(agents, akmonDir, projectRoot = null) {
 }
 
 /**
- * The carrier and the rest of a `carrier:model` text.
- * @param {string} raw
- * @returns {[string, string]}
+ * Whether `exc` is a refusal of the launch layer: an unknown carrier, a bad effort, an empty target.
+ * @param {unknown} exc
+ * @returns {exc is Error}
  */
-function _carrierOf(raw) {
-  const separator = raw.indexOf(":");
-  if (separator === -1) {
-    throw pyError("ValueError", `'${raw}' is not carrier:model`);
-  }
-  const carrier = raw.slice(0, separator);
-  const rest = raw.slice(separator + 1);
-  if (carrier === "" || rest === "") {
-    throw pyError("ValueError", `'${raw}' is not carrier:model`);
-  }
-  return [carrier, rest];
+function _isLaunchRefusal(exc) {
+  return exc instanceof Error && ["KeyError", "ValueError", "EffortError"].includes(exc.name);
 }
 
 /**
- * The model and the effort of the text behind the carrier.
- * @param {string} raw
- * @param {string} rest
- * @returns {[string, string | null]}
+ * The dispatches with `problem` set where the launch layer refuses the declared target (R3.3).
+ * @param {import("./routing.mjs").AgentsData} agents
+ * @param {Dispatch[]} dispatches
+ * @param {Json} registry
+ * @param {string | null} projectRoot
+ * @returns {Dispatch[]}
  */
-function _modelOf(raw, rest) {
-  const at = rest.indexOf("@");
-  const model = at === -1 ? rest : rest.slice(0, at);
-  if (model === "") {
-    throw pyError("ValueError", `'${raw}' names no model`);
-  }
-  const effort = at === -1 ? "" : rest.slice(at + 1);
-  return [model, effort === "" ? null : effort];
-}
-
-/**
- * `carrier:model` or `carrier:model@effort` as (carrier, model, effort).
- * @param {string} text
- * @returns {[string, string, string | null]}
- */
-export function parseTarget(text) {
-  const raw = pyStrip(text);
-  if (raw === "") {
-    throw pyError("ValueError", "no carrier:model was given");
-  }
-  const [carrier, rest] = _carrierOf(raw);
-  const [model, effort] = _modelOf(raw, rest);
-  return [carrier, model, effort];
+export function validated(agents, dispatches, registry, projectRoot) {
+  return dispatches.map((dispatch) => {
+    try {
+      launchTarget(agents, registry, dispatch.target(), projectRoot);
+      return dispatch;
+    } catch (exc) {
+      if (!_isLaunchRefusal(exc)) {
+        throw exc;
+      }
+      return new Dispatch({ ...dispatch, problem: exc.message });
+    }
+  });
 }
 
 /**
@@ -501,6 +498,9 @@ export function parseTarget(text) {
  * @returns {string}
  */
 export function constraintRefusal(dispatch, request) {
+  if (dispatch.problem) {
+    return `dispatch '${dispatch.id}' is invalid (${dispatch.source}): ${dispatch.problem}`;
+  }
   if (request.write && !dispatch.write) {
     return `dispatch '${dispatch.id}' is read-only and the request may write`;
   }
@@ -514,36 +514,6 @@ export function constraintRefusal(dispatch, request) {
       `dispatch '${dispatch.id}' may not hand its result to '${request.recipientClass}'` +
       ` (it may hand to ${allowed})`
     );
-  }
-  return "";
-}
-
-/**
- * The models a provider row declares.
- * @param {Record<string, Json>} row
- * @returns {string[]}
- */
-function _modelsOf(row) {
-  const declared = dictGet(row, "models");
-  return Array.isArray(declared) ? declared.map((item) => pyStr(item)) : [];
-}
-
-/**
- * Why the carrier may not serve the model, or an empty string when it may.
- * @param {Json} registry
- * @param {string} carrier
- * @param {string} model
- * @returns {string}
- */
-export function providerRefusal(registry, carrier, model) {
-  const row = dictGet(providers(registry), carrier);
-  if (!isDict(row)) {
-    return `the carrier '${carrier}' is not a declared provider`;
-  }
-  const models = _modelsOf(row);
-  if (!models.includes(model)) {
-    const served = models.join(", ") || "no model";
-    return `the carrier '${carrier}' does not serve '${model}' (it serves ${served})`;
   }
   return "";
 }
@@ -621,10 +591,9 @@ function _passRate(row) {
  * The dispatch the session named, or the refusal that says why it cannot serve.
  * @param {Dispatch[]} dispatches
  * @param {Request} request
- * @param {Json} registry
  * @returns {Selection}
  */
-function _selectNamed(dispatches, request, registry) {
+function _selectNamed(dispatches, request) {
   const fitting = dispatches.filter((dispatch) => dispatch.operation === request.operation);
   const chosen = dispatches.find((dispatch) => dispatch.id === request.dispatchId);
   if (chosen === undefined) {
@@ -649,40 +618,39 @@ function _selectNamed(dispatches, request, registry) {
       `dispatch '${chosen.id}' serves the role '${chosen.role}', not '${request.role}'`,
     );
   }
-  for (const refusal of [constraintRefusal(chosen, request), providerRefusal(registry, chosen.carrier, chosen.model)]) {
-    if (refusal) {
-      return new Selection("refused", null, refusal);
-    }
+  const refusal = constraintRefusal(chosen, request);
+  if (refusal) {
+    return new Selection("refused", null, refusal);
   }
   return new Selection("ok", chosen);
 }
 
 /**
- * The pair the session named outright, or the refusal that says why it may not serve.
+ * The pair the session named outright, or the launch layer's refusal of it.
+ * @param {import("./routing.mjs").AgentsData} agents
  * @param {Request} request
  * @param {Json} registry
+ * @param {string | null} projectRoot
  * @returns {Selection}
  */
-function _selectExplicit(request, registry) {
-  /** @type {[string, string, string | null]} */
+function _selectExplicit(agents, request, registry, projectRoot) {
   let target;
   try {
-    target = parseTarget(request.explicit);
+    target = launchTarget(agents, registry, request.explicit, projectRoot);
   } catch (error) {
-    return new Selection("refused", null, /** @type {Error} */ (error).message);
+    if (!_isLaunchRefusal(error)) {
+      throw error;
+    }
+    return new Selection("invalid-target", null, error.message);
   }
-  const [carrier, model, effort] = target;
-  const refusal = providerRefusal(registry, carrier, model);
-  if (refusal) {
-    return new Selection("refused", null, refusal);
-  }
+  const model = target.model ?? defaultModelToken(agents);
   const dispatch = new Dispatch({
-    id: `explicit:${carrier}:${model}`,
+    id: `explicit:${target.carrier}:${model}`,
     operation: request.operation,
     role: request.role,
-    carrier,
+    carrier: target.carrier,
     model,
-    effort,
+    effort: target.effort,
     source: "explicit",
   });
   return new Selection("ok", dispatch);
@@ -707,17 +675,16 @@ function _candidates(dispatches, request) {
  * without a fresh passing score row is out. Nothing here falls back to another carrier.
  * @param {Dispatch[]} dispatches
  * @param {Request} request
- * @param {Json} registry
  * @param {Record<string, Json>[]} rows
  * @returns {Selection}
  */
-function _selectAuto(dispatches, request, registry, rows) {
+function _selectAuto(dispatches, request, rows) {
   /** @type {string[]} */
   const reasons = [];
   /** @type {Dispatch[]} */
   const admissible = [];
   for (const dispatch of _candidates(dispatches, request)) {
-    const refusal = constraintRefusal(dispatch, request) || providerRefusal(registry, dispatch.carrier, dispatch.model);
+    const refusal = constraintRefusal(dispatch, request);
     if (refusal) {
       reasons.push(refusal);
     } else {
@@ -753,30 +720,33 @@ function _selectAuto(dispatches, request, registry, rows) {
 
 /**
  * The dispatch that serves the request, or the outcome that says why none does.
+ *
+ * `dispatches` come from `validated`: an entry the launch layer refuses is never selectable.
+ * @param {import("./routing.mjs").AgentsData} agents
  * @param {Dispatch[]} dispatches
  * @param {Request} request
  * @param {Json} registry
- * @param {Record<string, Json>[]} [rows]
+ * @param {{rows?: Record<string, Json>[], projectRoot?: string | null}} [options]
  * @returns {Selection}
  */
-export function select(dispatches, request, registry, rows = []) {
+export function select(agents, dispatches, request, registry, { rows = [], projectRoot = null } = {}) {
   if (request.mode === "off") {
     return new Selection("off", null, "the session's own carrier serves the operation");
   }
   if (request.mode === "named") {
-    return _selectNamed(dispatches, request, registry);
+    return _selectNamed(dispatches, request);
   }
   if (request.mode === "explicit") {
-    return _selectExplicit(request, registry);
+    return _selectExplicit(agents, request, registry, projectRoot);
   }
   if (request.mode === "auto") {
-    return _selectAuto(dispatches, request, registry, rows);
+    return _selectAuto(dispatches, request, rows);
   }
   return new Selection("refused", null, `unknown mode '${request.mode}' (the modes are ${MODES.join(", ")})`);
 }
 
 /**
- * One line per declared dispatch: its id, its place and its pair.
+ * One line per declared dispatch: its id, its place and its pair; an invalid one names its layer and why.
  * @param {Dispatch[]} dispatches
  * @param {string} [operation]
  * @param {string} [role]
@@ -790,6 +760,12 @@ export function listLines(dispatches, operation = "", role = "") {
       continue;
     }
     if (role && dispatch.role !== role) {
+      continue;
+    }
+    if (dispatch.problem) {
+      lines.push(
+        `${dispatch.id} ${dispatch.operation} ${dispatch.role} invalid ${dispatch.source}: ${dispatch.problem}`,
+      );
       continue;
     }
     lines.push(
@@ -839,6 +815,7 @@ const SELECT_OPTIONS = {
   explicit: { type: "string" },
   "cases-sha": { type: "string" },
   scores: { type: "string" },
+  "dry-run": { type: "boolean" },
   write: { type: "boolean" },
   "data-class": { type: "string" },
   "recipient-class": { type: "string" },
@@ -1018,6 +995,7 @@ function _helpOptions(verb, projectRoot) {
     explicit: "",
     casesSha: "",
     scores: "",
+    dryRun: false,
     write: false,
     dataClass: "",
     recipientClass: "",
@@ -1045,6 +1023,7 @@ function _options(verb, projectRoot, values, mode) {
     explicit: text("explicit"),
     casesSha: text("cases-sha"),
     scores: text("scores"),
+    dryRun: values["dry-run"] === true,
     write: values.write === true,
     dataClass: text("data-class"),
     recipientClass: text("recipient-class"),
@@ -1132,22 +1111,24 @@ function _isReportable(exc) {
 /**
  * The registry and the declarations of this run, or the line that says why they are not there.
  * @param {string} root
- * @returns {{registry: Json | null, dispatches: Dispatch[], error: string | null}}
+ * @returns {{agents: AgentsData | null, registry: Json | null, dispatches: Dispatch[], error: string | null}}
  */
 function _load(root) {
   try {
     const agents = /** @type {AgentsData} */ (read(pyPath(TREE_ROOT, "tools", "model_routing", "agents.json")));
     const akmonDir = _standardTreeRoot(root);
+    const registry = loadRegistry(agents, akmonDir, root);
     return {
-      registry: loadRegistry(agents, akmonDir, root),
-      dispatches: readDispatches(agents, akmonDir, root),
+      agents,
+      registry,
+      dispatches: validated(agents, readDispatches(agents, akmonDir, root), registry, root),
       error: null,
     };
   } catch (exc) {
     if (!_isReportable(exc)) {
       throw exc;
     }
-    return { registry: null, dispatches: [], error: exc.message };
+    return { agents: null, registry: null, dispatches: [], error: exc.message };
   }
 }
 
@@ -1165,13 +1146,45 @@ function _list(dispatches, options) {
 }
 
 /**
+ * Print the argv the launch layer builds for the chosen dispatch (no prompt); 2 when it cannot be built.
+ * @param {AgentsData} agents
+ * @param {Dispatch} dispatch
+ * @param {Json} registry
+ * @param {string} root
+ * @returns {number} the exit code
+ */
+function _printCommand(agents, dispatch, registry, root) {
+  try {
+    const runtime = /** @type {RuntimeData} */ (read(pyPath(TREE_ROOT, "common", "runtime.json")));
+    const target = launchTarget(agents, registry, dispatch.target(), root);
+    const command = buildCommand(agents, runtime, registry, readModelAliases(agents, root), {
+      target,
+      projectRoot: root,
+    });
+    process.stdout.write(`${command.join(" ")}\n`);
+    return 0;
+  } catch (exc) {
+    if (
+      !(exc instanceof Error) ||
+      !["KeyError", "ValueError", "EffortError", "UnresolvedAliasError", "UnpinnableModelError"].includes(exc.name)
+    ) {
+      throw exc;
+    }
+    process.stderr.write(`dispatch: ${exc.message}\n`);
+    return 2;
+  }
+}
+
+/**
  * Select the dispatch that serves the operation, and print the outcome.
+ * @param {AgentsData} agents
  * @param {Json} registry
  * @param {Dispatch[]} dispatches
  * @param {Options} options
+ * @param {string} root
  * @returns {number} the exit code
  */
-function _select(registry, dispatches, options) {
+function _select(agents, registry, dispatches, options, root) {
   const request = new Request({
     operation: options.operation,
     role: options.role,
@@ -1184,10 +1197,10 @@ function _select(registry, dispatches, options) {
     casesSha: options.casesSha,
   });
   const rows = options.scores === "" ? [] : readScoreRows(options.scores);
-  const selection = select(dispatches, request, registry, rows);
+  const selection = select(agents, dispatches, request, registry, { rows, projectRoot: root });
   if (selection.status === "ok" && selection.dispatch !== null) {
     process.stdout.write(`${selection.dispatch.id} ${selection.dispatch.target()}\n`);
-    return 0;
+    return options.dryRun ? _printCommand(agents, selection.dispatch, registry, root) : 0;
   }
   if (selection.status === "off") {
     process.stdout.write("off\n");
@@ -1198,14 +1211,15 @@ function _select(registry, dispatches, options) {
     return 3;
   }
   process.stderr.write(`dispatch: ${selection.reason}\n`);
-  return 1;
+  return selection.status === "invalid-target" ? 2 : 1;
 }
 
 /**
  * CLI entry point: list the declared dispatches, or select one for an operation.
  *
  * Exit codes: 0 the selection is made (or the mode is off), 1 the request is refused, 2 a usage
- * error, 3 nothing is eligible and the outcome is a typed no-route.
+ * error or a target the launch layer refuses, 3 nothing is eligible and the outcome is a typed
+ * no-route.
  * @param {string[]} [argv] the arguments (default: the process's)
  * @returns {number} The process exit code.
  */
@@ -1235,7 +1249,13 @@ export function main(argv = process.argv.slice(2)) {
   if (options.verb === "list") {
     return _list(loaded.dispatches, options);
   }
-  return _select(/** @type {Json} */ (loaded.registry), loaded.dispatches, options);
+  return _select(
+    /** @type {AgentsData} */ (loaded.agents),
+    /** @type {Json} */ (loaded.registry),
+    loaded.dispatches,
+    options,
+    root,
+  );
 }
 
 /**

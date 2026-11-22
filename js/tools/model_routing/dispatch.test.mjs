@@ -21,7 +21,13 @@ const REGISTRY = {
       family: "claude",
       models: ["haiku", "sonnet", "opus"],
     },
-    codex: { operation: "review", model_flag: "--model {model}", family: "gpt", models: ["luna", "terra", "sol"] },
+    codex: {
+      operation: "review",
+      model_flag: "--model {model}",
+      family: "gpt",
+      models: ["luna", "terra", "sol"],
+      efforts: { flag: "-c model_reasoning_effort={effort}", levels: ["low", "medium", "high", "xhigh", "max"] },
+    },
   },
 };
 
@@ -191,11 +197,61 @@ test("an explicit pair is answered with the pair, effort and all", () => {
   assert.equal(result.stderr, "");
 });
 
-test("an explicit pair the carrier does not serve is refused", () => {
-  const result = run(scratch(), "select", "--operation", "review", "--mode", "explicit", "--explicit", "codex:nope");
-  assert.equal(result.code, 1);
+test("an explicit effort the carrier does not list is refused like the second opinion refuses it", () => {
+  const result = run(
+    scratch(),
+    "select",
+    "--operation",
+    "review",
+    "--mode",
+    "explicit",
+    "--explicit",
+    "codex:sol@bogus",
+  );
+  assert.equal(result.code, 2);
   assert.equal(result.stdout, "");
-  assert.equal(result.stderr, "dispatch: the carrier 'codex' does not serve 'nope' (it serves luna, terra, sol)\n");
+  assert.equal(
+    result.stderr,
+    "dispatch: provider 'codex' does not accept the effort 'bogus'; its levels are: low, medium, high, xhigh, max\n",
+  );
+});
+
+test("default pins no model and only the effort is sent", () => {
+  const result = run(
+    scratch(),
+    "select",
+    "--operation",
+    "review",
+    "--mode",
+    "explicit",
+    "--explicit",
+    "codex:default@high",
+    "--dry-run",
+  );
+  assert.equal(result.code, 0);
+  assert.equal(result.stderr, "");
+  const [selected, command] = result.stdout.trim().split("\n");
+  assert.equal(selected, "explicit:codex:default codex:default@high");
+  assert.equal(command, "codex exec -c model_reasoning_effort=high");
+});
+
+test("a declared target the launch layer refuses makes the entry invalid", () => {
+  const root = scratch();
+  declare(root, "_aitna/.local/dispatches.json", {
+    dispatches: [
+      { id: "review-bogus", operation: "review", role: "auditor", carrier: "codex", model: "sol", effort: "bogus" },
+    ],
+  });
+  const listed = run(root, "list");
+  assert.equal(listed.code, 0);
+  const line = listed.stdout.split("\n").find((text) => text.startsWith("review-bogus"));
+  assert.ok(line !== undefined);
+  assert.ok(line.startsWith("review-bogus review auditor invalid "));
+  assert.ok(line.includes("dispatches.json"));
+  assert.ok(line.includes("does not accept the effort 'bogus'"));
+  const named = run(root, "select", "--operation", "review", "--mode", "named", "--id", "review-bogus");
+  assert.equal(named.code, 1);
+  assert.ok(named.stderr.includes("dispatch 'review-bogus' is invalid"));
 });
 
 test("auto without a passing score row is a typed no-route", () => {

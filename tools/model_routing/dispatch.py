@@ -14,6 +14,9 @@ The declarations are layered data: the shipped ``dispatches.json``, then the pro
 overlay, then the developer's own ``<dev root>/.local/dispatches.json``. The strongest layer that
 declares an operation and a role wins for it.
 
+A target is read and validated by the launch layer (``routing.launch_target``, ADR 0034/D09), never
+here: a dispatch can name nothing the second opinion would refuse.
+
 Standard library only. The JavaScript twin is ``js/tools/model_routing/dispatch.mjs``: the same
 input gives the same answer on both sides (ADR 0020 D01).
 """
@@ -24,13 +27,14 @@ import argparse
 import json
 import sys
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 # The tree root, so the shared ``common`` package resolves (see ``second_opinion.py``).
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+import launch
 import routing
 
 from common.project_root import local_root, resolve_project_root
@@ -61,6 +65,7 @@ class Dispatch:
     data_classes: tuple[str, ...]
     recipient_classes: tuple[str, ...]
     source: str
+    problem: str = ""
 
     def target(self) -> str:
         """The pair as a command line spells it: ``carrier:model`` or ``carrier:model@effort``."""
@@ -87,8 +92,9 @@ class Selection:
     """The outcome of a selection: what serves the operation, or why nothing does.
 
     ``status`` is one of ``off`` (the session's own carrier serves it), ``ok`` (a dispatch was
-    chosen), ``refused`` (the request cannot be served as it was asked) and ``no-route`` (nothing
-    is eligible, and the check that failed is named).
+    chosen), ``refused`` (the request cannot be served as it was asked), ``invalid-target`` (the
+    launch layer refuses the target the session named) and ``no-route`` (nothing is eligible, and
+    the check that failed is named).
     """
 
     status: str
@@ -205,22 +211,25 @@ def read_dispatches(akmon_dir: Path, project_root: Path | None = None) -> list[D
     return ordered
 
 
-def parse_target(text: str) -> tuple[str, str, str | None]:
-    """``carrier:model`` or ``carrier:model@effort`` as (carrier, model, effort)."""
-    raw = text.strip()
-    if not raw:
-        raise ValueError("no carrier:model was given")
-    carrier, separator, rest = raw.partition(":")
-    if not separator or not carrier or not rest:
-        raise ValueError(f"'{raw}' is not carrier:model")
-    model, _, effort = rest.partition("@")
-    if not model:
-        raise ValueError(f"'{raw}' names no model")
-    return carrier, model, effort or None
+def validated(
+    dispatches: Sequence[Dispatch], registry: Mapping[str, object], project_root: Path | None
+) -> list[Dispatch]:
+    """The dispatches with ``problem`` set where the launch layer refuses the declared target (R3.3)."""
+    checked: list[Dispatch] = []
+    for dispatch in dispatches:
+        try:
+            routing.launch_target(dict(registry), dispatch.target(), project_root)
+        except (ValueError, KeyError) as exc:
+            checked.append(replace(dispatch, problem=str(exc.args[0])))
+        else:
+            checked.append(dispatch)
+    return checked
 
 
 def constraint_refusal(dispatch: Dispatch, request: Request) -> str:
     """Why the dispatch may not serve the request, or an empty string when it may."""
+    if dispatch.problem:
+        return f"dispatch '{dispatch.id}' is invalid ({dispatch.source}): {dispatch.problem}"
     if request.write and not dispatch.write:
         return f"dispatch '{dispatch.id}' is read-only and the request may write"
     if request.data_class and request.data_class not in dispatch.data_classes:
@@ -232,18 +241,6 @@ def constraint_refusal(dispatch: Dispatch, request: Request) -> str:
             f"dispatch '{dispatch.id}' may not hand its result to '{request.recipient_class}'"
             f" (it may hand to {allowed})"
         )
-    return ""
-
-
-def provider_refusal(registry: Mapping[str, object], carrier: str, model: str) -> str:
-    """Why the carrier may not serve the model, or an empty string when it may."""
-    row = routing.providers(registry).get(carrier)
-    if not isinstance(row, Mapping):
-        return f"the carrier '{carrier}' is not a declared provider"
-    models = [str(item) for item in (row.get("models") or [])]
-    if model not in models:
-        served = ", ".join(models) or "no model"
-        return f"the carrier '{carrier}' does not serve '{model}' (it serves {served})"
     return ""
 
 
@@ -292,7 +289,7 @@ def _pass_rate(row: Mapping[str, object]) -> float:
     return float(value) if isinstance(value, (int, float)) else 0.0
 
 
-def _select_named(dispatches: Sequence[Dispatch], request: Request, registry: Mapping[str, object]) -> Selection:
+def _select_named(dispatches: Sequence[Dispatch], request: Request) -> Selection:
     """The dispatch the session named, or the refusal that says why it cannot serve."""
     fitting = [dispatch for dispatch in dispatches if dispatch.operation == request.operation]
     chosen = next((dispatch for dispatch in dispatches if dispatch.id == request.dispatch_id), None)
@@ -312,28 +309,24 @@ def _select_named(dispatches: Sequence[Dispatch], request: Request, registry: Ma
             "refused",
             reason=f"dispatch '{chosen.id}' serves the role '{chosen.role}', not '{request.role}'",
         )
-    for refusal in (constraint_refusal(chosen, request), provider_refusal(registry, chosen.carrier, chosen.model)):
-        if refusal:
-            return Selection("refused", reason=refusal)
+    if refusal := constraint_refusal(chosen, request):
+        return Selection("refused", reason=refusal)
     return Selection("ok", chosen)
 
 
-def _select_explicit(request: Request, registry: Mapping[str, object]) -> Selection:
-    """The pair the session named outright, or the refusal that says why it may not serve."""
+def _select_explicit(request: Request, registry: Mapping[str, object], project_root: Path | None) -> Selection:
+    """The pair the session named outright, or the launch layer's refusal of it."""
     try:
-        carrier, model, effort = parse_target(request.explicit)
-    except ValueError as exc:
-        return Selection("refused", reason=str(exc))
-    refusal = provider_refusal(registry, carrier, model)
-    if refusal:
-        return Selection("refused", reason=refusal)
+        target = routing.launch_target(dict(registry), request.explicit, project_root)
+    except (ValueError, KeyError) as exc:
+        return Selection("invalid-target", reason=str(exc.args[0]))
     dispatch = Dispatch(
-        id=f"explicit:{carrier}:{model}",
+        id=f"explicit:{target.carrier}:{target.model or routing.default_model_token()}",
         operation=request.operation,
         role=request.role,
-        carrier=carrier,
-        model=model,
-        effort=effort,
+        carrier=target.carrier,
+        model=target.model or routing.default_model_token(),
+        effort=target.effort,
         write=False,
         data_classes=(),
         recipient_classes=(),
@@ -345,7 +338,6 @@ def _select_explicit(request: Request, registry: Mapping[str, object]) -> Select
 def _select_auto(
     dispatches: Sequence[Dispatch],
     request: Request,
-    registry: Mapping[str, object],
     rows: Sequence[Mapping[str, object]],
 ) -> Selection:
     """The eligible dispatch with the best measured row, or the typed no-route that says why not.
@@ -361,7 +353,7 @@ def _select_auto(
     reasons: list[str] = []
     admissible: list[Dispatch] = []
     for dispatch in candidates:
-        refusal = constraint_refusal(dispatch, request) or provider_refusal(registry, dispatch.carrier, dispatch.model)
+        refusal = constraint_refusal(dispatch, request)
         if refusal:
             reasons.append(refusal)
         else:
@@ -389,26 +381,35 @@ def select(
     request: Request,
     registry: Mapping[str, object],
     rows: Sequence[Mapping[str, object]] = (),
+    project_root: Path | None = None,
 ) -> Selection:
-    """The dispatch that serves the request, or the outcome that says why none does."""
+    """The dispatch that serves the request, or the outcome that says why none does.
+
+    ``dispatches`` come from ``validated``: an entry the launch layer refuses is never selectable.
+    """
     if request.mode == "off":
         return Selection("off", reason="the session's own carrier serves the operation")
     if request.mode == "named":
-        return _select_named(dispatches, request, registry)
+        return _select_named(dispatches, request)
     if request.mode == "explicit":
-        return _select_explicit(request, registry)
+        return _select_explicit(request, registry, project_root)
     if request.mode == "auto":
-        return _select_auto(dispatches, request, registry, rows)
+        return _select_auto(dispatches, request, rows)
     return Selection("refused", reason=f"unknown mode '{request.mode}' (the modes are {', '.join(MODES)})")
 
 
 def list_lines(dispatches: Sequence[Dispatch], operation: str = "", role: str = "") -> list[str]:
-    """One line per declared dispatch: its id, its place and its pair."""
+    """One line per declared dispatch: its id, its place and its pair; an invalid one names its layer and why."""
     lines: list[str] = []
     for dispatch in dispatches:
         if operation and dispatch.operation != operation:
             continue
         if role and dispatch.role != role:
+            continue
+        if dispatch.problem:
+            lines.append(
+                f"{dispatch.id} {dispatch.operation} {dispatch.role} invalid {dispatch.source}: {dispatch.problem}"
+            )
             continue
         lines.append(
             f"{dispatch.id} {dispatch.operation} {dispatch.role} {dispatch.target()}"
@@ -450,17 +451,32 @@ def _build_parser() -> argparse.ArgumentParser:
     choosing.add_argument("--explicit", default="", help="the pair to name (mode explicit): carrier:model@effort")
     choosing.add_argument("--cases-sha", default="", help="the hash of the case set the score rows must match")
     choosing.add_argument("--scores", default="", help="a profile ledger to read the score rows from")
+    choosing.add_argument("--dry-run", action="store_true", help="also print the carrier's command for the choice")
     choosing.add_argument("--write", action="store_true", help="the work may write")
     choosing.add_argument("--data-class", default="", help="the data class the work may carry")
     choosing.add_argument("--recipient-class", default="", help="the class that may receive the result")
     return parser
 
 
+def _print_command(dispatch: Dispatch, registry: Mapping[str, object], project_root: Path) -> int:
+    """Print the argv the launch layer builds for the chosen dispatch (no prompt); 2 when it cannot be built."""
+    try:
+        target = routing.launch_target(dict(registry), dispatch.target(), project_root)
+        stored = routing.read_model_aliases(project_root)
+        command = launch.build_command(dict(registry), stored, target, project_root)
+    except (ValueError, KeyError) as exc:
+        print(f"dispatch: {exc.args[0]}", file=sys.stderr)
+        return 2
+    print(" ".join(command))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point: list the declared dispatches, or select one for an operation.
 
     Exit codes: 0 the selection is made (or the mode is off), 1 the request is refused, 2 a usage
-    error, 3 nothing is eligible and the outcome is a typed no-route.
+    error or a target the launch layer refuses, 3 nothing is eligible and the outcome is a typed
+    no-route.
     """
     args = _build_parser().parse_args(argv)
     root, root_notice = resolve_project_root(args.project_root)
@@ -469,7 +485,7 @@ def main(argv: list[str] | None = None) -> int:
     akmon_dir = _standard_tree_root(root)
     try:
         registry = routing.load_registry(akmon_dir, root)
-        dispatches = read_dispatches(akmon_dir, root)
+        dispatches = validated(read_dispatches(akmon_dir, root), registry, root)
     except (DispatchError, ValueError, OSError) as exc:
         print(f"dispatch: {exc}", file=sys.stderr)
         return 2
@@ -489,10 +505,10 @@ def main(argv: list[str] | None = None) -> int:
         cases_sha=args.cases_sha,
     )
     rows = read_score_rows(Path(args.scores)) if args.scores else []
-    selection = select(dispatches, request, registry, rows)
+    selection = select(dispatches, request, registry, rows, root)
     if selection.status == "ok" and selection.dispatch is not None:
         print(f"{selection.dispatch.id} {selection.dispatch.target()}")
-        return 0
+        return _print_command(selection.dispatch, registry, root) if args.dry_run else 0
     if selection.status == "off":
         print("off")
         return 0
@@ -500,7 +516,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"no-route: {selection.reason}")
         return 3
     print(f"dispatch: {selection.reason}", file=sys.stderr)
-    return 1
+    return 2 if selection.status == "invalid-target" else 1
 
 
 if __name__ == "__main__":

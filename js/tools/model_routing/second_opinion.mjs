@@ -25,28 +25,17 @@
  *   `OSError` for the two common causes (`[Errno 2]`, `[Errno 13]`) and as Node words any other.
  */
 
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import { join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { embeddedTreeRoot } from "../../akmon/_tree.mjs";
 import { fill, read } from "../../common/jsondata.mjs";
+import { splitModelEffort, splitOpinionEntry } from "../../common/model_ref.mjs";
 import { JSONDecodeError, jsonLoads } from "../../common/pyjson.mjs";
 import { aitnaRoot, isRelativeTo, resolvePath, resolveProjectRoot } from "../../common/project_root.mjs";
-import {
-  dictGet,
-  isDict,
-  isFile,
-  pyError,
-  pyPath,
-  pyStr,
-  pyStrip,
-  readText,
-  universalNewlines,
-} from "../../common/pyvalue.mjs";
+import { dictGet, isDict, isFile, pyError, pyPath, pyStr, pyStrip, readText } from "../../common/pyvalue.mjs";
 import { readData as readLearningData } from "../../common/learning.mjs";
 import { recordsPackageMode } from "../../common/record.mjs";
 import {
@@ -56,11 +45,13 @@ import {
   safeName,
   taskError,
 } from "../../common/report_path.mjs";
+import { LaunchStartError, buildCommand, feedsPromptOnStdin, run } from "./launch.mjs";
 import {
   OPINION_RANK_SECOND,
   EffortError,
   OverlayError,
   RetiredKeyError,
+  LaunchTarget,
   SecondOpinionTarget,
   SessionUnknownError,
   UnpinnableModelError,
@@ -74,9 +65,8 @@ import {
   opinionAsks,
   opinionCarrier,
   opinionChain,
-  opinionCommand,
   opinionLastResort,
-  opinionPick,
+  launchTarget,
   opinionRepo,
   opinionSkips,
   providerFamily,
@@ -87,10 +77,9 @@ import {
   resolveOpinionChain,
   resolveOpinionModel,
   resolveSession,
-  splitModelEffort,
-  splitOpinionEntry,
 } from "./routing.mjs";
 
+/** @typedef {import("./launch.mjs").Completed} Completed */
 /** @typedef {import("./routing.mjs").AgentsData} AgentsData */
 /** @typedef {import("./routing.mjs").SecondOpinionSession} SecondOpinionSession */
 /** @typedef {import("./routing.mjs").ProviderAliases} ProviderAliases */
@@ -526,9 +515,8 @@ function _printListing(ctx, registry, session, defaultModel) {
  * @returns {Choice}
  */
 function _pinnedChoice(ctx, registry, session, choice) {
-  const [provider, pinned] = splitOpinionEntry(choice);
-  providerRow(ctx.agents, registry, provider, ctx.root);
-  const [model, effort] = opinionPick(ctx.agents, registry, provider, pinned, ctx.root);
+  const picked = launchTarget(ctx.agents, registry, choice, ctx.root);
+  const { carrier: provider, model, effort } = picked;
   const family = providerFamily(ctx.agents, registry, provider, ctx.root, model);
   const texts = ctx.texts.pinned_warnings;
   const values = { provider, priors: family || "unknown" };
@@ -621,22 +609,6 @@ function _sessionProvider(ctx, registry, options) {
     throw pyError("ValueError", fill(ctx.texts.errors.unknown_vendor, { vendor: options.orchestratorVendor }));
   }
   return pyStr(carrier);
-}
-
-/**
- * The reason `spawnSync` could not start a command, spelled as Python's `OSError` is for the common causes.
- * @param {Error & {code?: string}} error
- * @param {string} command
- * @returns {string}
- */
-function _startReason(error, command) {
-  if (error.code === "ENOENT") {
-    return `[Errno 2] No such file or directory: '${command}'`;
-  }
-  if (error.code === "EACCES") {
-    return `[Errno 13] Permission denied: '${command}'`;
-  }
-  return error.message;
 }
 
 /**
@@ -750,10 +722,10 @@ function _run(ctx, root, registry, session, options) {
   // The resolved form, so the report line is always a path under the (resolved) root.
   const reportDir = resolvePath(pyPath(root, configuredDir));
   const prompt = reviewPrompt(ctx.texts, options.gate, readText(options.gatePack));
-  const model = resolveOpinionModel(ctx.agents, registry, ctx.stored, target.provider, target.model, ctx.root);
-  const command = opinionCommand(ctx.agents, ctx.runtime, registry, target.provider, ctx.root, {
-    model,
-    effort: target.effort,
+  const launching = new LaunchTarget(target.provider, target.model, target.effort);
+  const command = buildCommand(ctx.agents, ctx.runtime, registry, ctx.stored, {
+    target: launching,
+    projectRoot: ctx.root,
     prompt,
   });
   const prefix = reportPrefix(options.gate, options.task);
@@ -773,38 +745,22 @@ function _run(ctx, root, registry, session, options) {
     return 0;
   }
 
-  const onStdin = pyStr(dictGet(row, "prompt", "argv")) === "stdin";
-  // A prompt that travels as an argument leaves the child no use for stdin, and an inherited open
-  // pipe can hold a carrier forever (`opencode run` does): fd 0 is the null device, which is EOF.
+  const stdinText = feedsPromptOnStdin(ctx.agents, registry, target.provider, ctx.root) ? prompt : null;
   // The marker tells hooks of the child this is a second opinion, not a session of the owner's: the
   // learning hook neither counts it nor sends it the reminder (ADR 0026 D07).
   const env = { ...process.env, [readLearningData().second_opinion_variable]: "1" };
-  const completed = spawnSync(command[0], command.slice(1), {
-    cwd: root,
-    env,
-    encoding: "utf8",
-    maxBuffer: Infinity,
-    ...(onStdin ? { input: prompt, stdio: ["pipe", "pipe", "pipe"] } : { stdio: ["ignore", "pipe", "pipe"] }),
-  });
-  // A child that exits without reading its stdin is not a failure to start (Python's `communicate`
-  // swallows the broken pipe the same way).
-  if (completed.error && !(onStdin && /** @type {{code?: string}} */ (completed.error).code === "EPIPE")) {
-    const reason = _startReason(completed.error, command[0]);
-    process.stderr.write(`${fill(ctx.texts.errors.not_run, { command: command[0], reason })}\n`);
+  /** @type {Completed} */
+  let completed;
+  try {
+    completed = run(command, root, env, stdinText);
+  } catch (error) {
+    if (!(error instanceof LaunchStartError)) {
+      throw error;
+    }
+    process.stderr.write(`${fill(ctx.texts.errors.not_run, { command: command[0], reason: error.message })}\n`);
     return 2;
   }
-  // A signal-killed child is a negative return code in Python.
-  const returncode =
-    completed.status ?? -(/** @type {Record<string, number>} */ (os.constants.signals)[completed.signal ?? ""] ?? 0);
-  // Both twins read the pipes as UTF-8 with an undecodable byte as U+FFFD (`encoding: "utf8"`,
-  // C120), then with universal newlines: `\r\n` and a lone `\r` arrive as `\n`, so the report
-  // holds the same bytes on both twins (C115).
-  const stdout = universalNewlines(completed.stdout);
-  const stderr = universalNewlines(completed.stderr);
-  let output = pyStrip(stdout);
-  if (pyStrip(stderr) !== "") {
-    output = pyStrip(`${output}\n\n[stderr]\n${pyStrip(stderr)}`);
-  }
+  const { output, returncode } = completed;
   const result = fill(summary.result_line, { ...identity, gate: options.gate, exit: String(returncode) });
   // The report opens with the header and the ledger, so the filed review carries its own provenance.
   const report = createReport(reportDir, prefix, `${[result, ...ledger].join("\n")}\n\n${output}\n`);

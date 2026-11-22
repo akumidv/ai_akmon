@@ -58,8 +58,6 @@ import {
   resolveOpinionChain,
   resolveOpinionModel,
   resolveSession,
-  splitModelEffort,
-  splitOpinionEntry,
   statusLines,
   toolCommand,
   vendorRefusal,
@@ -124,12 +122,6 @@ test("the `$(akmon path)` sentinel names the installed package's carrier, `npx a
     "python3 _aitna/akmon/tools/model_routing/init.py",
   );
   assert.equal(toolCommand(data, "$(akmon path) ", "x"), "python3 $(akmon path) /tools/x.py");
-});
-
-test("a ladder entry splits on its FIRST colon only; an empty model is no model", () => {
-  assert.deepEqual(splitOpinionEntry("claude"), ["claude", null]);
-  assert.deepEqual(splitOpinionEntry("opencode:qwen3:8b"), ["opencode", "qwen3:8b"]);
-  assert.deepEqual(splitOpinionEntry("claude:"), ["claude", null]);
 });
 
 test("presence is a name on PATH, or an absolute path that is executable — never a directory", () => {
@@ -812,23 +804,6 @@ function effortDeclared(ladder) {
   );
   return { providers, second_opinion_policy: { ladder, model_rule: "max" } };
 }
-
-test("a model splits at its last at sign into the model and the effort", () => {
-  /** @type {Array<[string | null, [string | null, string | null]]>} */
-  const rows = [
-    [null, [null, null]],
-    ["sol", ["sol", null]],
-    ["sol@high", ["sol", "high"]],
-    ["acme/qwen3.8-27b-max", ["acme/qwen3.8-27b-max", null]],
-    ["a/b@c@d", ["a/b@c", "d"]],
-    ["default@high", ["default", "high"]],
-    ["@high", [null, "high"]],
-    ["m@", ["m", ""]],
-  ];
-  for (const [text, expected] of rows) {
-    assert.deepEqual(splitModelEffort(text), expected, String(text));
-  }
-});
 
 test("an effort a row lists is accepted and none is always accepted", () => {
   checkEffort(AGENTS, EFFORT_REGISTRY, "claude", "high", null);

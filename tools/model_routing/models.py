@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import routing
 
-from common import jsondata
+from common import jsondata, model_ref
 from common.project_root import resolve_project_root
 from common.record import records_package_mode
 
@@ -87,7 +87,7 @@ def _plan(registry: dict, provider: str, home: str, root: Path) -> _Plan:
         raise ValueError(jsondata.fill(texts["invalid"], {**values, "reason": exc.args[0]})) from exc
     entries = routing.provider_row(registry, provider, root).get("models") or []
     # An entry may carry an @effort (ADR 0024/D17); the alias is the model before it, listed once.
-    models = list(dict.fromkeys(model for model in (routing.split_model_effort(str(e))[0] for e in entries) if model))
+    models = list(dict.fromkeys(model for model in (model_ref.split_model_effort(str(e))[0] for e in entries) if model))
     mapped = routing.catalog_aliases(catalog, models)
     entry = routing.ProviderAliases(f"{file} ({catalog_format})", catalog.client, mapped)
     return _Plan(provider, entry, tuple(model for model in models if model not in mapped))

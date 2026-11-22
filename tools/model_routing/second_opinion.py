@@ -16,7 +16,7 @@ import argparse
 import dataclasses
 import json
 import os
-import subprocess
+import subprocess  # noqa: F401 - the run lives in launch.py; the tests of this module patch subprocess.run here
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -28,9 +28,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 # mounted tree and from the materialized ``<dev root>/.akmon/`` copy alike.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+import launch
 import routing
 
-from common import jsondata, learning
+from common import jsondata, learning, model_ref
 from common.project_root import resolve_project_root
 from common.record import records_package_mode
 from common.report_path import create_report, next_report_path, report_prefix, safe_name, task_error
@@ -116,15 +117,6 @@ def _configured_report_dir(row: Mapping[str, object], provider: str) -> str:
     if "report_dir" in row:
         return str(row["report_dir"])
     return jsondata.fill(_so_data()["default_report_dir"], {"provider": provider})
-
-
-def _decoded(data: bytes) -> str:
-    r"""A provider pipe as text: UTF-8 with an undecodable byte as U+FFFD, universal newlines.
-
-    A provider's bytes are its own; a byte that is not UTF-8 must not cost the review its report
-    (C120). ``\r\n`` and a lone ``\r`` arrive as ``\n``, as a text-mode pipe reads them (C115).
-    """
-    return data.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _digest(text: str, limit: int = 1200) -> str:
@@ -282,9 +274,8 @@ def _pinned_choice(
     It runs even when it is the session's own provider or answers with the session's priors — an
     owner may want exactly that — but it is disclosed ``kind=pinned`` and never counted as diverse.
     """
-    provider, pinned = routing.split_opinion_entry(choice)
-    routing.provider_row(registry, provider, root)
-    model, effort = routing.opinion_pick(registry, provider, pinned, root)
+    picked = routing.launch_target(registry, choice, root)
+    provider, model, effort = picked.carrier, picked.model, picked.effort
     family = routing.provider_family(registry, provider, root, model)
     texts = _so_data()["pinned_warnings"]
     values = {"provider": provider, "priors": family or "unknown"}
@@ -439,8 +430,8 @@ def _choose(
 ) -> _Choice | str:
     """The run's choice — pinned, the chain's rank, or the disclosed last resort — else the reason nothing can run."""
     if args.provider:
-        _, pinned = routing.split_opinion_entry(args.provider)
-        if args.default_model and routing.split_model_effort(pinned)[0] not in (None, routing.default_model_token()):
+        _, pinned = model_ref.split_opinion_entry(args.provider)
+        if args.default_model and model_ref.split_model_effort(pinned)[0] not in (None, routing.default_model_token()):
             raise ValueError(jsondata.fill(_so_data()["errors"]["default_with_pin"], {"entry": args.provider}))
         target, warnings = _pinned_choice(registry, session, args.provider, root)
         choice = _Choice(target, "pinned", tuple(warnings))
@@ -481,9 +472,8 @@ def _run(
     # The resolved form, so the report line is always a path under the (resolved) root.
     report_dir = report_dir.resolve()
     prompt = _prompt(args.gate, args.gate_pack.read_text(encoding="utf-8"))
-    model = routing.resolve_opinion_model(registry, stored, target.provider, target.model, root)
-    run = routing.OpinionRun(model=model, effort=target.effort, prompt=prompt)
-    command = routing.opinion_command(registry, target.provider, root, run)
+    launch_target = routing.LaunchTarget(target.provider, target.model, target.effort)
+    command = launch.build_command(registry, stored, launch_target, root, prompt=prompt)
     prefix = _report_prefix(args.gate, args.task)
     identity = _identity(registry, stored, target, choice.kind, root)
     summary = _so_data()["summary"]
@@ -497,24 +487,16 @@ def _run(
             print(line)
         return 0
 
-    # A prompt that travels as an argument leaves the carrier no use for stdin, and an inherited open
-    # pipe can hold one forever (`opencode run` does): its stdin is the null device, which is EOF.
-    feed = (
-        {"input": prompt.encode("utf-8")}
-        if str(row.get("prompt", "argv")) == "stdin"
-        else {"stdin": subprocess.DEVNULL}
-    )
+    stdin_text = prompt if launch.feeds_prompt_on_stdin(registry, target.provider, root) else None
     try:
         # The marker tells hooks of the child this is a second opinion, not a session of the owner's:
         # the learning hook neither counts it nor sends it the reminder (ADR 0026/D07).
         env = {**os.environ, learning.read_data()["second_opinion_variable"]: "1"}
-        completed = subprocess.run(command, cwd=root, env=env, capture_output=True, check=False, **feed)
+        completed = launch.run(command, root, env, stdin_text)
     except OSError as exc:
         print(jsondata.fill(_so_data()["errors"]["not_run"], {"command": command[0], "reason": exc}), file=sys.stderr)
         return 2
-    output = _decoded(completed.stdout).strip()
-    if stderr := _decoded(completed.stderr).strip():
-        output = f"{output}\n\n[stderr]\n{stderr}".strip()
+    output = completed.output
     result = jsondata.fill(summary["result_line"], {**identity, "gate": args.gate, "exit": completed.returncode})
     report = _write_report(report_dir, prefix, [result, *ledger], output)
     print(result)

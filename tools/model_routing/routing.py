@@ -29,7 +29,7 @@ from typing import BinaryIO
 # without reading the mount record and stays clear of the tree-resolution fork (C69).
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from common import jsondata
+from common import jsondata, model_ref
 from common.markers import claim_diagnostic_marker, release_diagnostic_markers
 from common.project_root import aitna_root, aitna_root_name
 from common.runtime import harness_command, harness_commands
@@ -599,37 +599,12 @@ def hook_overlay_line(hook: str, error: OverlayError) -> str:
     return jsondata.fill(texts["line"], {"hook": hook, "error": error.args[0], "effect": effect})
 
 
-def split_opinion_entry(entry: str) -> tuple[str, str | None]:
-    """A ``carrier[:model]`` entry as ``(provider, model)``, split on the FIRST colon only.
-
-    A model id may itself hold ``/`` and ``:`` (``anthropic/claude-sonnet-4``, ``qwen3:8b``), so the
-    carrier is whatever precedes the first colon and everything after it is the model.
-    """
-    provider, _, model = entry.partition(":")
-    return provider, model or None
-
-
-def split_model_effort(text: str | None) -> tuple[str | None, str | None]:
-    """A ``model[@effort]`` text as ``(model, effort)``, split at its LAST ``@`` (ADR-0024/D17).
-
-    A model id that itself encodes the level (``acme/qwen3.8-27b-max``) stays one id, because akmon
-    never parses a model name; no ``@`` means no effort. An empty side is ``None`` for the model and
-    kept as ``""`` for the effort, which no row lists, so ``m@`` is refused rather than ignored.
-    """
-    if text is None:
-        return None, None
-    model, at, effort = text.rpartition("@")
-    if not at:
-        return text or None, None
-    return model or None, effort
-
-
 def ladder_pins_default(registry: dict, provider: str) -> bool:
     """Whether a ladder entry names ``provider:default`` (with any effort) — the carrier's own model (ADR-0024/D16)."""
     token = default_model_token()
     for entry in opinion_ladder(registry):
-        entry_provider, pinned = split_opinion_entry(entry)
-        if entry_provider == provider and split_model_effort(pinned)[0] == token:
+        entry_provider, pinned = model_ref.split_opinion_entry(entry)
+        if entry_provider == provider and model_ref.split_model_effort(pinned)[0] == token:
             return True
     return False
 
@@ -732,14 +707,40 @@ def opinion_pick(
     declared entry (``opinion_model``, D14), with the effort that entry carries. A level the row does
     not list raises ``EffortError``.
     """
-    model, effort = split_model_effort(pinned)
+    model, effort = model_ref.split_model_effort(pinned)
     check_effort(registry, provider, effort, project_root)
     if model == default_model_token():
         return None, effort
     if model is not None:
         return model, effort
-    strongest, strongest_effort = split_model_effort(opinion_model(registry, provider, project_root))
+    strongest, strongest_effort = model_ref.split_model_effort(opinion_model(registry, provider, project_root))
     return strongest, effort if pinned is not None else strongest_effort
+
+
+@dataclass(frozen=True)
+class LaunchTarget:
+    """A validated ``carrier[:model[@effort]]``: the carrier, the pinned model (``None`` for its own) and the effort."""
+
+    carrier: str
+    model: str | None
+    effort: str | None
+
+
+def launch_target(registry: dict, text: str, project_root: Path | None) -> LaunchTarget:
+    """The one reading of the ``carrier[:model[@effort]]`` grammar, validated against the provider table (ADR-0034/D09).
+
+    Every process that starts another carrier takes its target through here: the second opinion's
+    ``--provider`` and a dispatch's target alike, so they cannot disagree. The carrier must be a
+    declared provider (``KeyError`` otherwise), the effort one its row lists (``EffortError``) and
+    ``default`` pins no model (``opinion_pick``). The text itself must not be empty (``ValueError``).
+    """
+    entry = text.strip()
+    if not entry:
+        raise ValueError("no carrier[:model[@effort]] was given")
+    carrier, pinned = model_ref.split_opinion_entry(entry)
+    provider_row(registry, carrier, project_root)
+    model, effort = opinion_pick(registry, carrier, pinned, project_root)
+    return LaunchTarget(carrier, model, effort)
 
 
 def resolve_session(
@@ -850,12 +851,12 @@ def _walk_opinion_ladder(
     families: dict[str, str] = {str(session.family): session.provider}
     models: dict[str, str] = {str(session.model): session.provider} if session.model else {}
     for entry in opinion_ladder(registry):
-        provider, pinned = split_opinion_entry(entry)
+        provider, pinned = model_ref.split_opinion_entry(entry)
         provider_row(
             registry, provider, project_root
         )  # an id the table does not declare is a named error, even for the self-skip
         check_effort(
-            registry, provider, split_model_effort(pinned)[1], project_root
+            registry, provider, model_ref.split_model_effort(pinned)[1], project_root
         )  # so is an effort the row cannot take (D17)
         if provider == session.provider:
             skips.append((provider, str(reasons["self"])))
@@ -929,8 +930,10 @@ def opinion_last_resort(
     ``kind=last-resort``: same priors are never bought, only disclosed.
     """
     row = provider_row(registry, session.provider, project_root)
-    declared = [str(entry) for entry in row.get("models") or [] if split_model_effort(str(entry))[0] != session.model]
-    model, effort = split_model_effort(declared[-1] if declared else None)
+    declared = [
+        str(entry) for entry in row.get("models") or [] if model_ref.split_model_effort(str(entry))[0] != session.model
+    ]
+    model, effort = model_ref.split_model_effort(declared[-1] if declared else None)
     family = provider_family(registry, session.provider, project_root, model) or session.family
     return SecondOpinionTarget(session.provider, model, family, effort)
 
@@ -977,10 +980,35 @@ class OpinionRun:
     prompt: str | None = None
 
 
-def opinion_command(
-    registry: dict, provider: str, project_root: Path | None, run: OpinionRun | None = None
+def _check_launch_mode(mode: str, provider: str) -> None:
+    """Raise ``LaunchModeError`` unless ``mode`` is a known one a carrier can be launched in."""
+    texts = _agents_data()["launch_errors"]
+    if mode not in LAUNCH_MODES:
+        raise LaunchModeError(jsondata.fill(texts["unknown_mode"], {"mode": mode, "modes": ", ".join(LAUNCH_MODES)}))
+    if mode == "write-in-worktree":
+        raise LaunchModeError(jsondata.fill(texts["no_write_fence"], {"provider": provider}))
+
+
+#: The modes a launch runs in (ADR-0034/D09): read-only may run on the checkout, write-capable only in a job worktree.
+LAUNCH_MODES = ("read-only", "write-in-worktree")
+
+
+class LaunchModeError(ValueError):
+    """A launch mode the layer does not know, or one the carrier's row cannot be fenced for."""
+
+
+def carrier_command(
+    registry: dict,
+    provider: str,
+    project_root: Path | None,
+    run: OpinionRun | None = None,
+    mode: str = "read-only",
 ) -> list[str]:
     """The argv for one provider: the command map for a shipped carrier, the owner's own list for a declared one.
+
+    ``mode`` is ``read-only`` (the headless argv every row has) or ``write-in-worktree``. No row
+    declares a write fence yet, so the second is refused naming the carrier, offered read-only
+    instead (``LaunchModeError``): the gap is stated, never papered over (ADR-0034/D09).
 
     The executable and the operation's prefix come from ``common/runtime.py`` — the sole owner — and
     the row adds only policy: its ``model_flag`` and the prompt as the last argument. A declared
@@ -1000,6 +1028,7 @@ def opinion_command(
     """
     run = run or OpinionRun()
     model, effort, prompt = run.model, run.effort, run.prompt
+    _check_launch_mode(mode, provider)
     check_effort(registry, provider, effort, project_root)
     row = provider_row(registry, provider, project_root)
     argv = row.get("argv")
@@ -1023,6 +1052,10 @@ def opinion_command(
     if prompt and str(row.get("prompt", "argv")) != "stdin":
         parts.append(str(prompt))
     return parts
+
+
+#: The name the second opinion's tests and the conformance units still call; the one function is ``carrier_command``.
+opinion_command = carrier_command
 
 
 # --------------------------------------------------------------------------------------
@@ -1118,7 +1151,9 @@ def is_model_alias(registry: dict, provider: str, model: str, project_root: Path
     models = row.get("models")
     if row.get("aliases") is not True or not isinstance(models, list):
         return False
-    return model in [split_model_effort(str(entry))[0] for entry in models]  # an entry may carry an @effort (D17)
+    return model in [
+        model_ref.split_model_effort(str(entry))[0] for entry in models
+    ]  # an entry may carry an @effort (D17)
 
 
 def resolve_opinion_model(

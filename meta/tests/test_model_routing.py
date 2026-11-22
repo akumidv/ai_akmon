@@ -2301,6 +2301,7 @@ def test_agents_data_pins_the_structure_and_characteristic_texts():
         "catalog_errors",
         "alias_errors",
         "effort_errors",
+        "launch_errors",
         "overlay_errors",
         "local_config_rel",
         "delegation_log_rel",
@@ -2869,23 +2870,6 @@ _EFFORT_REGISTRY = {
     },
     "second_opinion_policy": {"ladder": ["claude:opus@high", "mine", "qwen"], "model_rule": "max"},
 }
-
-
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    [
-        (None, (None, None)),
-        ("sol", ("sol", None)),
-        ("sol@high", ("sol", "high")),
-        ("acme/qwen3.8-27b-max", ("acme/qwen3.8-27b-max", None)),
-        ("a/b@c@d", ("a/b@c", "d")),
-        ("default@high", ("default", "high")),
-        ("@high", (None, "high")),
-        ("m@", ("m", "")),
-    ],
-)
-def test_a_model_splits_at_its_last_at_sign_into_the_model_and_the_effort(text, expected):
-    assert routing.split_model_effort(text) == expected
 
 
 def test_an_effort_a_row_lists_is_accepted_and_none_is_always_accepted():

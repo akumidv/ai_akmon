@@ -24,6 +24,8 @@ if str(_ROUTING_DIR) not in sys.path:
 
 import routing  # noqa: E402
 
+from common import model_ref  # noqa: E402
+
 # --------------------------------------------------------------------------------------
 # opinion_command: the argv of one provider, the command map owning executable and operation
 # --------------------------------------------------------------------------------------
@@ -101,7 +103,7 @@ def test_every_shipped_ladder_entry_names_a_row_and_a_command_map_harness():
     from common.runtime import harness_commands
 
     for entry in routing.opinion_ladder(_SHIPPED):
-        provider, _ = routing.split_opinion_entry(entry)
+        provider, _ = model_ref.split_opinion_entry(entry)
         assert provider in routing.providers(_SHIPPED), entry
         assert provider in harness_commands(), entry
 
@@ -478,20 +480,6 @@ def test_provider_family_falls_back_to_the_row_then_to_unknown(project):
 def test_provider_family_of_an_undeclared_provider_is_a_named_error(project):
     with pytest.raises(KeyError, match="ghost"):
         routing.provider_family(_GATEWAYS, "ghost", project, "m")
-
-
-@pytest.mark.parametrize(
-    ("entry", "expected"),
-    [
-        ("claude", ("claude", None)),
-        ("claude:opus", ("claude", "opus")),
-        ("opencode:anthropic/claude-sonnet-4", ("opencode", "anthropic/claude-sonnet-4")),
-        ("opencode:qwen3:8b", ("opencode", "qwen3:8b")),
-        ("claude:", ("claude", None)),
-    ],
-)
-def test_a_ladder_entry_splits_on_the_first_colon(entry, expected):
-    assert routing.split_opinion_entry(entry) == expected
 
 
 # --------------------------------------------------------------------------------------

@@ -29,6 +29,7 @@ import { parseArgs } from "node:util";
 
 import { embeddedTreeRoot } from "../../akmon/_tree.mjs";
 import { fill, read } from "../../common/jsondata.mjs";
+import { splitModelEffort } from "../../common/model_ref.mjs";
 import { aitnaRoot, aitnaRootName, resolveProjectRoot } from "../../common/project_root.mjs";
 import { dictGet, isDict, isFile, pyError, pyPath, readText } from "../../common/pyvalue.mjs";
 import { recordsPackageMode } from "../../common/record.mjs";
@@ -43,7 +44,6 @@ import {
   providerRow,
   providers,
   readModelAliases,
-  splitModelEffort,
   writeArtifacts,
 } from "./routing.mjs";
 

@@ -21,6 +21,8 @@ if str(_ROUTING_DIR) not in sys.path:
     sys.path.insert(0, str(_ROUTING_DIR))
 
 import dispatch  # noqa: E402
+import routing  # noqa: E402
+import second_opinion  # noqa: E402
 
 REGISTRY = json.loads((_ROUTING_DIR / "registry.json").read_text(encoding="utf-8"))
 
@@ -42,6 +44,20 @@ def _score_row(**overrides: object) -> dict[str, object]:
     }
     row.update(overrides)
     return row
+
+
+def _bare_project(tmp_path: Path) -> Path:
+    """A project root with nothing declared: the shipped registry and declarations apply."""
+    root = tmp_path / "bare"
+    root.mkdir()
+    (root / "AGENTS.md").write_text("# project\n", encoding="utf-8")
+    return root
+
+
+def _select_explicit_argv(root: Path, target: str, *extra: str) -> list[str]:
+    """The command line of ``dispatch select --mode explicit`` for ``target``."""
+    argv = ["--project-root", str(root), "select", "--operation", "review", "--mode", "explicit"]
+    return [*argv, "--explicit", target, *extra]
 
 
 def _project(tmp_path: Path, **layers: str) -> Path:
@@ -104,11 +120,85 @@ def test_the_explicit_pair_is_accepted():
     assert selection.dispatch.target() == "codex:sol@high"
 
 
-def test_the_explicit_pair_needs_a_declared_model():
-    request = dispatch.Request(operation="review", mode="explicit", explicit="codex:nope")
-    selection = dispatch.select(_shipped(), request, REGISTRY)
+def test_explicit_effort_refused_like_second_opinion(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    root = _bare_project(tmp_path)
+    request = dispatch.Request(operation="review", mode="explicit", explicit="codex:sol@bogus")
+    selection = dispatch.select(_shipped(), request, REGISTRY, project_root=root)
+    assert selection.status == "invalid-target"
+    assert dispatch.main(_select_explicit_argv(root, "codex:sol@bogus")) == 2
+    dispatch_line = capsys.readouterr().err.strip()
+    pack = tmp_path / "pack.md"
+    pack.write_text("material", encoding="utf-8")
+    opinion_argv = ["--project-root", str(root), "--session-provider", "claude", "--provider", "codex:sol@bogus"]
+    opinion_argv += ["--dry-run", "--gate", "code-verify", "--gate-pack", str(pack)]
+    assert second_opinion.main(opinion_argv) == 2
+    opinion_line = capsys.readouterr().err.strip()
+    assert dispatch_line.removeprefix("dispatch: ") == opinion_line.removeprefix("second-opinion: ")
+    assert dispatch_line.removeprefix("dispatch: ") == selection.reason
+    assert "does not accept the effort 'bogus'" in selection.reason
+
+
+def test_default_token_accepted(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    root = _bare_project(tmp_path)
+    request = dispatch.Request(operation="review", mode="explicit", explicit="codex:default@high")
+    selection = dispatch.select(_shipped(), request, REGISTRY, project_root=root)
+    assert selection.status == "ok"
+    assert selection.dispatch is not None
+    assert selection.dispatch.target() == "codex:default@high"
+    assert dispatch.main(_select_explicit_argv(root, "codex:default@high", "--dry-run")) == 0
+    command = capsys.readouterr().out.splitlines()[-1].split()
+    assert "--model" not in command
+    assert command[-1] == 'model_reasoning_effort="high"'
+
+
+def test_local_overlay_model_resolves(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    root = _bare_project(tmp_path)
+    overlay = routing.local_overlay_path(root)
+    overlay.parent.mkdir(parents=True, exist_ok=True)
+    overlay.write_text(json.dumps({"providers": {"pi": {"models": ["acme-1"]}}}), encoding="utf-8")
+    registry = routing.load_registry(_AKMON, root)
+    request = dispatch.Request(operation="review", mode="explicit", explicit="pi:acme-1@high")
+    selection = dispatch.select(_shipped(), request, registry, project_root=root)
+    assert selection.status == "ok"
+    assert dispatch.main(_select_explicit_argv(root, "pi:acme-1@high", "--dry-run")) == 0
+    command = capsys.readouterr().out.splitlines()[-1]
+    assert command.endswith("--model acme-1 --thinking high")
+
+
+def test_invalid_declared_target_reported(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    root = _project(
+        tmp_path,
+        **{
+            ".local/dispatches.json": json.dumps(
+                {
+                    "dispatches": [
+                        {
+                            "id": "review-bogus",
+                            "operation": "review",
+                            "role": "auditor",
+                            "carrier": "codex",
+                            "model": "sol",
+                            "effort": "bogus",
+                        }
+                    ]
+                }
+            )
+        },
+    )
+    (root / "AGENTS.md").write_text("# project\n", encoding="utf-8")
+    registry = routing.load_registry(_AKMON, root)
+    dispatches = dispatch.validated(dispatch.read_dispatches(_AKMON, root), registry, root)
+    invalid = next(entry for entry in dispatches if entry.id == "review-bogus")
+    assert "does not accept the effort 'bogus'" in invalid.problem
+    request = dispatch.Request(operation="review", mode="named", dispatch_id="review-bogus")
+    selection = dispatch.select(dispatches, request, registry, project_root=root)
     assert selection.status == "refused"
-    assert selection.reason == "the carrier 'codex' does not serve 'nope' (it serves luna, terra, sol)"
+    assert "is invalid" in selection.reason
+    assert dispatch.main(["--project-root", str(root), "list"]) == 0
+    listed = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("review-bogus"))
+    assert listed.startswith("review-bogus review auditor invalid ")
+    assert str(root) in listed
+    assert "does not accept the effort 'bogus'" in listed
 
 
 def test_auto_without_a_fresh_row_is_a_typed_no_route():

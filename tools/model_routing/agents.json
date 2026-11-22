@@ -194,5 +194,9 @@
     "no_config": "no local config — model routing is not initialized",
     "registry_changed": "registry (or project overlay) changed since init",
     "model_mismatch": "settings default model '{{model}}' differs from configured orchestrator"
+  },
+  "launch_errors": {
+    "unknown_mode": "unknown launch mode '{{mode}}' (the modes are {{modes}})",
+    "no_write_fence": "provider '{{provider}}' declares no write fence, so it is offered read-only; a write-capable launch cannot be fenced to a worktree for it"
   }
 }

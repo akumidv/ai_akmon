@@ -28,8 +28,8 @@ effort check, and the carrier's argv.
   command · THEN the argv is byte-identical apart from the prompt.
   Test: `unit meta/tests/test_launch.py::test_same_argv_for_both_consumers`; `twin`.
 - **R1.5 — no second copy of the grammar.**
-  GIVEN the source tree · WHEN it is searched for a parser of `carrier:model@effort` · THEN only the
-  launch layer defines one (in each implementation).
+  GIVEN the source tree · WHEN it is searched for a parser of `carrier:model@effort` · THEN only
+  `common/model_ref` defines one (and its JavaScript twin), and the launch layer and verify import it.
   Test: `unit meta/tests/test_launch.py::test_grammar_has_one_owner`.
 
 ### R2 — A write-capable launch runs only in a job worktree · ADDED · A85.2

@@ -50,6 +50,7 @@ from common.codex_hooks import (
     default_runner as _default_codex_hooks_runner,
 )
 from common.findings import Finding, exit_code, line_safe, print_findings, read_findings_data
+from common.model_ref import split_model_effort, split_opinion_entry
 from common.project_root import (
     ergon_root,
     legacy_local_root,
@@ -179,7 +180,7 @@ def _alias_problems(row: Mapping[str, Any], formats: Sequence[str], token: str) 
 def _entry_model(entry: object) -> object:
     """A ``models`` entry without its ``@effort`` (the last ``@``, ADR 0024/D17); a non-string stays as it is."""
     if isinstance(entry, str) and "@" in entry:
-        return entry.rpartition("@")[0] or entry
+        return split_model_effort(entry)[0] or entry
     return entry
 
 
@@ -208,7 +209,7 @@ def _effort_problems(row: Mapping[str, Any]) -> list[str]:
     for entry in models if isinstance(models, list) else []:
         if not (isinstance(entry, str) and "@" in entry):
             continue
-        effort = entry.rpartition("@")[2]
+        effort = split_model_effort(entry)[1]
         if "efforts" not in row:
             problems.append(f"models entry {entry!r} carries an effort, but the row declares no efforts")
         elif levels is not None and effort not in levels:
@@ -1481,13 +1482,13 @@ class Verifier:
         rows = rows if isinstance(rows, dict) else {}
         ladder = policy.get("ladder")
         entries = ladder if isinstance(ladder, list) else []
-        pinned = {str(entry).partition(":")[0] for entry in entries if ":" in str(entry)}
+        pinned = {split_opinion_entry(str(entry))[0] for entry in entries if ":" in str(entry)}
         own_rows = overlay.get("providers")
         for provider in own_rows if isinstance(own_rows, dict) else {}:
             problems = self._row_problems(provider, rows.get(provider), vocabulary or None, pinned=provider in pinned)
             self._report_row(f"project overlay {file} provider {provider}", f"{file}#providers.{provider}", problems)
         if "ladder" in own_policy:
-            unknown = [entry for entry in entries if str(entry).partition(":")[0] not in rows]
+            unknown = [entry for entry in entries if split_opinion_entry(str(entry))[0] not in rows]
             target = f"{file}#second_opinion_policy"
             if not isinstance(ladder, list) or not ladder or unknown:
                 self.error(
@@ -1563,7 +1564,7 @@ class Verifier:
             )
         ladder_entries = policy.get("ladder") if isinstance(policy, dict) else None
         ladder_entries = ladder_entries if isinstance(ladder_entries, list) else []
-        ladder_pins = {str(entry).partition(":")[0] for entry in ladder_entries if ":" in str(entry)}
+        ladder_pins = {split_opinion_entry(str(entry))[0] for entry in ladder_entries if ":" in str(entry)}
         for provider, row in rows.items():
             missing = [
                 key for key in self.data["routing_provider_keys"] if not isinstance(row, dict) or not row.get(key)
@@ -1596,7 +1597,7 @@ class Verifier:
                     fix="Keep operation, model_flag, family and report_dir set for this provider.",
                 )
         ladder = policy.get("ladder") if isinstance(policy, dict) else None
-        unknown = [entry for entry in ladder or [] if str(entry).partition(":")[0] not in rows]
+        unknown = [entry for entry in ladder or [] if split_opinion_entry(str(entry))[0] not in rows]
         if not ladder or unknown:
             self.error(
                 "routing.second-opinion",

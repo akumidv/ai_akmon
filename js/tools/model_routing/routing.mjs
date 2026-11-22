@@ -59,6 +59,7 @@ import { posix } from "node:path";
 
 import { fill } from "../../common/jsondata.mjs";
 import { FloatValue, canonicalForm, wiringForm } from "../../common/json_writer.mjs";
+import { splitModelEffort, splitOpinionEntry } from "../../common/model_ref.mjs";
 import { claimDiagnosticMarker, gettempdir, releaseDiagnosticMarkers } from "../../common/markers.mjs";
 import { aitnaRoot, aitnaRootName } from "../../common/project_root.mjs";
 import { harnessCommand, harnessCommands } from "../../common/runtime.mjs";
@@ -119,6 +120,7 @@ import { codePointCompare, codePointSort } from "../../common/sort.mjs";
  * @property {string} default_model_token
  * @property {{unresolved: string, invalid: string}} alias_errors
  * @property {{unsupported: string, unknown: string}} effort_errors
+ * @property {{unknown_mode: string, no_write_fence: string}} launch_errors
  * @property {{format: string, json: string, shape: string}} catalog_errors
  * @property {{invalid: string}} overlay_errors
  * @property {string} local_config_rel
@@ -1049,22 +1051,6 @@ export function hookOverlayLine(data, hook, error) {
 }
 
 /**
- * A `carrier[:model]` entry as `[provider, model]`, split on the FIRST colon only.
- *
- * A model id may itself hold `/` and `:` (`anthropic/claude-sonnet-4`, `qwen3:8b`), so the
- * carrier is whatever precedes the first colon and everything after it is the model.
- * @param {string} entry
- * @returns {[string, string | null]}
- */
-export function splitOpinionEntry(entry) {
-  const colon = entry.indexOf(":");
-  if (colon < 0) {
-    return [entry, null];
-  }
-  return [entry.slice(0, colon), entry.slice(colon + 1) || null];
-}
-
-/**
  * Whether a ladder entry names `provider:default` — the carrier's own model, no pin (ADR-0024/D16).
  * @param {AgentsData} data the parsed `tools/model_routing/agents.json`
  * @param {Json} registry
@@ -1077,26 +1063,6 @@ export function ladderPinsDefault(data, registry, provider) {
     const [entryProvider, pinned] = splitOpinionEntry(entry);
     return entryProvider === provider && splitModelEffort(pinned)[0] === token;
   });
-}
-
-/**
- * A `model[@effort]` text as `[model, effort]`, split at its LAST `@` (ADR-0024/D17).
- *
- * A model id that itself encodes the level (`acme/qwen3.8-27b-max`) stays one id, because akmon
- * never parses a model name; no `@` means no effort. An empty side is `null` for the model and kept
- * as `""` for the effort, which no row lists, so `m@` is refused rather than ignored.
- * @param {string | null} text
- * @returns {[string | null, string | null]}
- */
-export function splitModelEffort(text) {
-  if (text === null) {
-    return [null, null];
-  }
-  const at = text.lastIndexOf("@");
-  if (at < 0) {
-    return [text || null, null];
-  }
-  return [text.slice(0, at) || null, text.slice(at + 1)];
 }
 
 /**
@@ -1293,6 +1259,45 @@ export function opinionPick(data, registry, provider, pinned, projectRoot) {
   }
   const [strongest, strongestEffort] = splitModelEffort(opinionModel(data, registry, provider, projectRoot));
   return [strongest, pinned !== null ? effort : strongestEffort];
+}
+
+/** A validated `carrier[:model[@effort]]`: the carrier, the pinned model (`null` for its own) and the effort. */
+export class LaunchTarget {
+  /**
+   * @param {string} carrier
+   * @param {string | null} model
+   * @param {string | null} effort
+   */
+  constructor(carrier, model, effort) {
+    this.carrier = carrier;
+    this.model = model;
+    this.effort = effort;
+    Object.freeze(this);
+  }
+}
+
+/**
+ * The one reading of the `carrier[:model[@effort]]` grammar, validated against the provider table (ADR-0034/D09).
+ *
+ * Every process that starts another carrier takes its target through here: the second opinion's
+ * `--provider` and a dispatch's target alike, so they cannot disagree. The carrier must be a
+ * declared provider (`KeyError` otherwise), the effort one its row lists (`EffortError`) and
+ * `default` pins no model (`opinionPick`). The text itself must not be empty (`ValueError`).
+ * @param {AgentsData} data the parsed `tools/model_routing/agents.json`
+ * @param {Json} registry
+ * @param {string} text
+ * @param {string | null} projectRoot
+ * @returns {LaunchTarget}
+ */
+export function launchTarget(data, registry, text, projectRoot) {
+  const entry = _strip(text);
+  if (entry === "") {
+    throw _pyError("ValueError", "no carrier[:model[@effort]] was given");
+  }
+  const [carrier, pinned] = splitOpinionEntry(entry);
+  providerRow(data, registry, carrier, projectRoot);
+  const [model, effort] = opinionPick(data, registry, carrier, pinned, projectRoot);
+  return new LaunchTarget(carrier, model, effort);
 }
 
 /**
@@ -1629,8 +1634,39 @@ function _withoutModelPlaceholder(parts) {
   return kept;
 }
 
+/** The modes a launch runs in (ADR-0034/D09): a read-only one may run against the checkout, a write-capable one only in a job worktree. */
+export const LAUNCH_MODES = Object.freeze(["read-only", "write-in-worktree"]);
+
+/** A launch mode the layer does not know, or one the carrier's row cannot be fenced for. */
+export class LaunchModeError extends Error {
+  /** @param {string} message */
+  constructor(message) {
+    super(message);
+    this.name = "LaunchModeError";
+  }
+}
+
+/**
+ * Raise `LaunchModeError` unless `mode` is a known one a carrier can be launched in.
+ * @param {AgentsData} data
+ * @param {string} mode
+ * @param {string} provider
+ */
+function _checkLaunchMode(data, mode, provider) {
+  if (!LAUNCH_MODES.includes(mode)) {
+    throw new LaunchModeError(fill(data.launch_errors.unknown_mode, { mode, modes: LAUNCH_MODES.join(", ") }));
+  }
+  if (mode === "write-in-worktree") {
+    throw new LaunchModeError(fill(data.launch_errors.no_write_fence, { provider }));
+  }
+}
+
 /**
  * The argv for one provider: the command map for a shipped carrier, the owner's own list for a declared one.
+ *
+ * `mode` (an option; the Python takes it as the last positional) is `read-only` or
+ * `write-in-worktree`. No row declares a write fence yet, so the second is refused naming the
+ * carrier, offered read-only instead (`LaunchModeError`): the gap is stated, never papered over.
  *
  * The executable and the operation's prefix come from `common/runtime.json` — the sole owner — and
  * the row adds only policy: its `model_flag` and the prompt as the last argument. A declared `argv`
@@ -1647,17 +1683,18 @@ function _withoutModelPlaceholder(parts) {
  * @param {Json} registry
  * @param {string} provider
  * @param {string | null} projectRoot
- * @param {{model?: Json, effort?: string | null, prompt?: Json}} [options]
+ * @param {{model?: Json, effort?: string | null, prompt?: Json, mode?: string}} [options]
  * @returns {string[]}
  */
-export function opinionCommand(
+export function carrierCommand(
   data,
   runtimeData,
   registry,
   provider,
   projectRoot,
-  { model = null, effort = null, prompt = null } = {},
+  { model = null, effort = null, prompt = null, mode = "read-only" } = {},
 ) {
+  _checkLaunchMode(data, mode, provider);
   checkEffort(data, registry, provider, effort, projectRoot);
   const row = providerRow(data, registry, provider, projectRoot);
   const argv = _get(row, "argv");
@@ -1692,6 +1729,9 @@ export function opinionCommand(
   }
   return parts;
 }
+
+/** The name the second opinion's tests and the conformance units still call; the one function is `carrierCommand`. */
+export const opinionCommand = carrierCommand;
 
 // --------------------------------------------------------------------------------------
 // Model aliases (ADR-0024/D16): shipped aliases, concrete ids only in a local file

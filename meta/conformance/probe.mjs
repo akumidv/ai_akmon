@@ -2065,6 +2065,16 @@ async function probeFindings(tree, table) {
 }
 
 /**
+ * The `carrier:model@effort` grammar (A85), one public call per row, against the tree's model_ref.mjs.
+ * @param {string} tree
+ * @param {Record<string, any>} table
+ * @returns {Promise<any[]>}
+ */
+async function probeModelRef(tree, table) {
+  return probeRows(tree, table, { module: "js/common/model_ref.mjs", dataArgs: () => () => [] });
+}
+
+/**
  * The exports of `bin/sync.mjs` that take the sync data bundle (`readSyncData()`) as their first
  * argument: the ones whose Python twin reads `sync.json` (or `materialization.json`) itself, directly
  * or through a callee. A name absent here takes none.
@@ -2160,6 +2170,7 @@ const PROBES = {
   sync: probeSync,
   versions: probeVersions,
   findings: probeFindings,
+  model_ref: probeModelRef,
   record: probeRecord,
   shlex: probeShlex,
   glob: probeGlob,

@@ -98,6 +98,7 @@ import { fnmatchCase } from "../common/glob.mjs";
 import { Finding, exitCode, lineSafe, printFindings, readFindingsData } from "../common/findings.mjs";
 import { fill, read } from "../common/jsondata.mjs";
 import { generatedMarker } from "../common/materialization.mjs";
+import { splitModelEffort, splitOpinionEntry } from "../common/model_ref.mjs";
 import {
   aitnaRoot,
   aitnaRootName,
@@ -728,7 +729,7 @@ function _entryModel(entry) {
   if (typeof entry !== "string" || !entry.includes("@")) {
     return entry;
   }
-  return entry.slice(0, entry.lastIndexOf("@")) || entry;
+  return splitModelEffort(entry)[0] || entry;
 }
 
 /**
@@ -776,7 +777,7 @@ function _effortProblems(row) {
     if (typeof entry !== "string" || !entry.includes("@")) {
       continue;
     }
-    const effort = entry.slice(entry.lastIndexOf("@") + 1);
+    const effort = /** @type {string} */ (splitModelEffort(entry)[1]);
     if (!declared) {
       problems.push(`models entry ${strRepr(entry)} carries an effort, but the row declares no efforts`);
     } else if (levels !== null && !levels.includes(effort)) {
@@ -2118,7 +2119,7 @@ export class Verifier {
     const ladder = dictGet(policy, "ladder");
     const entries = Array.isArray(ladder) ? ladder : [];
     const pinned = new Set(
-      entries.filter((entry) => pyStr(entry).includes(":")).map((entry) => pyStr(entry).split(":")[0]),
+      entries.filter((entry) => pyStr(entry).includes(":")).map((entry) => splitOpinionEntry(pyStr(entry))[0]),
     );
     const ownRows = dictGet(overlay, "providers");
     for (const provider of isDict(ownRows) ? Object.keys(ownRows) : []) {
@@ -2131,7 +2132,7 @@ export class Verifier {
       this._reportRow(`project overlay ${file} provider ${provider}`, `${file}#providers.${provider}`, problems);
     }
     if (Object.hasOwn(ownPolicy, "ladder")) {
-      const unknown = entries.filter((entry) => !Object.hasOwn(rows, pyStr(entry).split(":")[0]));
+      const unknown = entries.filter((entry) => !Object.hasOwn(rows, splitOpinionEntry(pyStr(entry))[0]));
       const target = `${file}#second_opinion_policy`;
       if (!Array.isArray(ladder) || ladder.length === 0 || unknown.length > 0) {
         this.error(
@@ -2232,7 +2233,7 @@ export class Verifier {
     const ladderValue = isDict(registryPolicy) ? dictGet(registryPolicy, "ladder") : null;
     const ladderEntries = Array.isArray(ladderValue) ? ladderValue : [];
     const ladderPins = new Set(
-      ladderEntries.filter((entry) => pyStr(entry).includes(":")).map((entry) => pyStr(entry).split(":")[0]),
+      ladderEntries.filter((entry) => pyStr(entry).includes(":")).map((entry) => splitOpinionEntry(pyStr(entry))[0]),
     );
     for (const [provider, row] of Object.entries(rows)) {
       const missing = this.data.routing_provider_keys.filter((key) => !isDict(row) || !truthy(dictGet(row, key)));
@@ -2267,7 +2268,7 @@ export class Verifier {
     }
     const ladder = ladderValue;
     const entries = ladderEntries;
-    const unknown = entries.filter((entry) => !Object.hasOwn(rows, pyStr(entry).split(":")[0]));
+    const unknown = entries.filter((entry) => !Object.hasOwn(rows, splitOpinionEntry(pyStr(entry))[0]));
     const policyTarget = "tools/model_routing/registry.json#second_opinion_policy";
     if (!truthy(ladder) || unknown.length > 0) {
       this.error(

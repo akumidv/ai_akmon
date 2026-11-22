@@ -21,7 +21,7 @@ this block; the brief and the report it carries are [B2](sessions-and-checkpoint
 | Fact | Owner today | Where |
 |---|---|---|
 | a carrier is a provider row (`claude`, `codex`, `qwen`, `opencode`, `pi`; open list) with `model_flag`, `models`, `efforts`, `report_dir`; a local overlay adds rows and models | ADR 0024/D12, D15; ADR 0030/D02 | `tools/model_routing/registry.json` → `providers`; `routing.provider_row` |
-| a target is spelled `carrier:model@effort`, split at the last `@`; an unknown level is refused | ADR 0024/D17 | `routing.split_model_effort`, `routing.check_effort` |
+| a target is spelled `carrier:model@effort`, split at the last `@`; an unknown level is refused | ADR 0024/D17 | `common/model_ref.split_model_effort`, `routing.check_effort` |
 | a model alias resolves locally to a concrete id; `default` pins no model | ADR 0024/D16 | `routing.resolve_opinion_model`, `models --refresh` |
 | the headless, read-only argv of each carrier | ADR 0024/D14 | `routing.opinion_command`, used by `second_opinion.py` |
 | every in-harness delegation is logged outside the model's context | the delegation-log hook | `hooks/delegation-log.py`; `stats.py` aggregates it |
@@ -41,7 +41,8 @@ thing. So the facts the second opinion already owns become **one layer**, and ev
 | Fact | One owner | Consumers |
 |---|---|---|
 | the provider row, with the local overlay | `routing.provider_row` | second opinion, dispatch, fan-out, probe |
-| the target grammar and the effort check | `routing.split_model_effort`, `routing.check_effort` | same |
+| the target grammar | `common/model_ref.split_model_effort` (shared with verify, which imports no routing module) | same, and verify |
+| the effort check | `routing.check_effort` | same |
 | alias and `default` resolution | `routing.resolve_opinion_model` | same |
 | the argv of a carrier for a mode (`read-only`, `write-in-worktree`) | `routing.carrier_command` (today's `opinion_command`, generalized) | same |
 | the run: spawn, time-out, capture the report, read back which model served | `tools/model_routing/launch.py` (new; the second opinion's runner, moved) | same |
@@ -153,6 +154,7 @@ the rest.
 | **D-A83-MERGE** | (a) one launch layer; other routed processes, such as a data-collection run over several models, use it too | ADR 0034/D09 |
 | **D-DISPATCH-NAME**, **D-DISPATCH-HOME**, **D-EVAL-SCOPE** | as recorded | ADR 0034/D01, D08 |
 | **D-TRUNK-OUTPUT** | (a) a read-only stage prints one bounded block; the launch layer writes its report and checkpoint; a malformed block is a typed error, the raw answer kept | ADR 0034/D09 |
+| **D-A85-VERIFY-SPLIT** | (a) the grammar lives in a shared module, `common/model_ref`, that the launch layer and verify both import — one owner, no exception to R1.5, verify still imports no routing module | R1.5, §3 |
 | **D-ORCH-MESSAGING** | live-session messaging inside the track, after its probe; the printed prompt until then | ADR 0034/D12; the probe is the A85.3 step |
 
 ## 6. Open

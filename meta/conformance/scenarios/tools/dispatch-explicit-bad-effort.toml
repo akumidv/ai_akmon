@@ -1,0 +1,16 @@
+# An explicit target whose effort the carrier does not list is refused by the launch layer with the
+# one line the second opinion prints for the same target (ADR 0034/D09, the design's R1.1). The exit
+# code is 2: the session named a target nothing can launch. Nothing is launched.
+id = "tools/dispatch-explicit-bad-effort"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:model_routing/dispatch"]
+
+[run]
+tool = "model_routing/dispatch"
+argv = ["select", "--operation", "review", "--mode", "explicit", "--explicit", "codex:sol@bogus"]
+
+[expected]
+exit = 2
+stderr = "dispatch: provider 'codex' does not accept the effort 'bogus'; its levels are: low, medium, high, xhigh, max\n"
+stdout = ""

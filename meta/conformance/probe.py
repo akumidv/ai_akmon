@@ -1158,6 +1158,15 @@ def probe_findings(repo: Path, table: dict) -> list[dict]:
     return _probe_rows(repo, table, _load_module(repo, "common/findings.py", "conform_findings"), [])
 
 
+def probe_model_ref(repo: Path, table: dict) -> list[dict]:
+    """The ``carrier:model@effort`` grammar (A85), one public call per row, against the tree's ``common/model_ref``.
+
+    The generic mouth: a row names one of the two splits and its string (or null) argument; a tuple
+    answers as an array. The JS mouth calls the camelCase export of ``js/common/model_ref.mjs``.
+    """
+    return _probe_rows(repo, table, _load_module(repo, "common/model_ref.py", "conform_model_ref"), [])
+
+
 def probe_sync(repo: Path, table: dict) -> list[dict]:
     """The pure helpers of ``sync``, one public call per row, against the tree's ``bin/sync`` (C105).
 
@@ -1209,6 +1218,7 @@ PROBES = {
     "sync": probe_sync,
     "versions": probe_versions,
     "findings": probe_findings,
+    "model_ref": probe_model_ref,
     "record": probe_record,
     "shlex": probe_shlex,
     "glob": probe_glob,
