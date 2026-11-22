@@ -79,7 +79,9 @@ answer → where it is recorded) · **Open** (codes) · **Next** (the step, its 
   read from the worktree and the branch against `base` by the roll-up, so they cannot drift.
 - **No date.** Order is the file's own state; the session id is the key.
 - **One writer.** Only the session writes its checkpoint; a delegate that edits another session's
-  checkpoint is refused.
+  checkpoint is refused. Until A86.2 the writer names itself (`--writer`, checked against the header's
+  session), which catches a mistake but not a writer posing as another session; A86.2's hook passes the
+  session id the harness gives it, and only that proves who writes (D-A86-WRITER (a)).
 
 ### 3.3 Where it lives — in the work layer, beside its unit
 
@@ -208,4 +210,5 @@ them the orchestrator would see the launch in B1 but not where it worked or what
 | **D-B2-A59** | (a) C146, A66, A67 and A21 move to this block | `meta/TASKS.md` |
 | **D-B2-PRECOMPACT** | (a) probe a pre-compaction event per harness and use it where it fires | ADR 0034/D14 |
 | **D-BRIEF-SHAPE** | (a) the brief is one task contract — Goal, Sources, Scope, Out of scope, Working shape, Decided, Open with its default, Do, Done when as command → result, Report; ready and done defined | ADR 0034/D14 (amended), §3.7 |
+| **D-A86-WRITER** | (a) the writer names itself with `--writer` until A86.2; the hook then supplies the harness's session id, the only proof of who writes | §3.2 |
 | **D-BRIEF-TRACKER** | (a) the same sections, portable, for a task in an external tracker: prose now, the check after a measured sample (C229) | ADR 0034/D14 (amended), `pipelines/tasks.md` |

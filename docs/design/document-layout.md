@@ -57,15 +57,17 @@ Three questions, asked in order, place a document:
 |---|---|
 | Accepted decisions | `docs/adr/` |
 | Living designs, open questions, rejected branches | `docs/design/` |
-| Standing requirements | `docs/requirements/` |
+| Specifications: requirements with their scenarios and tests (ADR 0023/D08) | `docs/specs/` |
 | Developer guides: conventions, build, deployment | `docs/guides/` |
 | Reference about the product: schemas, vocabularies (optional) | `docs/reference/` |
 | Reviews and one-off analyses | `<DEV>/reviews/` |
 | Raw material read once | `.tmp/` at the project root |
 | Knowledge only one skill needs | `<skill>/references/` (a development skill: `<DEV>/skills/<name>/references/`) |
 
-Only `adr/` and `design/` are resolved by code; the rest are recommended names. "Less important"
-is not the test: requirements and guides outrank a review for a person changing the code, and
+Only `adr/` and `design/` are resolved by code, and `specs/` by the specification check's default glob;
+the rest are recommended names. There is no `requirements/`: a requirement with no test yet stays in its
+design until its specification is written (D-A89-REQ-FOLDER (b)). "Less important"
+is not the test: specifications and guides outrank a review for a person changing the code, and
 they live in `docs/`; what goes to `<DEV>` is what describes the work, not what matters less.
 
 ## A consumer laid out otherwise

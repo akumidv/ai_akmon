@@ -6,9 +6,11 @@
   owner then ordered akmon's own move ahead of the two accessors (**D05**); it is done in the
   working copy. The accessors are not started. After C194 the owner decided where an experiment's results and its
   raw materials live (**D07**, D-EXPERIMENTS-HOME). Under A83 the owner decided that a design's
-  specification is written in OpenSpec's notation beside it and checked (**D08**, D-ORCH-SPEC), and then its
+  specification is written in OpenSpec's notation and checked (**D08**, D-ORCH-SPEC), and then its
   terms: D-A89-STEPS (a), D-A89-STATE (a), D-A89-ARCHIVE (a), D-SPEC-OPEN-MARKER (a), D-SPEC-EARS (a),
-  D-A89-TESTREF (a).
+  D-A89-TESTREF (a); then where a specification lives, how a landed one changes and how a test traces back to
+  its intent: D-A89-SPEC-HOME (a folder of its own, `docs/specs/`), D-A89-SPEC-LAYOUT (a), D-A89-SPEC-DELTA (b),
+  D-A89-SPEC-TRACE (a); and D-A89-REQ-FOLDER (b), which drops `requirements/` from **D06**.
 - **Owner:** akuminov@gmail.com
 - **Amends:** the `docs/dev/` split recommended in [CONCEPT](../../meta/CONCEPT.md) § Dev docs — the
   recommendation becomes this layout.
@@ -155,11 +157,13 @@ bytes and their names; a path they mention in the old place is recorded, not rew
 
 `Decision-ID: ADR-0023/D06`
 
-Beside `adr/` and `design/`, a project's `docs/` uses these names: `requirements/` for standing
-requirements, `guides/` for how to work on the code (conventions, build, deployment), and `reference/`
-for reference material about the product (schemas, vocabularies); `reference/` is optional. Only
-`adr/` and `design/` are resolved by code (**D03**); the other names are recommended, with no hook
-and no check behind them.
+Beside `adr/` and `design/`, a project's `docs/` uses these names: `specs/` for the specifications
+(**D08**), `guides/` for how to work on the code (conventions, build, deployment), and `reference/`
+for reference material about the product (schemas, vocabularies); `reference/` is optional. There is no
+`requirements/` (D-A89-REQ-FOLDER (b)): a standing requirement is a specification's requirement, with its
+scenarios and tests; one that has no test yet stays in its design, as a requirement still waiting for its
+specification. Only `adr/` and `design/` are resolved by code (**D03**), and `specs/` by the check's default
+glob (**D08**); the other names are recommended, with no hook and no check behind them.
 
 Knowledge that one skill alone needs lives with that skill, in `<skill>/references/` — for a
 development skill `<DEV>/skills/<name>/references/` — and not in `docs/`. Knowledge about the
@@ -187,12 +191,15 @@ common guardrail's § Documentation hygiene). A runner or fixture that other tas
 becomes a tool or a test fixture of the project, not material. Sealed inputs (D05) keep their bytes
 and names wherever their seal records them.
 
-### D08 — A specification stands beside its design, in OpenSpec's notation, and is checked
+### D08 — A specification lives in `docs/specs/`, in OpenSpec's notation, and is checked
 
 `Decision-ID: ADR-0023/D08`
 
-A design that will be built has a **specification** beside it, `<subject>.spec.md` next to
-`<subject>.md`: what must hold when the design lands, and nothing else. A requirement `R<n>` carries
+A design that will be built has a **specification**, `docs/specs/<path>/<subject>.spec.md`, whose folders
+repeat those of `docs/design/` — `docs/specs/work-orchestration/trunk.spec.md` for
+`docs/design/work-orchestration/trunk.md`. It is the contract between the design and its tests, so it has a
+folder of its own rather than a place beside the design: what must hold when the design lands, and nothing
+else. A requirement `R<n>` carries
 one **SHALL** sentence and a delta marker — **ADDED**, **MODIFIED** naming the statement it
 replaces, or **REMOVED** naming the statement it removes; a scenario `R<n>.<m>` is **GIVEN / WHEN /
 THEN** and names its test (a unit test, the JavaScript twin's test, a conformance scenario, or a live
@@ -201,13 +208,24 @@ An athlos step that implements a scenario carries only the scenario's id, and a 
 is that list; whether a scenario is green is derived — its step checked, its test existing and
 passing — never written. **Landing** resolves the markers at the statements they name, keeps the
 specification as the block's living contract and rewrites its design's current truth and the user's
-documentation from it. A shipped check fails a requirement with no scenario, a checked step whose
+documentation from it. A change to a **landed** specification is a **delta**,
+`<subject>.<id>.delta.spec.md` beside it, `<id>` the athlos or task that brings it: the delta holds its own
+stage and markers, its `ADDED` requirements take numbers no other open delta of that specification holds, and
+a `MODIFIED` or `REMOVED` one keeps the number it changes; the landed file keeps no marker. Landing merges the
+delta into its specification and deletes it — git is the archive, and no `changes/` or `archive/` folder is
+kept. A requirement of a new specification names its **ground**, the decision it comes from, so a test traces
+back to its intent: the scenario names the test, the requirement its athlos and its ground, the header its
+design; the way back from a test is computed from these references, never written in the test. A shipped check fails a requirement with no scenario, a checked step whose
 test does not exist, steps that differ from their athlos's scenarios, a step checked before the
-specification is accepted, and a landed one that keeps a marker. A question still open inside a specification
+specification is accepted, a landed one that keeps a marker, a delta whose numbers collide or whose
+specification is not landed, and a requirement of a new specification with no ground. A question still open inside a specification
 is written where it stands, `[OPEN <code>: <question>]`, and an accepted or landed specification keeps none; the
 SHALL sentence may take an EARS form (`WHEN … THE SYSTEM SHALL …`), never required. A test reference names its
 file from the project root — the same in the repository and on disk — never by an absolute local path. The lifecycle around it — explore,
 specify, review, implement, verify, land, merge — and its scale are the
 [spec-notation](../design/work-orchestration/spec-notation.md) design's. This is OpenSpec's
 semantics in akmon's own carriers, as [0010](0010-alternatives-adoption-a11-verdicts.md) §4 accepted
-them: no `openspec/` tree and no installed tool — which answers the open question of installing it.
+them: no `openspec/` tree and no installed tool — which answers the open question of installing it. A delta
+ends in `.spec.md` so that one glob of the record's `[spec] paths` finds it with the specifications, and no
+delta escapes the check. `specs/` joins the names of **D06**, in place of `requirements/`; the check's default
+glob is `docs/specs/**/*.spec.md`.

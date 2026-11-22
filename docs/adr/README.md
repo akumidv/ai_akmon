@@ -134,8 +134,9 @@ Conventions ([design-flow](../../pipelines/design-flow.md) · [tasks](../../pipe
   process and evidence (tasks, roadmap, reviews, measurements, experiments, benchmarks, local layer) in
   `<DEV>`; one code accessor resolves the paths, detects an existing project directory and takes an
   override in `.akmon.toml`; akmon moved its own `meta/decisions` and `meta/design` to `docs/adr` and
-  `docs/design` in one commit; names for `requirements/`, `guides/` and `reference/`, and what stays
-  with a skill.
+  `docs/design` in one commit; names for `specs/`, `guides/` and `reference/`, and what stays
+  with a skill; a specification in `docs/specs/`, in OpenSpec's notation, with a delta file for a landed one
+  and a checked trace from a test.
 - [0024 — The second opinion is chosen by model priors, down one locally-prioritised ladder](0024-second-opinion-by-model-priors.md)
   — a provider is a **carrier × priors** pair and diversity is tested on a closed family vocabulary,
   never on the vendor; one `providers` table replaces the four owners of the answer; a prior is

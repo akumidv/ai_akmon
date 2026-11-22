@@ -2,7 +2,7 @@
 
 > Block of the [work-orchestration track](README.md) · ergon **A89** · specification
 > [spec-notation.spec.md](spec-notation.spec.md) · decision: [ADR 0023/D08](../../adr/0023-project-documents-layout.md)
-> (a specification beside its design, in OpenSpec's semantics, checked) and [ADR 0034/D17](../../adr/0034-work-orchestration.md)
+> (a specification in `docs/specs/`, in OpenSpec's semantics, checked) and [ADR 0034/D17](../../adr/0034-work-orchestration.md)
 > (its carriers and its scale). The method is akmon's shipped
 > method, debugged on akmon first: everything here holds for every project akmon attaches to.
 
@@ -28,7 +28,7 @@ through the same motions.
 
 | Fact | Owner | Where |
 |---|---|---|
-| the notation: `R<n>` with one SHALL sentence and a delta marker, scenarios `R<n>.<m>` in GIVEN / WHEN / THEN, each naming its test | ADR 0023/D08 | every `*.spec.md` in `docs/design/` |
+| the notation: `R<n>` with one SHALL sentence and a delta marker, scenarios `R<n>.<m>` in GIVEN / WHEN / THEN, each naming its test | ADR 0023/D08 | every `*.spec.md` in `docs/design/`, moving to `docs/specs/` (§4.1) |
 | OpenSpec's semantics (delta → archive-merge → dependency invalidation) without its folders and without its tool | ADR 0010 §4 | — |
 | an experiment leaves its results in the tree and its materials in its ergon | ADR 0023/D07 | `meta/experiments/` |
 | the design-flow, code-flow and review-flow pipelines; the architect, engineer and review roles | `pipelines/`, `roles/` | — |
@@ -67,7 +67,7 @@ Not every change takes every stage. The first row whose signal holds decides, re
 |---|---|---|---|
 | **uncertain** | the design rests on an assumption not yet checked whose failure would change it — a performance bar, a library's behaviour, a model's ability, a user's need | 0 first, then by size | a hypothesis in peira (B8); then as below |
 | **large** | several athloses or blocks; a new public contract — a tool, a file format, a schema, a CLI verb; a rule that binds other work; more than one owner decision | 1–6 | an ergon, a design, a specification, ADR blocks |
-| **medium** | new behaviour inside one block, one athlos; at most one owner decision, put as a decision request | 1 (short), 3–6 | requirements **ADDED** or **MODIFIED** in the block's existing specification — no new design file when the delta fits in a requirement's sentence; an athlos in the block's ergon |
+| **medium** | new behaviour inside one block, one athlos; at most one owner decision, put as a decision request | 1 (short), 3–6 | requirements **ADDED**, **MODIFIED** or **REMOVED** against the block's existing specification — in the file itself until it lands, in a delta file once it has (§4.2) — no new design file when the delta fits in a requirement's sentence; an athlos in the block's ergon |
 | **small** | a fix or a change inside existing behaviour; no new contract; no owner decision | 3, 4, 6 | a task row and the test that fails before the change (the code-flow rule); no specification |
 
 A change that grows past its scale while it is built stops and is re-scaled — the same rule as a choice outside
@@ -98,6 +98,37 @@ ADR 0023/D08, with these lines fixed so a program can read them:
 - **An open question stays where it stands** (D-SPEC-OPEN-MARKER (a)): `[OPEN D-<code>: <the question>]` in the
   requirement or scenario it blocks, as spec-kit's `[NEEDS CLARIFICATION]`; the same code is listed in the
   design's *Open*. The answer replaces the marker with the decided text.
+- **The ground** (D-A89-SPEC-TRACE (a)): every `ADDED` requirement of a new specification names the decision
+  it comes from — `ADDED (ADR 0034/D17)`, or a decision code where no block holds it. A delta's requirement
+  may name one and need not: a medium change carries at most one decision.
+
+### 4.1 Where a specification lives (D-A89-SPEC-HOME, D-A89-SPEC-LAYOUT (a))
+
+In `docs/specs/`, whose folders repeat those of `docs/design/`: `docs/design/work-orchestration/trunk.md` has
+`docs/specs/work-orchestration/trunk.spec.md`. The specification is the contract between the design and its
+tests, not an appendix of the design, so it has a folder of its own; the header's `Design:` link and the
+design's link to its specification cross the two trees. The check finds a specification by its file name, so a
+name is unique across `docs/specs/`. `specs/` joins the folder names of ADR 0023/D06.
+
+### 4.2 A change to a landed specification — the delta file (D-A89-SPEC-DELTA (b))
+
+A landed specification keeps no marker (§6), so a change to it cannot be written in it. It is written in a
+**delta**, `<subject>.<id>.delta.spec.md` beside it — `docs/specs/work-orchestration/trunk.A90.1.delta.spec.md`
+— `<id>` the athlos or task that brings it:
+
+- **Its own header and stage:** `> **Stage: proposed | accepted.** Delta of: <link to the specification>.` A
+  delta is never `landed`: landing deletes it (§6).
+- **Its requirements carry markers,** as in a specification that has not landed. An `ADDED` one takes a
+  number above every number of its specification and of every other open delta of it; a `MODIFIED` or
+  `REMOVED` one keeps the number of the requirement it changes and quotes the sentence it replaces.
+- **Its steps resolve in the delta,** which tags the athlos; after landing the same ids resolve in the
+  specification, so the athlos's steps stay valid.
+- **Two open deltas of one specification** are two files, each with its stage; whichever lands second is
+  read against the specification as the first left it.
+- **The name ends in `.spec.md`** so that the record's one glob finds it: no delta escapes the check.
+
+Until a specification lands, a change is written in the file itself, as before: every requirement there still
+carries its marker. A new subject is a new specification, never a delta.
 
 ## 5. The link to the plan, the athlos, the brief and the report
 
@@ -124,7 +155,10 @@ replaced by the stage.
 
 ## 6. Landing (D-A89-ARCHIVE (a))
 
-When the last athlos of a specification is done, the architect lands it — OpenSpec's archive, in one file:
+When the last athlos of a specification is done, the architect lands it — OpenSpec's archive, in one file.
+A delta lands the same way into its specification: its requirements, markers resolved, take their places in
+number order, and the delta file is deleted in the same commit. Git is the archive — no `changes/` or
+`archive/` folder is kept, and the landing commit names the athlos, from which its ergon and its task follow.
 
 1. **Markers resolve.** `ADDED` is dropped. `MODIFIED` — the statement it names is changed at its owner (the
    other specification, design or document) and the marker dropped. `REMOVED` — the requirement leaves the file
@@ -150,7 +184,11 @@ A program reads every specification the project's record names and fails when:
 - a `MODIFIED` names a requirement of another specification — that one is listed as stale until the first lands;
 - an `accepted` or `landed` specification keeps an `[OPEN …]` marker;
 - a test reference is an absolute path, or a bare file name where the record names no `[test] root`
-  (D-A89-TESTREF (a): every path is written from the project root).
+  (D-A89-TESTREF (a): every path is written from the project root);
+- a delta's specification is missing or not `landed`, an `ADDED` number of a delta repeats one of its
+  specification or of another open delta, or a `MODIFIED` or `REMOVED` one names a number its specification
+  does not hold;
+- an `ADDED` requirement of a new specification names no ground (§4).
 
 **Where no plans exist** — CI, a fresh clone — the rules that read plans are skipped, and the check says so in one
 line (D-A89-NOPLANS (a)); it finds the plans through the shared ergon root, so a job worktree reads the main
@@ -162,7 +200,7 @@ test reference`. An agent reads the finding and acts without another round.
 
 **It ships.** The method is akmon's for every project, so the check is a shipped tool — `tools/spec.py` with its
 JavaScript twin (ADR 0020), `akmon tool spec check` — reading the specification paths from the project's record
-(`[spec] paths`, default `docs/design/**/*.spec.md`) and the plans from its `<DEV>/.ergon/`. akmon registers it
+(`[spec] paths`, default `docs/specs/**/*.spec.md`) and the plans from its `<DEV>/.ergon/`. akmon registers it
 in its own `[check]` (A89.1); `akmon init` offers it to a consumer (A89.2, R6.8).
 
 **It lands first** (D-A89-FIRST (a)): A89.1 comes before the trunk, so every athlos of the trunk is checked
@@ -181,6 +219,11 @@ Chosen (a): the pipeline is akmon's carrier for *how to work*, the tool for what
 the skill gives the method one name to call — the role of OpenSpec's commands — without owning a rule. Its
 hooks are the ones akmon already has: the check in the pre-commit step, and `park hold` refusing the lease of an athlos
 whose specification is not `accepted`.
+
+**The way back from a test** (D-A89-SPEC-TRACE (a)) is a `show` form: `akmon tool spec show --test
+<file>::<name>` prints the scenario that names the test, its requirement, the requirement's ground and athloses,
+and the specification's design — every link read from the references §4 already requires, none written in the
+test. A test may still say in its docstring which specification it serves; nothing reads it.
 
 ## 9. Grounds
 
@@ -207,6 +250,11 @@ contract is the grammar and its check, which §4 and §7 give here.
 | **D-SPEC-OPEN-MARKER** | (a) an open question is marked in place, `[OPEN D-…: …]`; an accepted specification keeps none | ADR 0023/D08, §4, §7 |
 | **D-SPEC-EARS** | (a) the EARS form is allowed for the SHALL sentence, never required | ADR 0023/D08, §4 |
 | **D-CHECK-FIX-HINT** | (a) a finding an agent reads names what fixes it | `rules/code.md`, §7 |
+| **D-A89-SPEC-HOME** | a folder of its own, `docs/specs/`: the specification ties the design to its tests, not only to the design | ADR 0023/D08, §4.1 |
+| **D-A89-SPEC-LAYOUT** | (a) the folders of `docs/specs/` repeat those of `docs/design/` | ADR 0023/D08, §4.1 |
+| **D-A89-SPEC-DELTA** | (b) a change to a landed specification is a delta file, `<subject>.<id>.delta.spec.md`, with its own stage; landing merges it and deletes it; git is the archive. The `.spec.md` ending is the owner's, so one glob finds every delta | ADR 0023/D08, §4.2, §6 |
+| **D-A89-SPEC-TRACE** | (a) the way back from a test is computed — `akmon tool spec show --test <file>::<name>` — and an `ADDED` requirement of a new specification names its ground; a test carries no scenario id | ADR 0023/D08, §4, §8 |
+| **D-A89-REQ-FOLDER** | (b) no `docs/requirements/`: a standing requirement is a specification's; one with no test yet stays in its design, waiting for its specification | ADR 0023/D06 |
 | **D-A89-SCALE** | (a) the scale table as written: the signals are the athloses, a public contract, a rule for other work, the owner's decisions and an unchecked assumption — not the size of the diff | ADR 0034/D17, §3.1 |
 
 ## 11. Open
@@ -215,5 +263,6 @@ None.
 
 ## 12. Resume point
 
-**Written:** this design; the [specification](spec-notation.spec.md). **Built:** nothing. A89.1 is the check;
-A89.2 the carriers — the pipeline, the roles' stages, `show`, `land`, the skill and `park`'s gate (R6).
+**Written:** this design; the [specification](spec-notation.spec.md). **Built:** A89.1, the check. **Next:** the
+specification's requirements for §4.1, §4.2 and the ground and `show --test` rules, then the move of every
+specification to `docs/specs/` after the trunk's open job branches are carried. A89.2 the carriers — the pipeline, the roles' stages, `show`, `land`, the skill and `park`'s gate (R6).
