@@ -3022,3 +3022,28 @@ def test_an_overlay_row_with_efforts_and_effort_entries_is_accepted(tmp_path):
     _write_overlay(root, {"providers": {"mine": row}})
 
     assert _second_opinion_errors(root) == []
+
+
+# --------------------------------------------------------------------------------------
+# A85.2: a row's `write_fence`, the whole argv of a write launch
+# --------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("fence", ["mine --write", [], [""], ["mine", ""], ["mine", 3], {"argv": ["mine"]}])
+def test_an_overlay_row_with_a_bad_write_fence_is_one_error_naming_the_row(tmp_path, fence):
+    root = _make_project(tmp_path)
+    row = {"argv": ["mine", "{model}"], "family": "qwen", "write_fence": fence}
+    _write_overlay(root, {"providers": {"mine": row}})
+
+    errors = _second_opinion_errors(root)
+
+    assert [target for target, _ in errors] == ["_aitna/model-routing.json#providers.mine"]
+    assert "write_fence must be a non-empty list of non-empty strings" in errors[0][1]
+
+
+def test_an_overlay_row_with_a_write_fence_is_accepted(tmp_path):
+    root = _make_project(tmp_path)
+    row = {"argv": ["mine", "{model}"], "family": "qwen", "write_fence": ["mine", "--write", "{model}"]}
+    _write_overlay(root, {"providers": {"mine": row}})
+
+    assert _second_opinion_errors(root) == []

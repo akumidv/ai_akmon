@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -452,18 +453,28 @@ def _build_parser() -> argparse.ArgumentParser:
     choosing.add_argument("--cases-sha", default="", help="the hash of the case set the score rows must match")
     choosing.add_argument("--scores", default="", help="a profile ledger to read the score rows from")
     choosing.add_argument("--dry-run", action="store_true", help="also print the carrier's command for the choice")
-    choosing.add_argument("--write", action="store_true", help="the work may write")
+    choosing.add_argument(
+        "--write",
+        action="store_true",
+        help="the work may write: refused unless the carrier declares a write fence and this is a job worktree",
+    )
+    choosing.add_argument(
+        "--session-provider",
+        default="",
+        help="the carrier the working session runs on (default: the bound session); another carrier is disclosed",
+    )
     choosing.add_argument("--data-class", default="", help="the data class the work may carry")
     choosing.add_argument("--recipient-class", default="", help="the class that may receive the result")
     return parser
 
 
-def _print_command(dispatch: Dispatch, registry: Mapping[str, object], project_root: Path) -> int:
+def _print_command(dispatch: Dispatch, registry: Mapping[str, object], project_root: Path, *, write: bool) -> int:
     """Print the argv the launch layer builds for the chosen dispatch (no prompt); 2 when it cannot be built."""
     try:
         target = routing.launch_target(dict(registry), dispatch.target(), project_root)
         stored = routing.read_model_aliases(project_root)
-        command = launch.build_command(dict(registry), stored, target, project_root)
+        build = launch.build_write_command if write else launch.build_command
+        command = build(dict(registry), stored, target, project_root)
     except (ValueError, KeyError) as exc:
         print(f"dispatch: {exc.args[0]}", file=sys.stderr)
         return 2
@@ -471,12 +482,63 @@ def _print_command(dispatch: Dispatch, registry: Mapping[str, object], project_r
     return 0
 
 
+def _session_carrier(args: argparse.Namespace, registry: Mapping[str, object], project_root: Path) -> str | None:
+    """The carrier the session runs on: the flag, else the bound session, else ``None`` when nothing names it."""
+    if args.session_provider:
+        return str(args.session_provider)
+    try:
+        config = routing.read_local_config(project_root)
+        return routing.resolve_session(dict(registry), config).provider
+    except routing.SessionUnknownError:
+        return None
+
+
+def _substitution_notice(chosen: Dispatch, request: Request, session_carrier: str | None) -> str | None:
+    """The one line that discloses a selection that leaves the session's own carrier, else ``None`` (R6)."""
+    reason = launch.substitution_reason(request.mode, chosen.id, chosen.target())
+    model = None if chosen.model == routing.default_model_token() else chosen.model
+    return launch.substitution_notice(session_carrier, chosen.carrier, model, reason)
+
+
+def _write_refusal(chosen: Dispatch, registry: Mapping[str, object], project_root: Path) -> str:
+    """Why the write-capable launch of the chosen dispatch may not run here, or an empty string when it may (R2)."""
+    try:
+        launch.check_write_launch(dict(registry), chosen.carrier, project_root, launch.lease_context(time.time()))
+    except routing.LaunchModeError as exc:
+        return str(exc)
+    return ""
+
+
+def _report(
+    selection: Selection, args: argparse.Namespace, request: Request, registry: Mapping[str, object], root: Path
+) -> int:
+    """Print the outcome of a selection and return its exit code (the codes are ``main``'s)."""
+    if selection.status == "ok" and selection.dispatch is not None:
+        chosen = selection.dispatch
+        if args.write and (refusal := _write_refusal(chosen, registry, root)):
+            print(f"dispatch: {refusal}", file=sys.stderr)
+            return 2
+        print(f"{chosen.id} {chosen.target()}")
+        if notice := _substitution_notice(chosen, request, _session_carrier(args, registry, root)):
+            print(notice, file=sys.stderr)
+        return _print_command(chosen, registry, root, write=args.write) if args.dry_run else 0
+    if selection.status == "off":
+        print("off")
+        return 0
+    if selection.status == "no-route":
+        print(f"no-route: {selection.reason}")
+        return 3
+    print(f"dispatch: {selection.reason}", file=sys.stderr)
+    return 2 if selection.status == "invalid-target" else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point: list the declared dispatches, or select one for an operation.
 
     Exit codes: 0 the selection is made (or the mode is off), 1 the request is refused, 2 a usage
-    error or a target the launch layer refuses, 3 nothing is eligible and the outcome is a typed
-    no-route.
+    error, a target the launch layer refuses, or a write-capable launch that cannot be fenced to a job
+    worktree under its lease, 3 nothing is eligible and the outcome is a typed no-route. A selection
+    that leaves the session's own carrier prints one line of disclosure on stderr.
     """
     args = _build_parser().parse_args(argv)
     root, root_notice = resolve_project_root(args.project_root)
@@ -506,17 +568,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     rows = read_score_rows(Path(args.scores)) if args.scores else []
     selection = select(dispatches, request, registry, rows, root)
-    if selection.status == "ok" and selection.dispatch is not None:
-        print(f"{selection.dispatch.id} {selection.dispatch.target()}")
-        return _print_command(selection.dispatch, registry, root) if args.dry_run else 0
-    if selection.status == "off":
-        print("off")
-        return 0
-    if selection.status == "no-route":
-        print(f"no-route: {selection.reason}")
-        return 3
-    print(f"dispatch: {selection.reason}", file=sys.stderr)
-    return 2 if selection.status == "invalid-target" else 1
+    return _report(selection, args, request, registry, root)
 
 
 if __name__ == "__main__":

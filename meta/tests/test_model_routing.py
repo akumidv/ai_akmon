@@ -2302,6 +2302,7 @@ def test_agents_data_pins_the_structure_and_characteristic_texts():
         "alias_errors",
         "effort_errors",
         "launch_errors",
+        "launch",
         "overlay_errors",
         "local_config_rel",
         "delegation_log_rel",

@@ -980,21 +980,51 @@ class OpinionRun:
     prompt: str | None = None
 
 
-def _check_launch_mode(mode: str, provider: str) -> None:
-    """Raise ``LaunchModeError`` unless ``mode`` is a known one a carrier can be launched in."""
-    texts = _agents_data()["launch_errors"]
-    if mode not in LAUNCH_MODES:
-        raise LaunchModeError(jsondata.fill(texts["unknown_mode"], {"mode": mode, "modes": ", ".join(LAUNCH_MODES)}))
-    if mode == "write-in-worktree":
-        raise LaunchModeError(jsondata.fill(texts["no_write_fence"], {"provider": provider}))
-
-
 #: The modes a launch runs in (ADR-0034/D09): read-only may run on the checkout, write-capable only in a job worktree.
-LAUNCH_MODES = ("read-only", "write-in-worktree")
+READ_ONLY_MODE = "read-only"
+WRITE_MODE = "write-in-worktree"
+LAUNCH_MODES = (READ_ONLY_MODE, WRITE_MODE)
 
 
 class LaunchModeError(ValueError):
     """A launch mode the layer does not know, or one the carrier's row cannot be fenced for."""
+
+
+def launch_texts() -> dict:
+    """The launch layer's texts and fixed lines (``agents.json`` ``launch``): the notice, the stage block's fences."""
+    return _agents_data()["launch"]
+
+
+def launch_error_texts() -> dict:
+    """The launch layer's refusals (``agents.json`` ``launch_errors``): the mode, the fence, the worktree, its lease."""
+    return _agents_data()["launch_errors"]
+
+
+def write_fence(registry: dict, provider: str, project_root: Path | None) -> list[str]:
+    """The row's ``write_fence``: the whole argv the carrier is started with where it may write, inside a job worktree.
+
+    A row declares it, in the project or the local overlay, once the carrier is probed to be fenced to
+    the worktree (``MEASUREMENTS.md``); no shipped row does yet. It replaces the read-only base — the
+    harness command or the declared ``argv`` — and takes the model, the effort and the prompt as they do.
+
+    Raises:
+        LaunchModeError: the row declares none, so the carrier is offered read-only; or what it declares
+            is not a non-empty list of non-empty strings.
+    """
+    texts = launch_error_texts()
+    fence = provider_row(registry, provider, project_root).get("write_fence")
+    if fence is None:
+        raise LaunchModeError(jsondata.fill(texts["no_write_fence"], {"provider": provider}))
+    if not isinstance(fence, list) or not fence or not all(isinstance(part, str) and part for part in fence):
+        raise LaunchModeError(jsondata.fill(texts["bad_write_fence"], {"provider": provider}))
+    return list(fence)
+
+
+def _check_launch_mode(mode: str) -> None:
+    """Raise ``LaunchModeError`` unless ``mode`` is a known one a carrier can be launched in."""
+    if mode not in LAUNCH_MODES:
+        texts = launch_error_texts()
+        raise LaunchModeError(jsondata.fill(texts["unknown_mode"], {"mode": mode, "modes": ", ".join(LAUNCH_MODES)}))
 
 
 def carrier_command(
@@ -1006,9 +1036,11 @@ def carrier_command(
 ) -> list[str]:
     """The argv for one provider: the command map for a shipped carrier, the owner's own list for a declared one.
 
-    ``mode`` is ``read-only`` (the headless argv every row has) or ``write-in-worktree``. No row
-    declares a write fence yet, so the second is refused naming the carrier, offered read-only
-    instead (``LaunchModeError``): the gap is stated, never papered over (ADR-0034/D09).
+    ``mode`` is ``read-only`` (the headless argv every row has) or ``write-in-worktree``, whose base
+    is the row's ``write_fence`` (``write_fence``). A row that declares none is refused naming the
+    carrier, offered read-only instead (``LaunchModeError``): the gap is stated, never papered over
+    (ADR-0034/D09). Where the launch may run, in a job worktree under its lease, is the launch layer's
+    check (``launch.check_write_launch``), not this function's.
 
     The executable and the operation's prefix come from ``common/runtime.py`` — the sole owner — and
     the row adds only policy: its ``model_flag`` and the prompt as the last argument. A declared
@@ -1028,10 +1060,11 @@ def carrier_command(
     """
     run = run or OpinionRun()
     model, effort, prompt = run.model, run.effort, run.prompt
-    _check_launch_mode(mode, provider)
+    _check_launch_mode(mode)
+    declared = write_fence(registry, provider, project_root) if mode == WRITE_MODE else None
     check_effort(registry, provider, effort, project_root)
     row = provider_row(registry, provider, project_root)
-    argv = row.get("argv")
+    argv = declared if declared is not None else row.get("argv")
     if isinstance(argv, list):
         parts = [str(part) for part in argv]
         if model:

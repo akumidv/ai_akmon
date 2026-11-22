@@ -229,6 +229,20 @@ def _argv_problems(row: Mapping[str, Any], *, pinned: bool) -> list[str]:
     return []
 
 
+def _write_fence_problems(row: Mapping[str, Any]) -> list[str]:
+    """A declared ``write_fence``'s defect: not a non-empty list of non-empty strings (A85.2).
+
+    It is the whole argv a write-capable launch starts the carrier with, so a blank part or an empty
+    list could never run.
+    """
+    if "write_fence" not in row:
+        return []
+    fence = row["write_fence"]
+    if isinstance(fence, list) and fence and all(isinstance(part, str) and part for part in fence):
+        return []
+    return ["write_fence must be a non-empty list of non-empty strings (the whole argv of a write launch)"]
+
+
 def _reasoner_policy_values(data: Mapping[str, Any]) -> tuple[str, ...]:
     """The registry values a vendor's reasoner selection may name (``verify.json``).
 
@@ -1438,7 +1452,8 @@ class Verifier:
         Shared by the shipped table and an overlay's rows: the family key present and, when the
         vocabulary is known, in it (a row's ``model_families`` values too); a declared ``argv`` a
         non-empty list of strings that carries ``{model}`` once the row declares models or the
-        ladder pins one; a known ``prompt`` channel and ``repo`` value; and, with no ``argv``, a
+        ladder pins one; a declared ``write_fence`` a non-empty list of non-empty strings; a known
+        ``prompt`` channel and ``repo`` value; and, with no ``argv``, a
         command akmon ships for the carrier (an overlay's rows only: the shipped table is the command
         map's own subject). ``pinned`` says the merged ladder pins a model on it.
         """
@@ -1447,6 +1462,7 @@ class Verifier:
         problems = _family_problems(row, vocabulary)
         problems += _alias_problems(row, self.data["routing_catalog_formats"], self.data["routing_default_model_token"])
         problems += _effort_problems(row)
+        problems += _write_fence_problems(row)
         if "argv" in row:
             problems += _argv_problems(row, pinned=pinned)
         elif not shipped and provider not in harness_commands():

@@ -807,6 +807,23 @@ function _argvProblems(row, pinned) {
 }
 
 /**
+ * A declared `write_fence`'s defect: not a non-empty list of non-empty strings (A85.2). It is the whole
+ * argv a write-capable launch starts the carrier with, so a blank part or an empty list could never run.
+ * @param {Json} row
+ * @returns {string[]}
+ */
+function _writeFenceProblems(row) {
+  if (!Object.hasOwn(row, "write_fence")) {
+    return [];
+  }
+  const fence = dictGet(row, "write_fence");
+  if (Array.isArray(fence) && fence.length > 0 && fence.every((part) => typeof part === "string" && part !== "")) {
+    return [];
+  }
+  return ["write_fence must be a non-empty list of non-empty strings (the whole argv of a write launch)"];
+}
+
+/**
  * A skill's frontmatter as `key → value` (a nested key is `parent.child`), in file order.
  * @typedef {Map<string, string>} Frontmatter
  */
@@ -2058,7 +2075,8 @@ export class Verifier {
    * What stops one provider row from running, beyond the shipped required keys (ADR 0024/D01, D12):
    * the family key present and, when the vocabulary is known, in it (a row's `model_families`
    * values too); a declared `argv` a non-empty list of strings that carries `{model}` once the row
-   * declares models or the ladder pins one; a known `prompt` channel and `repo` value; and, with no
+   * declares models or the ladder pins one; a declared `write_fence` a non-empty list of non-empty
+   * strings; a known `prompt` channel and `repo` value; and, with no
    * `argv`, a command akmon ships for the carrier (an overlay's rows only: the shipped table is the
    * command map's own subject). Shared by the shipped table and an overlay's rows.
    * @param {string} provider
@@ -2075,6 +2093,7 @@ export class Verifier {
     const problems = _familyProblems(row, vocabulary);
     problems.push(..._aliasProblems(row, this.data.routing_catalog_formats, this.data.routing_default_model_token));
     problems.push(..._effortProblems(row));
+    problems.push(..._writeFenceProblems(row));
     if (Object.hasOwn(row, "argv")) {
       problems.push(..._argvProblems(row, pinned));
     } else if (!shipped && !Object.hasOwn(harnessCommands(this.runtimeData), provider)) {

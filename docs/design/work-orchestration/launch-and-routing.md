@@ -57,6 +57,10 @@ launch that may write runs in a job worktree ([ADR 0029/D09](../../adr/0029-ergo
 under its lease, and the actor's access matrix travels with it ([ADR 0031/D07](../../adr/0031-work-styles-delegating-and-controlling.md)).
 A carrier that cannot be fenced to the worktree is offered read-only, and the gap is stated, never
 papered over ([agent-harness profile](../../../profiles/agent-harness.md)).
+A provider row declares its fence as `write_fence` (D-A85-WRITE-FENCE (a)): a non-empty list of non-empty
+strings, the whole argv the carrier is started with where it may write, taking the model, the effort and the
+prompt as the read-only argv does. A row with none is offered read-only; `verify` checks the key's shape in a
+project or local row. No shipped row declares one yet: a carrier's fence is added after its probe.
 
 ### 3.2 A dispatch, and choosing one
 
@@ -96,6 +100,9 @@ style decides which targets an agent may use on its own:
   fields, between fixed fence lines the brief names. The launch layer parses it and writes the report and the
   stage's checkpoint itself; a missing or malformed block is a typed error naming what is missing, and the raw
   answer is kept beside it.
+  The three fixed lines are `launch.block` in `tools/model_routing/agents.json` — the opening line, the line
+  between the report and the checkpoint, and the closing line (D-A85-STAGE-BLOCK (a)); the brief prints
+  them to the stage later (A83.2).
 - **Live-session messaging is a carrier and is measured before it is relied on**
   ([ADR 0034/D12](../../adr/0034-work-orchestration.md#d12--live-session-messaging-is-a-measured-carrier-a-hand-over-is-a-checkpoint-and-a-report)).
   Claude Code lists local sessions and delivers a message to them; nothing is recorded yet for Codex, Qwen
@@ -155,6 +162,8 @@ the rest.
 | **D-DISPATCH-NAME**, **D-DISPATCH-HOME**, **D-EVAL-SCOPE** | as recorded | ADR 0034/D01, D08 |
 | **D-TRUNK-OUTPUT** | (a) a read-only stage prints one bounded block; the launch layer writes its report and checkpoint; a malformed block is a typed error, the raw answer kept | ADR 0034/D09 |
 | **D-A85-VERIFY-SPLIT** | (a) the grammar lives in a shared module, `common/model_ref`, that the launch layer and verify both import — one owner, no exception to R1.5, verify still imports no routing module | R1.5, §3 |
+| **D-A85-WRITE-FENCE** | (a) a provider row's `write_fence` is the whole argv of a write launch, a non-empty list of non-empty strings; `verify` checks it before the carry | §3, the provider row |
+| **D-A85-STAGE-BLOCK** | (a) the stage block is three fixed lines, as built; the brief prints them in A83.2 | §3, `launch.block` in agents.json |
 | **D-ORCH-MESSAGING** | live-session messaging inside the track, after its probe; the printed prompt until then | ADR 0034/D12; the probe is the A85.3 step |
 
 ## 6. Open
@@ -166,8 +175,9 @@ and is recorded as its `MEASUREMENTS.md` row when run.
 
 **Written:** this design; the [specification](launch-and-routing.spec.md); ADR 0034 D01, D08, D09, D12.
 
-**Built:** A85.1's dispatch table and selection, in the worktree, green on its own tests — to be re-based on
-the launch layer (§3.1) before anything else is built on it.
+**Built:** A85.1 and A85.2 — the launch layer, with the target grammar in `common/model_ref`; a write launch
+only in a job worktree under its lease with a declared write fence (none shipped yet); the report file; the stage
+block; the evaluation rows.
 
 **Not verified:** every scenario of the specification is *specified*, not green; live-session messaging
-outside Claude Code is unmeasured; no carrier's write fence is probed.
+outside Claude Code is unmeasured; the live run (A83.2); no carrier's write fence is probed.

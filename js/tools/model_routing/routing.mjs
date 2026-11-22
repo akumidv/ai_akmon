@@ -120,7 +120,12 @@ import { codePointCompare, codePointSort } from "../../common/sort.mjs";
  * @property {string} default_model_token
  * @property {{unresolved: string, invalid: string}} alias_errors
  * @property {{unsupported: string, unknown: string}} effort_errors
- * @property {{unknown_mode: string, no_write_fence: string}} launch_errors
+ * @property {{unknown_mode: string, no_write_fence: string, bad_write_fence: string, not_job_worktree: string,
+ *   lease_not_held: string}} launch_errors
+ * @property {{notice: string, reasons: Record<string, string>, unknown_model: string,
+ *   block: {begin: string, checkpoint: string, end: string},
+ *   block_errors: {no_block: string, unterminated: string, no_checkpoint_part: string, checkpoint_section: string,
+ *     checkpoint_invalid: string, summary: string}}} launch
  * @property {{format: string, json: string, shape: string}} catalog_errors
  * @property {{invalid: string}} overlay_errors
  * @property {string} local_config_rel
@@ -1634,8 +1639,14 @@ function _withoutModelPlaceholder(parts) {
   return kept;
 }
 
-/** The modes a launch runs in (ADR-0034/D09): a read-only one may run against the checkout, a write-capable one only in a job worktree. */
-export const LAUNCH_MODES = Object.freeze(["read-only", "write-in-worktree"]);
+/** The mode a launch runs in where it may only read: it may run against the checkout (ADR-0034/D09). */
+export const READ_ONLY_MODE = "read-only";
+
+/** The mode a launch runs in where it may write: only in a job worktree, under its lease (ADR-0034/D09). */
+export const WRITE_MODE = "write-in-worktree";
+
+/** The modes a launch runs in. */
+export const LAUNCH_MODES = Object.freeze([READ_ONLY_MODE, WRITE_MODE]);
 
 /** A launch mode the layer does not know, or one the carrier's row cannot be fenced for. */
 export class LaunchModeError extends Error {
@@ -1647,17 +1658,38 @@ export class LaunchModeError extends Error {
 }
 
 /**
+ * The row's `write_fence`: the whole argv the carrier is started with where it may write, inside a
+ * job worktree. A row declares it, in the project or the local overlay, once the carrier is probed
+ * to be fenced to the worktree (`MEASUREMENTS.md`); no shipped row does yet. It replaces the
+ * read-only base — the harness command or the declared `argv` — and takes the model, the effort and
+ * the prompt as they do.
+ * @param {AgentsData} data
+ * @param {Json} registry
+ * @param {string} provider
+ * @param {string | null} projectRoot
+ * @returns {string[]}
+ * @throws {LaunchModeError} the row declares none, so the carrier is offered read-only; or what it
+ *   declares is not a non-empty list of non-empty strings
+ */
+export function writeFence(data, registry, provider, projectRoot) {
+  const fence = _get(providerRow(data, registry, provider, projectRoot), "write_fence");
+  if (fence === null || fence === undefined) {
+    throw new LaunchModeError(fill(data.launch_errors.no_write_fence, { provider }));
+  }
+  if (!Array.isArray(fence) || fence.length === 0 || !fence.every((part) => typeof part === "string" && part !== "")) {
+    throw new LaunchModeError(fill(data.launch_errors.bad_write_fence, { provider }));
+  }
+  return fence.map(String);
+}
+
+/**
  * Raise `LaunchModeError` unless `mode` is a known one a carrier can be launched in.
  * @param {AgentsData} data
  * @param {string} mode
- * @param {string} provider
  */
-function _checkLaunchMode(data, mode, provider) {
+function _checkLaunchMode(data, mode) {
   if (!LAUNCH_MODES.includes(mode)) {
     throw new LaunchModeError(fill(data.launch_errors.unknown_mode, { mode, modes: LAUNCH_MODES.join(", ") }));
-  }
-  if (mode === "write-in-worktree") {
-    throw new LaunchModeError(fill(data.launch_errors.no_write_fence, { provider }));
   }
 }
 
@@ -1665,8 +1697,10 @@ function _checkLaunchMode(data, mode, provider) {
  * The argv for one provider: the command map for a shipped carrier, the owner's own list for a declared one.
  *
  * `mode` (an option; the Python takes it as the last positional) is `read-only` or
- * `write-in-worktree`. No row declares a write fence yet, so the second is refused naming the
- * carrier, offered read-only instead (`LaunchModeError`): the gap is stated, never papered over.
+ * `write-in-worktree`, whose base is the row's `write_fence` (`writeFence`). A row that declares none
+ * is refused naming the carrier, offered read-only instead (`LaunchModeError`): the gap is stated,
+ * never papered over. Where the launch may run, in a job worktree under its lease, is the launch
+ * layer's check (`checkWriteLaunch`), not this function's.
  *
  * The executable and the operation's prefix come from `common/runtime.json` — the sole owner — and
  * the row adds only policy: its `model_flag` and the prompt as the last argument. A declared `argv`
@@ -1694,10 +1728,11 @@ export function carrierCommand(
   projectRoot,
   { model = null, effort = null, prompt = null, mode = "read-only" } = {},
 ) {
-  _checkLaunchMode(data, mode, provider);
+  _checkLaunchMode(data, mode);
+  const declared = mode === WRITE_MODE ? writeFence(data, registry, provider, projectRoot) : null;
   checkEffort(data, registry, provider, effort, projectRoot);
   const row = providerRow(data, registry, provider, projectRoot);
-  const argv = _get(row, "argv");
+  const argv = declared ?? _get(row, "argv");
   /** @type {string[]} */
   let parts;
   if (Array.isArray(argv)) {

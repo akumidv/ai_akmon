@@ -197,6 +197,31 @@
   },
   "launch_errors": {
     "unknown_mode": "unknown launch mode '{{mode}}' (the modes are {{modes}})",
-    "no_write_fence": "provider '{{provider}}' declares no write fence, so it is offered read-only; a write-capable launch cannot be fenced to a worktree for it"
+    "no_write_fence": "provider '{{provider}}' declares no write fence, so it is offered read-only; a write-capable launch cannot be fenced to a worktree for it",
+    "bad_write_fence": "provider '{{provider}}' declares a write_fence that is not a non-empty list of non-empty strings; write it as the carrier's whole argv for a write-capable launch, or remove it to offer the carrier read-only",
+    "not_job_worktree": "a write-capable launch runs only in a job worktree under its athlos lease, and {{root}} is not one; start it from .worktrees/<ergon>-<name>.<n> on its _aitna/ branch, whose athlos `akmon tool park/park hold <ergon> <n>` takes",
+    "lease_not_held": "the job worktree {{root}} is athlos {{unit}}, and no live lease of it names this worktree ({{holder}}); take the lease with `akmon tool park/park hold {{ergon}} {{number}}` first, then launch"
+  },
+  "launch": {
+    "notice": "launch: {{carrier}} (model {{model}}) serves in place of the session's own {{session}}: {{reason}}",
+    "reasons": {
+      "named": "dispatch {{id}} was named",
+      "explicit": "{{target}} was named explicitly",
+      "auto": "dispatch {{id}} has the best fresh passing row"
+    },
+    "unknown_model": "unknown",
+    "block": {
+      "begin": "=== AKMON STAGE BLOCK ===",
+      "checkpoint": "=== AKMON STAGE CHECKPOINT ===",
+      "end": "=== AKMON STAGE BLOCK END ==="
+    },
+    "block_errors": {
+      "no_block": "the answer carries no stage block: it must end with a block opened by the line '{{begin}}' and closed by '{{end}}'",
+      "unterminated": "the stage block opened by '{{begin}}' is never closed by '{{end}}'",
+      "no_checkpoint_part": "the stage block has no line '{{checkpoint}}' between the report and the checkpoint",
+      "checkpoint_section": "the checkpoint part has no section '{{name}}'; it holds {{sections}}, each once and in that order",
+      "checkpoint_invalid": "the checkpoint part is invalid: {{reason}}",
+      "summary": "the stage block of call {{call_id}} is malformed ({{count}} problem(s)); the raw answer is kept at {{raw}}: {{problems}}"
+    }
   }
 }

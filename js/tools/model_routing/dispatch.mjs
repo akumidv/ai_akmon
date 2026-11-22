@@ -63,14 +63,25 @@ import {
 } from "../../common/pyvalue.mjs";
 import { recordsPackageMode } from "../../common/record.mjs";
 import { codePointCompare } from "../../common/sort.mjs";
-import { buildCommand } from "./launch.mjs";
 import {
+  buildCommand,
+  buildWriteCommand,
+  checkWriteLaunch,
+  leaseContext,
+  substitutionNotice,
+  substitutionReason,
+} from "./launch.mjs";
+import {
+  LaunchModeError,
+  SessionUnknownError,
   defaultModelToken,
   launchTarget,
   loadRegistry,
   localOverlayPath,
   overlayPath,
+  readLocalConfig,
   readModelAliases,
+  resolveSession,
 } from "./routing.mjs";
 
 /** @typedef {import("./routing.mjs").AgentsData} AgentsData */
@@ -127,6 +138,7 @@ import {
  * @property {boolean} write
  * @property {string} dataClass
  * @property {string} recipientClass
+ * @property {string} sessionProvider
  */
 
 /** The tree the running module belongs to (it holds `tools/model_routing/`). */
@@ -154,7 +166,7 @@ commands:
   select --operation OPERATION [--role ROLE] [--mode {off,named,explicit,auto}]
          [--id DISPATCH_ID] [--explicit EXPLICIT] [--cases-sha CASES_SHA]
          [--scores SCORES] [--dry-run] [--write] [--data-class DATA_CLASS]
-         [--recipient-class RECIPIENT_CLASS]
+         [--recipient-class RECIPIENT_CLASS] [--session-provider SESSION_PROVIDER]
 `;
 
 /** A dispatch declaration is not usable; the message names the file and the entry. */
@@ -819,6 +831,7 @@ const SELECT_OPTIONS = {
   write: { type: "boolean" },
   "data-class": { type: "string" },
   "recipient-class": { type: "string" },
+  "session-provider": { type: "string" },
 };
 
 /**
@@ -835,6 +848,7 @@ const VALUE_FLAGS = new Set([
   "--scores",
   "--data-class",
   "--recipient-class",
+  "--session-provider",
 ]);
 
 /**
@@ -999,6 +1013,7 @@ function _helpOptions(verb, projectRoot) {
     write: false,
     dataClass: "",
     recipientClass: "",
+    sessionProvider: "",
   };
 }
 
@@ -1027,6 +1042,7 @@ function _options(verb, projectRoot, values, mode) {
     write: values.write === true,
     dataClass: text("data-class"),
     recipientClass: text("recipient-class"),
+    sessionProvider: text("session-provider"),
   };
 }
 
@@ -1151,13 +1167,15 @@ function _list(dispatches, options) {
  * @param {Dispatch} dispatch
  * @param {Json} registry
  * @param {string} root
+ * @param {boolean} write whether the launch may write: the argv is then the carrier's write fence
  * @returns {number} the exit code
  */
-function _printCommand(agents, dispatch, registry, root) {
+function _printCommand(agents, dispatch, registry, root, write) {
   try {
     const runtime = /** @type {RuntimeData} */ (read(pyPath(TREE_ROOT, "common", "runtime.json")));
     const target = launchTarget(agents, registry, dispatch.target(), root);
-    const command = buildCommand(agents, runtime, registry, readModelAliases(agents, root), {
+    const build = write ? buildWriteCommand : buildCommand;
+    const command = build(agents, runtime, registry, readModelAliases(agents, root), {
       target,
       projectRoot: root,
     });
@@ -1198,9 +1216,85 @@ function _select(agents, registry, dispatches, options, root) {
   });
   const rows = options.scores === "" ? [] : readScoreRows(options.scores);
   const selection = select(agents, dispatches, request, registry, { rows, projectRoot: root });
+  return _report(agents, selection, { options, request, registry, root });
+}
+
+/**
+ * The carrier the session runs on: the flag, else the bound session, else `null` when nothing names it.
+ * @param {AgentsData} agents
+ * @param {Options} options
+ * @param {Json} registry
+ * @param {string} root
+ * @returns {string | null}
+ */
+function _sessionCarrier(agents, options, registry, root) {
+  if (options.sessionProvider !== "") {
+    return options.sessionProvider;
+  }
+  try {
+    return resolveSession(agents, registry, readLocalConfig(agents, root)).provider;
+  } catch (exc) {
+    if (exc instanceof SessionUnknownError) {
+      return null;
+    }
+    throw exc;
+  }
+}
+
+/**
+ * Why the write-capable launch of the chosen dispatch may not run here, or an empty string when it may (R2).
+ * @param {AgentsData} agents
+ * @param {Dispatch} chosen
+ * @param {Json} registry
+ * @param {string} root
+ * @returns {string}
+ */
+function _writeRefusal(agents, chosen, registry, root) {
+  try {
+    checkWriteLaunch(agents, registry, chosen.carrier, root, leaseContext(Date.now() / 1000));
+  } catch (exc) {
+    if (exc instanceof LaunchModeError) {
+      return exc.message;
+    }
+    throw exc;
+  }
+  return "";
+}
+
+/**
+ * Print a chosen dispatch, with its disclosure and its command, and return the exit code.
+ * @param {AgentsData} agents
+ * @param {Dispatch} chosen
+ * @param {{options: Options, request: Request, registry: Json, root: string}} context
+ * @returns {number}
+ */
+function _reportChosen(agents, chosen, { options, request, registry, root }) {
+  const refusal = options.write ? _writeRefusal(agents, chosen, registry, root) : "";
+  if (refusal !== "") {
+    process.stderr.write(`dispatch: ${refusal}\n`);
+    return 2;
+  }
+  process.stdout.write(`${chosen.id} ${chosen.target()}\n`);
+  const reason = substitutionReason(agents, request.mode, chosen.id, chosen.target());
+  const model = chosen.model === defaultModelToken(agents) ? null : chosen.model;
+  const session = _sessionCarrier(agents, options, registry, root);
+  const notice = substitutionNotice(agents, session, chosen.carrier, model, reason);
+  if (notice !== null) {
+    process.stderr.write(`${notice}\n`);
+  }
+  return options.dryRun ? _printCommand(agents, chosen, registry, root, options.write) : 0;
+}
+
+/**
+ * Print the outcome of a selection and return its exit code (the codes are `main`'s).
+ * @param {AgentsData} agents
+ * @param {Selection} selection
+ * @param {{options: Options, request: Request, registry: Json, root: string}} context
+ * @returns {number}
+ */
+function _report(agents, selection, context) {
   if (selection.status === "ok" && selection.dispatch !== null) {
-    process.stdout.write(`${selection.dispatch.id} ${selection.dispatch.target()}\n`);
-    return options.dryRun ? _printCommand(agents, selection.dispatch, registry, root) : 0;
+    return _reportChosen(agents, selection.dispatch, context);
   }
   if (selection.status === "off") {
     process.stdout.write("off\n");
@@ -1218,8 +1312,9 @@ function _select(agents, registry, dispatches, options, root) {
  * CLI entry point: list the declared dispatches, or select one for an operation.
  *
  * Exit codes: 0 the selection is made (or the mode is off), 1 the request is refused, 2 a usage
- * error or a target the launch layer refuses, 3 nothing is eligible and the outcome is a typed
- * no-route.
+ * error, a target the launch layer refuses, or a write-capable launch that cannot be fenced to a
+ * job worktree under its lease, 3 nothing is eligible and the outcome is a typed no-route. A
+ * selection that leaves the session's own carrier prints one line of disclosure on stderr.
  * @param {string[]} [argv] the arguments (default: the process's)
  * @returns {number} The process exit code.
  */

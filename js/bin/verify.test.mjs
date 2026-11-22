@@ -2588,3 +2588,29 @@ test("a mounted record's standard paths read relative to the root; a missing mou
     });
   });
 });
+
+// -- A85.2: a row's `write_fence`, the whole argv of a write launch --
+
+test("routing overlay: a row with a bad write_fence is one error naming the row", async () => {
+  await withScratch((scratch) => {
+    const root = project(scratch);
+    const base = { argv: ["mine", "{model}"], family: "qwen" };
+    const bad = /** @type {unknown[]} */ (["mine --write", [], [""], ["mine", ""], ["mine", 3], { argv: ["mine"] }]);
+    for (const fence of bad) {
+      const found = overlayFindings(root, { providers: { mine: { ...base, write_fence: fence } } });
+      assert.equal(found.length, 1, JSON.stringify(fence));
+      assert.ok(found[0].startsWith("error _aitna/model-routing.json#providers.mine "), found[0]);
+      assert.ok(found[0].includes("write_fence must be a non-empty list of non-empty strings"), found[0]);
+    }
+  });
+});
+
+test("routing overlay: a row with a write_fence is accepted", async () => {
+  await withScratch((scratch) => {
+    const root = project(scratch);
+    const row = { argv: ["mine", "{model}"], family: "qwen", write_fence: ["mine", "--write", "{model}"] };
+    assert.deepEqual(overlayFindings(root, { providers: { mine: row } }), [
+      "ok _aitna/model-routing.json#providers.mine project overlay _aitna/model-routing.json provider mine is configured",
+    ]);
+  });
+});

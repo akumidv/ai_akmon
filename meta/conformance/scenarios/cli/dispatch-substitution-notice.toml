@@ -1,0 +1,16 @@
+# A launch on a carrier other than the session's own is disclosed in one line naming the carrier, the
+# model and the reason, on stderr, so the answer on stdout stays what a program reads (ADR 0034/D09,
+# the launch-and-routing specification's R6). Nothing is launched: a selection that leaves the
+# session's carrier is where the disclosure is made. A target on the session's own carrier prints none.
+id = "cli/dispatch-substitution-notice"
+ecosystem = "shared"
+kind = "cli"
+covers = ["command:tool", "tool:model_routing/dispatch"]
+
+[run]
+argv = ["tool", "model_routing/dispatch", "select", "--operation", "review", "--mode", "explicit", "--explicit", "codex:sol", "--session-provider", "claude"]
+
+[expected]
+exit = 0
+stdout = "explicit:codex:sol codex:sol\n"
+stderr = "launch: codex (model sol) serves in place of the session's own claude: codex:sol was named explicitly\n"
