@@ -1,0 +1,109 @@
+id = "tools/spec-check-findings"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:spec"]
+
+# Two specifications and one ergon plan answer with findings of different rules, errors and warnings: a
+# requirement with no scenario, a scenario with no test reference, an absolute test path, a checked step
+# whose test does not exist, a scenario with no step, a step that names no scenario, an athlos no plan
+# declares, a table that disagrees with the tags, an open marker in an accepted specification, and, in the
+# proposed one, a listed open marker and a stale requirement it modifies. Both implementations print the
+# same lines in the same order and exit 1.
+
+[fixture]
+attach = "none"
+git = false
+
+[fixture.files]
+"_aitna/.akmon.toml" = ""
+"docs/design/a.spec.md" = """
+# Specification — a fixture
+
+> **Stage: accepted.** Design: none.
+
+### R1 — One · ADDED · A9.1
+
+The check SHALL do one.
+
+- **R1.1 — first.** Test: `unit tests/test_x.py::test_missing`.
+- **R1.2 — second.** GIVEN a · WHEN b · THEN c.
+- **R1.3 — third.** Test: `unit /home/me/repo/tests/test_x.py::test_a`.
+
+### R2 — Two · ADDED · A9.1
+
+The check SHALL do two, and the window is [OPEN D-WINDOW: how long?].
+
+### R3 — Three · ADDED · A7.1
+
+The check SHALL do three.
+
+- **R3.1 — other athlos.** Test: `unit tests/test_x.py::test_a`.
+
+| Athlos | Requirements |
+|---|---|
+| A9.1 the athlos | R1, R2 |
+"""
+"docs/design/b.spec.md" = """
+# Specification — another fixture
+
+> **Stage: proposed.** Design: none.
+
+### R1 — One · MODIFIED (a.spec R1: the first rule) · A9.2
+
+The check SHALL do one differently, and the format is [OPEN D-FORMAT: which?].
+
+- **R1.1 — first.** Test: `unit tests/test_x.py::test_a`.
+
+| Athlos | Requirements |
+|---|---|
+| A9.2 the athlos | R1 |
+"""
+"tests/test_x.py" = "def test_a():\n    pass\n"
+"_aitna/.ergon/A9-demo/PLAN.md" = """
+---
+id: A9
+name: demo
+title: demo
+tasks: A9
+---
+# Plan
+
+## Athlos
+
+- A9.1 · the athlos · tasks A9 · result: done
+- A9.2 · the other athlos · tasks A9 · result: done
+"""
+"_aitna/.ergon/A9-demo/1/ATHLOS.md" = """
+---
+id: A9
+name: demo
+next: x
+---
+
+## Steps
+
+- [x] R1.1
+- [ ] R1.3
+- [ ] R7.7
+- [ ] write the code
+"""
+"_aitna/.ergon/A9-demo/2/ATHLOS.md" = """
+---
+id: A9
+name: demo
+next: x
+---
+
+## Steps
+
+- [ ] R1.1
+"""
+
+[run]
+tool = "spec"
+argv = ["check", "--root", "."]
+
+[expected]
+exit = 1
+stderr = ""
+stdout = "ERROR spec.athlos-unknown docs/design/a.spec.md:17: A7.1 is tagged here and no ergon plan declares it → add an athlos line for A7.1 to the plan of its ergon or correct the tag\nERROR spec.step-unknown _aitna/.ergon/A9-demo/1/ATHLOS.md:11: step R7.7 of A9.1 names no scenario tagged A9.1 → change the step to the id of a scenario of A9.1 or write it as free text that does not start with R and a digit\nERROR spec.step-missing docs/design/a.spec.md:10: scenario R1.2 of A9.1 has no step in _aitna/.ergon/A9-demo/1/ATHLOS.md → add the line \"- [ ] R1.2\" to _aitna/.ergon/A9-demo/1/ATHLOS.md\nERROR spec.requirement-no-scenario docs/design/a.spec.md:13: requirement R2 has no scenario → add a line \"- **R2.1 — <title>.**\" with its test reference under R2\nERROR spec.test-missing docs/design/a.spec.md:9: scenario R1.1 needs its test and unit tests/test_x.py::test_missing is missing: test_x.py does not define test_missing → write the test named by unit tests/test_x.py::test_missing or correct the reference\nERROR spec.scenario-no-test docs/design/a.spec.md:10: scenario R1.2 has no test reference → end the scenario with \"Test: `unit <path>::<name>`\", using unit, twin, conf or live\nERROR spec.reference-absolute docs/design/a.spec.md:11: scenario R1.3 names the absolute path /home/me/repo/tests/test_x.py → write the path from the project root: tests/test_x.py\nERROR spec.table docs/design/a.spec.md:25: the table lists A7.1 as no row and the tags give R3 → write the row for A7.1 as \"| A7.1 <what it builds> | R3 |\"\nERROR spec.table docs/design/a.spec.md:25: the table lists A9.1 as R1, R2 and the tags give R1 → write the row for A9.1 as \"| A9.1 <what it builds> | R1 |\"\nERROR spec.open-marker docs/design/a.spec.md:15: [OPEN D-WINDOW] is kept in a accepted specification → answer D-WINDOW and replace the marker with the decided text\nWARN spec.open-listed docs/design/b.spec.md:7: [OPEN D-FORMAT] is open in a proposed specification → answer D-FORMAT with the owner before the specification is accepted\nWARN spec.stale docs/design/b.spec.md:5: R1 of docs/design/a.spec.md is stale because docs/design/b.spec.md modifies it and is not landed → land docs/design/b.spec.md to make R1 of docs/design/a.spec.md current\nOK spec.summary: 2 specifications, 4 requirements and 5 scenarios read → keep every requirement with a scenario and every scenario with a test reference\n"

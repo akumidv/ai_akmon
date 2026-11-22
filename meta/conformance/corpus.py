@@ -398,6 +398,8 @@ SNAPSHOT_FILES = (
     "tools/park/park.json",
     "tools/release/release.json",
     "tools/release/release_check.py",
+    "tools/spec.py",
+    "tools/spec.json",
     "tools/tasks/archive.py",
     "tools/tasks/archive.json",
 )

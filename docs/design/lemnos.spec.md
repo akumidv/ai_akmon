@@ -9,7 +9,7 @@
 print, not run, the commands that create the remote and register a member.
 
 - **R1.1 — no language, no runner, no product check.** Test: `unit meta/tests/test_lemnos.py::test_init_skips_product`.
-- **R1.2 — the remote and member commands are printed, not run.** Test: `conf cli/init-lemnos.toml`.
+- **R1.2 — the remote and member commands are printed, not run.** Test: `conf meta/conformance/scenarios/cli/init-lemnos.toml`.
 - **R1.3 — `ARCHETYPES.md` has its card**, personal, no product, no peers. Test: `unit meta/tests/test_lemnos.py::test_archetype_card`.
 
 ### R2 — One member table, by remote · ADDED · A51.1

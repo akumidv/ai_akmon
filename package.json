@@ -22,6 +22,7 @@
     "./tools/model_routing/stats": "./js/tools/model_routing/stats.mjs",
     "./tools/park/park": "./js/tools/park/park.mjs",
     "./tools/release/release_check": "./js/tools/release/release_check.mjs",
+    "./tools/spec": "./js/tools/spec.mjs",
     "./tools/tasks/archive": "./js/tools/tasks/archive.mjs"
   },
   "files": [

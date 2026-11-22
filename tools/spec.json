@@ -1,0 +1,177 @@
+{
+  "stages": [
+    "proposed",
+    "accepted",
+    "landed"
+  ],
+  "markers": [
+    "ADDED",
+    "MODIFIED",
+    "REMOVED"
+  ],
+  "default_paths": [
+    "docs/design/**/*.spec.md"
+  ],
+  "measurements_file": "MEASUREMENTS.md",
+  "step_unchecked": "- [ ] ",
+  "step_checked": "- [x] ",
+  "errors": {
+    "root": "error: no project root: {{notice}}",
+    "record": "error: {{exc}}",
+    "paths": "error: [spec] paths in the record must be a list of glob strings, got {{value}}",
+    "test_root": "error: [test] root in the record must be a string, got {{value}}",
+    "glob": "error: [spec] paths holds an unusable glob {{pattern}}: {{why}}",
+    "glob_why": {
+      "empty": "it is empty",
+      "absolute": "it is absolute, and every path is written from the project root",
+      "parent": "it holds a .. component, and every path is written from the project root"
+    }
+  },
+  "rules": {
+    "stage-missing": {
+      "severity": "error",
+      "message": "no stage line in the specification",
+      "fix": "add \"> **Stage: proposed.**\" after the title, or accepted or landed once it is"
+    },
+    "stage-invalid": {
+      "severity": "error",
+      "message": "the stage {{stage}} is not proposed, accepted or landed",
+      "fix": "write \"> **Stage: proposed.**\" with one of proposed, accepted or landed"
+    },
+    "requirement-line": {
+      "severity": "error",
+      "message": "the requirement line does not read \"### R<n> — <title> · <marker> · <athloses>\": {{text}}",
+      "fix": "rewrite it as \"### R{{number}} — <title> · ADDED · <athlos id>\""
+    },
+    "marker": {
+      "severity": "error",
+      "message": "requirement R{{number}} has an unreadable marker: {{marker}}",
+      "fix": "write the marker as ADDED, ADDED (<ground>), MODIFIED (<statement>) or REMOVED (<statement>)"
+    },
+    "athlos-tag": {
+      "severity": "error",
+      "message": "requirement R{{number}} names unreadable athloses: {{text}}",
+      "fix": "write the athloses as one id such as A89.1, a comma list, or a range such as A88.1–A88.4"
+    },
+    "scenario-athlos": {
+      "severity": "error",
+      "message": "scenario {{id}} belongs to no athlos",
+      "fix": "end the scenario with \" · A<n>.<m>\" or name the athloses on the line of R{{number}}"
+    },
+    "requirement-no-scenario": {
+      "severity": "error",
+      "message": "requirement R{{number}} has no scenario",
+      "fix": "add a line \"- **R{{number}}.1 — <title>.**\" with its test reference under R{{number}}"
+    },
+    "scenario-orphan": {
+      "severity": "error",
+      "message": "scenario {{id}} sits under no requirement R{{number}}",
+      "fix": "add the line \"### R{{number}} — <title> · ADDED · <athlos id>\" or renumber the scenario"
+    },
+    "scenario-no-test": {
+      "severity": "error",
+      "message": "scenario {{id}} has no test reference",
+      "fix": "end the scenario with \"Test: `unit <path>::<name>`\", using unit, twin, conf or live"
+    },
+    "reference-absolute": {
+      "severity": "error",
+      "message": "scenario {{id}} names the absolute path {{path}}",
+      "fix": "write the path from the project root: {{hint}}"
+    },
+    "reference-bare": {
+      "severity": "error",
+      "message": "scenario {{id}} names the bare file {{path}} and the record names no [test] root",
+      "fix": "write the path of {{path}} from the project root, or name its directory as root under [test] in the record"
+    },
+    "reference-format": {
+      "severity": "error",
+      "message": "scenario {{id}} has an unreadable reference: {{reference}}",
+      "fix": "write unit <path>::<name>, twin <path>::<name>, conf <path> or live M<digits>"
+    },
+    "test-missing": {
+      "severity": "error",
+      "message": "scenario {{id}} needs its test and {{reference}} is missing: {{why}}",
+      "fix": "write the test named by {{reference}} or correct the reference"
+    },
+    "live-row": {
+      "severity": "error",
+      "message": "scenario {{id}} needs a measurement row and {{reference}} names none that exists",
+      "fix": "add the row M<digits> to {{measurements}} and write \"live M<digits>\" in the scenario"
+    },
+    "step-missing": {
+      "severity": "error",
+      "message": "scenario {{id}} of {{athlos}} has no step in {{athlos_file}}",
+      "fix": "add the line \"- [ ] {{step}}\" to {{athlos_file}}"
+    },
+    "step-unknown": {
+      "severity": "error",
+      "message": "step {{step}} of {{athlos}} names no scenario tagged {{athlos}}",
+      "fix": "change the step to the id of a scenario of {{athlos}} or write it as free text that does not start with R and a digit"
+    },
+    "step-ambiguous": {
+      "severity": "error",
+      "message": "step {{step}} of {{athlos}} is ambiguous because several specifications tag {{athlos}}",
+      "fix": "write the step as {{choices}}"
+    },
+    "step-unaccepted": {
+      "severity": "error",
+      "message": "step {{step}} of {{athlos}} is checked while {{spec}} is {{stage}}",
+      "fix": "uncheck the step or set Stage: accepted in {{spec}} once the owner has accepted it"
+    },
+    "athlos-unknown": {
+      "severity": "error",
+      "message": "{{athlos}} is tagged here and no ergon plan declares it",
+      "fix": "add an athlos line for {{athlos}} to the plan of its ergon or correct the tag"
+    },
+    "plan-unreadable": {
+      "severity": "warn",
+      "message": "a plan or athlos file cannot be read and its steps are not compared: {{reason}}",
+      "fix": "correct the file as the message says so its steps can be compared"
+    },
+    "table-missing": {
+      "severity": "error",
+      "message": "no \"| Athlos | Requirements |\" table at the end of the specification",
+      "fix": "add the table with one row per athlos, such as \"| {{athlos}} <what it builds> | {{derived}} |\""
+    },
+    "table": {
+      "severity": "error",
+      "message": "the table lists {{athlos}} as {{listed}} and the tags give {{derived}}",
+      "fix": "write the row for {{athlos}} as \"| {{athlos}} <what it builds> | {{derived}} |\""
+    },
+    "open-marker": {
+      "severity": "error",
+      "message": "[OPEN {{code}}] is kept in a {{stage}} specification",
+      "fix": "answer {{code}} and replace the marker with the decided text"
+    },
+    "open-listed": {
+      "severity": "warn",
+      "message": "[OPEN {{code}}] is open in a proposed specification",
+      "fix": "answer {{code}} with the owner before the specification is accepted"
+    },
+    "landed-marker": {
+      "severity": "error",
+      "message": "the landed specification keeps the marker {{marker}} on R{{number}}",
+      "fix": "drop the marker from the requirement line after applying its statement at its owner"
+    },
+    "stale": {
+      "severity": "warn",
+      "message": "R{{number}} of {{other}} is stale because {{spec}} modifies it and is not landed",
+      "fix": "land {{spec}} to make R{{number}} of {{other}} current"
+    },
+    "plans-skipped": {
+      "severity": "ok",
+      "message": "no ergon root at {{root}}: the steps-against-scenarios and the declared-athlos rules are skipped",
+      "fix": "run the check where the ergon plans exist to apply those rules"
+    },
+    "no-specs": {
+      "severity": "ok",
+      "message": "no specification matches {{paths}}",
+      "fix": "name the specification paths under [spec] paths in the record or add a file that matches"
+    },
+    "summary": {
+      "severity": "ok",
+      "message": "{{specs}} specifications, {{requirements}} requirements and {{scenarios}} scenarios read",
+      "fix": "keep every requirement with a scenario and every scenario with a test reference"
+    }
+  }
+}

@@ -40,4 +40,5 @@
 "bin/verify.py::Verifier.ok" = "the ok severity wrapper; every caller passes a literal code to self.ok and is derived there"
 "bin/verify.py::Verifier.warn" = "the warn severity wrapper; every caller passes a literal code to self.warn and is derived there"
 "bin/verify.py::Verifier.error" = "the error severity wrapper; every caller passes a literal code to self.error and is derived there"
+"tools/spec.py::Report.add" = "the stored-rule Finding factory; the severity and the code come from spec.json, whose every rule the spec-check scenarios exercise as shared scenarios by their printed lines"
 "tools/release/release_check.py::_finding" = "the line-safe Finding factory; every caller passes a literal severity and code and is derived there"

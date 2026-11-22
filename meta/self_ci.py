@@ -190,6 +190,7 @@ def _make_fixture(root: Path, akmon_root: Path) -> None:
         "tools/model_routing/dispatch.py",
         "tools/park/park.json",
         "tools/release/release.json",
+        "tools/spec.json",
         "tools/tasks/archive.json",
     ):
         source = akmon_root / relative

@@ -46,6 +46,7 @@ _RECORD_PATH_USERS = {
     "src/akmon/_init.py": "writes the record; reads it through the shared reader",
     "src/akmon/cli.py": "reads the recorded pin through the shared reader",
     "tools/release/release_check.py": "reads [test].runner through the shared reader",
+    "tools/spec.py": "reads [spec] paths and [test] root through the shared reader's strict entry",
 }
 
 

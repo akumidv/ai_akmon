@@ -2005,6 +2005,8 @@ function _ergonNames(root, { closed = false } = {}) {
     .sort(_compareCodePoints);
 }
 
+export { _texts as parkTexts, _ergonNames as ergonNames, CLOSED_DIR as CLOSED_DIR_NAME };
+
 /**
  * @param {string} ergonName
  * @returns {string}

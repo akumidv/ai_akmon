@@ -14,7 +14,7 @@ sections its kind requires.
   shaping` and empty Hypothesis, Bar and Result sections. Test: `unit meta/tests/test_peira.py::test_new_folder`.
 - **R1.2 — a file is one Markdown file with the same manifest.** Test: `unit meta/tests/test_peira.py::test_new_file`.
 - **R1.3 — an existing id or an unknown kind is refused in one line.** Test: `unit meta/tests/test_peira.py::test_new_refusals`.
-- **R1.4 — `list` prints one line per hypothesis:** id, kind, form, status, verdict, targets. Test: `conf tools/peira-list.toml`.
+- **R1.4 — `list` prints one line per hypothesis:** id, kind, form, status, verdict, targets. Test: `conf meta/conformance/scenarios/tools/peira-list.toml`.
 
 ### R2 — The bar comes before the first measurement · ADDED · A92.1
 
@@ -40,7 +40,7 @@ conflict and leaving `prototype/` behind.
   version.** Test: `unit meta/tests/test_peira.py::test_graduate_design`.
 - **R4.3 — a conflict copies nothing.** Test: `unit meta/tests/test_peira.py::test_graduate_conflict`.
 - **R4.4 — a refuted hypothesis leaves its verdict in the experiments index, marked refuted.** Test: `unit meta/tests/test_peira.py::test_refuted_kept`.
-- **R4.5 — the tool prints the owner's commands and commits nothing.** Test: `conf tools/peira-graduate.toml`.
+- **R4.5 — the tool prints the owner's commands and commits nothing.** Test: `conf meta/conformance/scenarios/tools/peira-graduate.toml`.
 
 ### R5 — The line form is read where it stands · ADDED · A92.2
 

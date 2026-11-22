@@ -160,7 +160,7 @@ checkout's.
 line, the rule that failed, and what makes it pass — `R2 has no scenario: add a line "- **R2.1 — …**" with its
 test reference`. An agent reads the finding and acts without another round.
 
-**It ships.** The method is akmon's for every project, so the check is a shipped tool — `tools/spec/` with its
+**It ships.** The method is akmon's for every project, so the check is a shipped tool — `tools/spec.py` with its
 JavaScript twin (ADR 0020), `akmon tool spec check` — reading the specification paths from the project's record
 (`[spec] paths`, default `docs/design/**/*.spec.md`) and the plans from its `<DEV>/.ergon/`. akmon registers it
 in its own `[check]` (A89.1); `akmon init` offers it to a consumer (A89.2, R6.8).

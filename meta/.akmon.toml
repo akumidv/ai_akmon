@@ -12,3 +12,5 @@ format = "uv run ruff format --check {files}"
 # `{files}` and runs the same under `akmon check` and `--changed`. A clean tree is a full run;
 # `--full` forces every leg, and `fuzz` and `corpus-node` run only then (meta/self_ci_legs.json).
 self-ci = "python3 meta/self_ci.py"
+# The specification check (A89.1): reads `[spec] paths` and the ergon plans; with no plans it skips the plan rules.
+spec = "python3 tools/spec.py check"

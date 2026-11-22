@@ -3,7 +3,7 @@
 > **Stage: accepted.** Design: [spec-notation](spec-notation.md). Notation:
 > [ADR 0023/D08](../../adr/0023-project-documents-layout.md) — `R<n>` SHALL, scenarios GIVEN / WHEN / THEN, each
 > with its test (`unit`, `twin`, `conf`, `live`). The tool ships (design §7), so every `unit` test here has its
-> node twin in `js/tools/spec/check.test.mjs`.
+> node twin in `js/tools/spec.test.mjs`.
 
 ### R1 — A requirement without a scenario, or a scenario without a test, fails · ADDED · A89.1
 
@@ -60,10 +60,10 @@ The check SHALL ship with its JavaScript twin, read the paths the project's reco
 project's checks, and name the fix in every finding.
 
 - **R5.1 — it reads the paths the record names.** GIVEN `[spec] paths = ["specs/*.spec.md"]` in a project's
-  record · WHEN `akmon tool spec check` runs · THEN it reads only those. Test: `conf tools/spec-check-paths.toml`.
+  record · WHEN `akmon tool spec check` runs · THEN it reads only those. Test: `conf meta/conformance/scenarios/tools/spec-check-paths.toml`.
 - **R5.2 — akmon registers it.** GIVEN `meta/.akmon.toml` · WHEN `akmon check` runs · THEN the check is one of
   its checks. Test: `unit meta/tests/test_spec_check.py::test_registered_in_check_table`.
-- **R5.3 — the two implementations answer alike.** Test: `conf tools/spec-check-findings.toml`.
+- **R5.3 — the two implementations answer alike.** Test: `conf meta/conformance/scenarios/tools/spec-check-findings.toml`.
 - **R5.4 — the track's own specifications pass.** GIVEN `docs/design/work-orchestration/` · WHEN the check runs ·
   THEN it passes. Test: `unit meta/tests/test_spec_check.py::test_track_specs_pass`.
 - **R5.5 — every finding names the file, the line, the rule and its fix.** GIVEN a requirement with no scenario ·
@@ -96,7 +96,7 @@ stages without restating them, and the tool SHALL show an athlos's state and lan
 - **R6.5 — `show <athlos>` prints each step's scenario and its derived state.** GIVEN an athlos with a checked
   step whose test passes, a checked one whose test is missing and an unchecked one · WHEN `akmon tool spec show
   <athlos>` runs · THEN it prints `done`, `failing` and `open` for them (design §5.2). Test:
-  `conf tools/spec-show.toml`.
+  `conf meta/conformance/scenarios/tools/spec-show.toml`.
 - **R6.6 — `land <spec>` previews, and with `--apply` resolves the markers and commits nothing.** GIVEN an
   accepted specification whose athloses are done · WHEN `land` runs · THEN it prints the resolution of design §6
   steps 1 and 5; with `--apply` it writes them and prints the owner's commit. Test:
@@ -106,7 +106,7 @@ stages without restating them, and the tool SHALL show an athlos's state and lan
   §3.7). GIVEN an athlos whose steps name a `proposed` specification · WHEN `park hold` takes its lease · THEN it refuses in one line naming the
   specification. Test: `unit meta/tests/test_park.py::test_hold_needs_accepted_spec`.
 - **R6.8 — `akmon init` offers the check** to a consumer: its `[check]` gains the `spec` line, and `[spec] paths`
-  its default. Test: `unit meta/tests/test_init.py::test_offers_spec_check`; `conf cli/init-spec-check.toml`.
+  its default. Test: `unit meta/tests/test_init.py::test_offers_spec_check`; `conf meta/conformance/scenarios/cli/init-spec-check.toml`.
 
 | Athlos | Requirements |
 |---|---|

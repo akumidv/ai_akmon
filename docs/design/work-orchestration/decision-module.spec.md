@@ -108,7 +108,7 @@ ask's and the session's budget, and every skip SHALL be listed in the answer and
 - **R11.1.** GIVEN `review.finding_real` with 40 new labelled outcomes and an undecided proposal · WHEN `metis
   status` runs · THEN one line names the point and the command; an ask never prints it.
   Test: `unit metis/tests/test_review.py::test_status_line`.
-- **R11.2 — akmon prints it at session start, once.** Test: `unit meta/tests/test_metis_host.py::test_reminder_once_per_session`; `conf cli/session-start-metis-reminder.toml`. · A88.4
+- **R11.2 — akmon prints it at session start, once.** Test: `unit meta/tests/test_metis_host.py::test_reminder_once_per_session`; `conf meta/conformance/scenarios/cli/session-start-metis-reminder.toml`. · A88.4
 
 ### R12 — Stores by level: `doxa` local, `episteme` by scope · ADDED · A88.4
 
@@ -130,7 +130,7 @@ ask's and the session's budget, and every skip SHALL be listed in the answer and
   pass. Test: `unit meta/tests/test_metis_host.py::test_module_suite_runs_alone`. · A88.4
 - **R14.3 — without the module, every akmon point answers with its rule.** GIVEN the module not installed · WHEN
   akmon's node or Python side asks `route.target` · THEN the style's rule answers.
-  Test: `unit meta/tests/test_metis_host.py::test_absent_module_rule_answers`; `conf tools/metis-absent.toml`. · A88.4
+  Test: `unit meta/tests/test_metis_host.py::test_absent_module_rule_answers`; `conf meta/conformance/scenarios/tools/metis-absent.toml`. · A88.4
 
 ### R15 — An unlabelled ask can be labelled later, by a labeller outside the module · ADDED · A88.3
 

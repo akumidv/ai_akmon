@@ -24,6 +24,7 @@
     "model_routing/stats",
     "park/park",
     "release/release_check",
+    "spec",
     "tasks/archive"
   ]
 }
