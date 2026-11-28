@@ -38,6 +38,10 @@ Declare `🧭 role: learn — <focus>` before starting.
    every recorded session instead. Its **first line is the listing time**: keep it, step 6 passes
    it to `mark`.
 
+   `akmon learn digest [--all]` counts the same sessions' costs (compactions, interrupts, test runs, stash
+   and revert commands, delegate calls) as measurement rows with the command that reproduces them; it
+   only prints, and the owner decides whether to record them.
+
    An empty list means there is nothing to learn from — say so and stop. If `status` counts
    sessions but the list is empty, the counted sessions could not be found (their transcripts moved,
    were deleted, or were written elsewhere): tell the owner that, and with the owner's agreement run

@@ -1,4 +1,4 @@
-"""``akmon learn`` — the learning agent's run record and its session list (C177, ADR 0026/D07).
+"""``akmon learn`` — the learning agent's run record, session list and session digest (C177, ADR 0026/D07; A91.2).
 
 The record, the thresholds, the texts and the session-file discovery are ``common/learning.py``'s
 and ``common/transcripts.py``'s; this module is the command line over them. Imported lazily by
@@ -21,7 +21,7 @@ from typing import Any, TextIO
 
 from akmon import _tree, cli
 
-_SUBCOMMANDS = ("status", "sessions", "mark")
+_SUBCOMMANDS = ("status", "sessions", "digest", "mark")
 _AT_ARGUMENTS = 2  # ``--at`` and its time
 
 
@@ -49,7 +49,7 @@ def _home(environ: Mapping[str, str], variable: str, default: str) -> Path:
 
 @dataclass(frozen=True)
 class _Options:
-    """The flags of ``sessions`` (``--all``) and ``mark`` (``--at``)."""
+    """The flags of ``sessions`` and ``digest`` (``--all``) and ``mark`` (``--at``)."""
 
     list_all: bool = False
     at: str | None = None
@@ -85,14 +85,16 @@ def _options(command: str, rest: Sequence[str]) -> _Options:
         ValueError: a flag the command does not take, a repeated one, or ``--at`` without a time.
     """
     project_root, rest = _take_project_root(rest)
-    if command == "sessions" and rest == ["--all"]:
+    if command in ("sessions", "digest") and rest == ["--all"]:
         return _Options(list_all=True, project_root=project_root)
     if command == "mark" and rest and rest[0] == "--at":
         if len(rest) != _AT_ARGUMENTS:
             raise ValueError("mark --at takes one time, e.g. 2026-10-28T09:30:00Z")
         return _Options(at=rest[1], project_root=project_root)
     if rest:
-        takes = {"sessions": "only --all", "mark": "only --at TIME"}.get(command, "no arguments")
+        takes = {"sessions": "only --all", "digest": "only --all", "mark": "only --at TIME"}.get(
+            command, "no arguments"
+        )
         raise ValueError(f"{command} takes {takes}; got {rest[0]!r}")
     return _Options(project_root=project_root)
 
@@ -142,6 +144,24 @@ class _Learn:
         self._say("status_state", path=self.path.relative_to(self.root).as_posix())
         return 0
 
+    def _claude_home(self) -> Path:
+        return _home(self.io.environ, "CLAUDE_CONFIG_DIR", ".claude")
+
+    def _codex_home(self) -> Path:
+        return _home(self.io.environ, "CODEX_HOME", ".codex")
+
+    def _listing(self, options: _Options) -> tuple[str | None, list[Any]]:
+        """The time bound the record sets (``None`` with ``--all`` or before a run), and the sessions after it."""
+        state = self.lib.read_state(self.path)
+        bound = None if options.list_all else state.last_run or state.since
+        since = self.lib.parse_utc(bound) if bound else None
+        found = [
+            *self.transcripts.claude_sessions(self.root, self._claude_home(), since),
+            *self.transcripts.codex_sessions(self.root, self._codex_home(), since),
+        ]
+        found.sort(key=lambda item: (item.modified, item.path.name))
+        return bound, found
+
     def sessions(self, options: _Options) -> int:
         """List this project's sessions modified since the last run, or since counting began before a first run.
 
@@ -149,15 +169,8 @@ class _Learn:
         not swallowed by the run. ``options.list_all`` ignores the record and lists every session.
         """
         listed_at = self.lib.format_utc(self.io.now())
-        state = self.lib.read_state(self.path)
-        bound = None if options.list_all else state.last_run or state.since
-        since = self.lib.parse_utc(bound) if bound else None
         self._say("sessions_listed_at", listed_at=listed_at)
-        found = [
-            *self.transcripts.claude_sessions(self.root, _home(self.io.environ, "CLAUDE_CONFIG_DIR", ".claude"), since),
-            *self.transcripts.codex_sessions(self.root, _home(self.io.environ, "CODEX_HOME", ".codex"), since),
-        ]
-        found.sort(key=lambda item: (item.modified, item.path.name))
+        bound, found = self._listing(options)
         if not found:
             self._say("sessions_none" if bound else "sessions_none_ever", since=bound)
             return 0
@@ -166,6 +179,34 @@ class _Learn:
             modified = self.lib.format_utc(item.modified)
             self.io.out.write(f"{item.kind}\t{item.session_id}\t{modified}\t{item.size}\t{item.path}\n")
         return 0
+
+    def digest(self, options: _Options) -> int:
+        """Print the session digest of the sessions ``sessions`` would list, as ``meta/MEASUREMENTS.md`` rows.
+
+        The rows are printed, never written: the owner numbers and records them. Each row names the
+        command and the roots that reproduce it (A91.2, R1.3).
+
+        Raises:
+            OSError: a listed session cannot be read.
+        """
+        now = self.io.now()
+        bound, found = self._listing(options)
+        if not found:
+            self._say("sessions_none" if bound else "sessions_none_ever", since=bound)
+            return 0
+        digest = cli._embedded_common_module(_tree.embedded_tree_root(), "session_digest")
+        rules = digest.read_rules()
+        digests = [digest.digest_session(item, rules) for item in found]
+        self._say("digest_header", count=len(digests), listed_at=self.lib.format_utc(now))
+        reproduction = digest.Reproduction(_digest_command(options), self._digest_roots(), bound)
+        for row in digest.measurement_rows(digests, rules, reproduction, now.date().isoformat()):
+            self.io.out.write(row + "\n")
+        return 0
+
+    def _digest_roots(self) -> str:
+        claude = self.transcripts.transcripts_dir(self.root, self._claude_home())
+        codex = self._codex_home() / "sessions"
+        return f"project={self.root.as_posix()} claude={claude.as_posix()} codex={codex.as_posix()}"
 
     def mark(self, at: str | None) -> int:
         """Record the end of a run at ``at`` (a UTC ISO-seconds time, normally the listing time) or now.
@@ -187,6 +228,14 @@ class _Learn:
         return 0
 
 
+def _digest_command(options: _Options) -> str:
+    """The command line that takes the same digest again: ``digest`` with the flags it was given."""
+    flags = ["--all"] if options.list_all else []
+    if options.project_root is not None:
+        flags += ["--project-root", str(options.project_root)]
+    return " ".join(["akmon learn digest", *flags])
+
+
 def _usage_error(io: LearnIO, usage: str, message: str) -> int:
     io.err.write(f"akmon learn: {message}\n{usage}")
     return 2
@@ -196,7 +245,9 @@ def _run(session: _Learn, command: str, options: _Options) -> int:
     """Run ``command`` of the validated ``_SUBCOMMANDS`` on ``session``."""
     if command == "status":
         return session.status()
-    return session.sessions(options) if command == "sessions" else session.mark(options.at)
+    if command == "sessions":
+        return session.sessions(options)
+    return session.digest(options) if command == "digest" else session.mark(options.at)
 
 
 def main(argv: Sequence[str], io: LearnIO | None = None) -> int:

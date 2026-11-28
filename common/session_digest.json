@@ -1,0 +1,93 @@
+{
+  "segment_split": "&&|\\|\\||[;|\\n]",
+  "patterns": {
+    "test": [
+      "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S+\\s+)*(?:uv run\\s+|poetry run\\s+|python3?\\s+-m\\s+|npx\\s+(?:--no-install\\s+)?)?(?:pytest|py\\.test)\\b",
+      "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S+\\s+)*(?:uv run\\s+)?python3?\\s+-m\\s+unittest\\b",
+      "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S+\\s+)*node\\s+(?:\\S+\\s+)*--test\\b",
+      "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S+\\s+)*(?:npm|pnpm|yarn)\\s+(?:run\\s+)?test\\b",
+      "^go\\s+test\\b",
+      "^cargo\\s+test\\b"
+    ],
+    "stash": [
+      "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S+\\s+)*git\\s+(?:-C\\s+\\S+\\s+)?stash\\b(?!\\s+(?:list|show)\\b)"
+    ],
+    "revert": [
+      "^(?:[A-Za-z_][A-Za-z0-9_]*=\\S+\\s+)*git\\s+(?:-C\\s+\\S+\\s+)?(?:revert\\b|restore\\b|reset\\s+--hard\\b|checkout\\s+--\\s|checkout\\s+\\S+\\s+--\\s|checkout\\s+\\.(?:\\s|$))"
+    ],
+    "wait_command": ["^sleep\\b", "^until\\b", "^while\\b"]
+  },
+  "owner": {
+    "skip_prefixes": [
+      "<system-reminder>",
+      "<task-notification>",
+      "<command-",
+      "<local-command",
+      "<bash-",
+      "Caveat:",
+      "[Request interrupted"
+    ],
+    "interrupt_prefix": "[Request interrupted by user",
+    "relay_markers": ["промпт", "prompt for", "handoff", "hand-off", "resume brief", "передай", "relay", "stage prompt"],
+    "status_markers": [
+      "статус",
+      "status",
+      "как дела",
+      "что там",
+      "где мы",
+      "прогресс",
+      "progress",
+      "where are we",
+      "how is it going",
+      "how's it going",
+      "готово?"
+    ],
+    "status_max_chars": 200
+  },
+  "claude": {
+    "owner_record": "user",
+    "compaction_subtype": "compact_boundary",
+    "shell_tools": ["Bash"],
+    "delegate_tools": ["Agent", "Task"],
+    "wait_tools": ["Monitor", "TaskOutput"],
+    "notification_record": "queue-operation"
+  },
+  "codex": {
+    "shell_functions": ["shell", "exec_command", "shell_command"],
+    "script_tools": ["exec"],
+    "delegate_functions": ["spawn_agent"],
+    "owner_skip_prefixes": ["<", "# AGENTS.md"],
+    "interrupt_reason": "interrupted"
+  },
+  "prices": {
+    "unit": "USD per million tokens",
+    "source": "list prices of the first-party API as the claude-api skill reference lists them; cache read is 0.1x and cache write 1.25x of input where the reference gives no figure; the long-prompt tier of Haiku 5.5 is ignored. TODO: A91 - verify against the vendor's published price list",
+    "models": {
+      "claude-fable-5-2": { "input": 8.0, "output": 40.0, "cache_read": 0.2, "cache_write": 10.0 },
+      "claude-fable-5-1": { "input": 10.0, "output": 50.0, "cache_read": 1.0, "cache_write": 12.5 },
+      "claude-fable-5": { "input": 10.0, "output": 50.0, "cache_read": 1.0, "cache_write": 12.5 },
+      "claude-opus-5-5": { "input": 4.0, "output": 20.0, "cache_read": 0.2, "cache_write": 5.0 },
+      "claude-opus-5": { "input": 5.0, "output": 25.0, "cache_read": 0.5, "cache_write": 6.25 },
+      "claude-opus-4": { "input": 5.0, "output": 25.0, "cache_read": 0.5, "cache_write": 6.25 },
+      "claude-sonnet-5-5": { "input": 2.0, "output": 10.0, "cache_read": 0.1, "cache_write": 2.5 },
+      "claude-sonnet-5": { "input": 2.0, "output": 10.0, "cache_read": 0.2, "cache_write": 2.5 },
+      "claude-sonnet-4": { "input": 3.0, "output": 15.0, "cache_read": 0.3, "cache_write": 3.75 },
+      "claude-haiku-5-5": { "input": 0.1, "output": 0.5, "cache_read": 0.01, "cache_write": 0.125 },
+      "claude-haiku-4": { "input": 1.0, "output": 5.0, "cache_read": 0.1, "cache_write": 1.25 }
+    }
+  },
+  "rows": {
+    "template": "- M<n> · {{fact}} · {{harness}} · {{date}} · replay ({{scope}}) · evidence: reproduce with `{{command}}` over {{roots}} · used by: A91",
+    "unknown_harness": "unknown version",
+    "version_span": "{{first}} to {{last}}",
+    "scope_all": "{{sessions}} sessions, all recorded",
+    "scope_since": "{{sessions}} sessions modified after {{since}}",
+    "compactions": "session digest: compactions = {{total}} in {{sessions}} sessions, {{with}} sessions with at least one",
+    "interrupts": "session digest: owner interrupts = {{total}} in {{sessions}} sessions, {{with}} sessions with at least one",
+    "owner_messages": "session digest: owner messages = {{total}}, of them relaying a prompt {{relay}} and asking for status {{status}} (heuristic: substring classifier, only a change in the count is read)",
+    "test_runs": "session digest: test runs = {{total}}, {{timed}} timed, wall time {{wall}} s in total, longest {{longest}} s",
+    "stash_revert": "session digest: git stash commands = {{stash}}, revert commands (revert, restore, reset --hard, checkout of files) = {{revert}}",
+    "delegates": "session digest: delegate calls = {{total}}, {{finished}} finished; models {{models}}; duration {{duration}} s in total; nested waits {{waits}}; tokens {{tokens}}; cost {{cost}} USD at the tier's price ({{unpriced}}); starting context median {{context_median}} tokens (min {{context_min}}, max {{context_max}}) over {{context_calls}} calls",
+    "none": "-"
+  }
+}

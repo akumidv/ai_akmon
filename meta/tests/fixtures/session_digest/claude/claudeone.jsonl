@@ -1,0 +1,33 @@
+{"type": "user", "timestamp": "2026-10-27T12:00:00.000Z", "message": {"role": "user", "content": "Сделай A91.2"}, "version": "2.1.332"}
+{"type": "assistant", "timestamp": "2026-10-27T12:00:01.000Z", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "uv run pytest -q meta/tests/test_x.py"}}]}}
+{"type": "user", "timestamp": "2026-10-27T12:00:13.500Z", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]}}
+{"type": "assistant", "timestamp": "2026-10-27T12:01:00.000Z", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t2", "name": "Bash", "input": {"command": "cd js && node --test common/a.test.mjs"}}]}}
+{"type": "user", "timestamp": "2026-10-27T12:01:03.000Z", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t2", "content": "ok"}]}}
+{"type": "assistant", "timestamp": "2026-10-27T12:02:00.000Z", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t3", "name": "Bash", "input": {"command": "git stash && git checkout -- src/a.py"}}]}}
+{"type": "user", "timestamp": "2026-10-27T12:02:01.000Z", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t3", "content": "ok"}]}}
+{"type": "assistant", "timestamp": "2026-10-27T12:02:02.000Z", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t4", "name": "Bash", "input": {"command": "git stash list"}}]}}
+{"type": "assistant", "timestamp": "2026-10-27T12:02:03.000Z", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t5", "name": "Bash", "input": {"command": "git revert HEAD --no-edit"}}]}}
+{"type": "assistant", "timestamp": "2026-10-27T12:02:04.000Z", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t6", "name": "Bash", "input": {"command": "git reset --hard HEAD~1"}}]}}
+{"type": "assistant", "timestamp": "2026-10-27T12:02:05.000Z", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t7", "name": "Bash", "input": {"command": "git restore src/b.py"}}]}}
+{"type": "assistant", "timestamp": "2026-10-27T12:02:06.000Z", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t8", "name": "Bash", "input": {"command": "echo \"git stash\" | cat"}}]}}
+{"type": "assistant", "timestamp": "2026-10-27T12:02:07.000Z", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t9", "name": "Bash", "input": {"command": "grep -n pytest notes.md"}}]}}
+{"type": "assistant", "timestamp": "2026-10-27T12:03:00.000Z", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "d1", "name": "Agent", "input": {"subagent_type": "k_implementer", "description": "one", "prompt": "p"}}]}}
+{"type": "user", "timestamp": "2026-10-27T12:03:01.000Z", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "d1", "content": "ok"}]}, "toolUseResult": {"status": "async_launched", "agentId": "agentone", "resolvedModel": "claude-sonnet-5-5"}}
+{"type": "assistant", "timestamp": "2026-10-27T12:03:02.000Z", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "d2", "name": "Agent", "input": {"subagent_type": "k_explorer", "model": "haiku", "prompt": "p"}}]}}
+{"type": "user", "timestamp": "2026-10-27T12:03:03.000Z", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "d2", "content": "ok"}]}, "toolUseResult": {"status": "async_launched", "agentId": "agenttwo", "resolvedModel": "claude-haiku-5-5"}}
+{"type": "assistant", "timestamp": "2026-10-27T12:03:04.000Z", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "d3", "name": "Task", "input": {"subagent_type": "other", "model": "mystery-model", "prompt": "p"}}]}}
+{"type": "user", "timestamp": "2026-10-27T12:03:05.000Z", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "d3", "content": "ok"}]}, "toolUseResult": {"status": "async_launched", "agentId": "agentthree", "resolvedModel": "mystery-1"}}
+{"type": "queue-operation", "operation": "enqueue", "timestamp": "2026-10-27T12:09:00.000Z", "content": "<task-notification>\n<task-id>x</task-id>\n<tool-use-id>d1</tool-use-id>\n<status>completed</status>\n<usage><subagent_tokens>50000</subagent_tokens><tool_uses>3</tool_uses><duration_ms>120000</duration_ms></usage>\n</task-notification>"}
+{"type": "queue-operation", "operation": "enqueue", "timestamp": "2026-10-27T12:09:00.000Z", "content": "<task-notification>\n<task-id>x</task-id>\n<tool-use-id>d2</tool-use-id>\n<status>completed</status>\n<usage><subagent_tokens>3000</subagent_tokens><tool_uses>3</tool_uses><duration_ms>9000</duration_ms></usage>\n</task-notification>"}
+{"type": "system", "subtype": "compact_boundary", "timestamp": "2026-10-27T12:04:00.000Z"}
+{"type": "system", "subtype": "compact_boundary", "timestamp": "2026-10-27T12:05:00.000Z"}
+{"type": "system", "subtype": "turn_duration", "timestamp": "2026-10-27T12:05:01.000Z"}
+{"type": "user", "timestamp": "2026-10-27T12:06:00.000Z", "message": {"role": "user", "content": [{"type": "text", "text": "[Request interrupted by user]"}]}}
+{"type": "user", "timestamp": "2026-10-27T12:06:01.000Z", "message": {"role": "user", "content": [{"type": "text", "text": "[Request interrupted by user for tool use]"}]}}
+{"type": "user", "timestamp": "2026-10-27T12:07:00.000Z", "message": {"role": "user", "content": "передай промпт в другую сессию"}}
+{"type": "user", "timestamp": "2026-10-27T12:07:01.000Z", "message": {"role": "user", "content": "как дела, какой статус?"}}
+{"type": "user", "timestamp": "2026-10-27T12:07:02.000Z", "message": {"role": "user", "content": [{"type": "text", "text": "ok go ahead"}]}}
+{"type": "user", "timestamp": "2026-10-27T12:07:03.000Z", "message": {"role": "user", "content": "<system-reminder>noise</system-reminder>"}}
+{"type": "user", "timestamp": "2026-10-27T12:07:04.000Z", "message": {"role": "user", "content": "meta note"}, "isMeta": true}
+{"type": "user", "timestamp": "2026-10-27T12:07:05.000Z", "message": {"role": "user", "content": "<task-notification>x</task-notification>"}}
+{"type": "user", "timestamp": "2026-10-27T12:07:06.000Z", "message": {"role": "user", "content": "sidechain prompt"}, "isSidechain": true}

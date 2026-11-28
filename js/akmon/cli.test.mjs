@@ -248,14 +248,14 @@ test("learn is dispatched to its own module, usage and exit codes included", () 
   assert.equal(help.status, 0);
   assert.match(
     help.stdout,
-    /^usage: akmon learn status \| sessions \[--all\] \| mark \[--at TIME\] {3}\(each takes \[--project-root PATH\]\)\n/,
+    /^usage: akmon learn status \| sessions \[--all\] \| digest \[--all\] \| mark \[--at TIME\] {3}\(each takes \[--project-root PATH\]\)\n/,
   );
   const bare = akmon(["learn"], { cwd: root });
   assert.equal(bare.status, 2);
   assert.equal(bare.stdout, "");
   assert.match(
     bare.stderr,
-    /^usage: akmon learn status \| sessions \[--all\] \| mark \[--at TIME\] {3}\(each takes \[--project-root PATH\]\)\n/,
+    /^usage: akmon learn status \| sessions \[--all\] \| digest \[--all\] \| mark \[--at TIME\] {3}\(each takes \[--project-root PATH\]\)\n/,
   );
   const status = akmon(["learn", "status"], { cwd: root });
   assert.equal(status.status, 0, status.stderr);

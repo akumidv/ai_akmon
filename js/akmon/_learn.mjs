@@ -26,9 +26,10 @@ import {
 import { isRelativeTo, resolveProjectRoot } from "../common/project_root.mjs";
 import { JSONDecodeError } from "../common/pyjson.mjs";
 import { pyError, pyPath, strRepr } from "../common/pyvalue.mjs";
-import { bySessionOrder, claudeSessions, codexSessions } from "../common/transcripts.mjs";
+import { digestSession, measurementRows, readRules } from "../common/session_digest.mjs";
+import { bySessionOrder, claudeSessions, codexSessions, transcriptsDir } from "../common/transcripts.mjs";
 
-const _SUBCOMMANDS = ["status", "sessions", "mark"];
+const _SUBCOMMANDS = ["status", "sessions", "digest", "mark"];
 
 /** @typedef {import("../common/learning.mjs").LearningData} LearningData */
 
@@ -139,6 +140,32 @@ class Learn {
     return 0;
   }
 
+  /** @returns {string} */
+  _claudeHome() {
+    return _home(this.io.environ, "CLAUDE_CONFIG_DIR", ".claude");
+  }
+
+  /** @returns {string} */
+  _codexHome() {
+    return _home(this.io.environ, "CODEX_HOME", ".codex");
+  }
+
+  /**
+   * The time bound the record sets (`null` with `--all` or before a run), and the sessions after it.
+   * @param {boolean} listAll
+   * @returns {{bound: string | null, found: import("../common/transcripts.mjs").SessionFile[]}}
+   */
+  _listing(listAll) {
+    const state = readState(this.path);
+    const bound = listAll ? null : state.lastRun || state.since;
+    const since = bound ? parseUtc(bound) : null;
+    const found = [
+      ...claudeSessions(this.root, this._claudeHome(), since),
+      ...codexSessions(this.root, this._codexHome(), since),
+    ].sort(bySessionOrder);
+    return { bound, found };
+  }
+
   /**
    * List this project's sessions modified since the last run, or since counting began before a first
    * run. The first line is the listing time: `mark --at` stamps it, so activity after the listing is
@@ -148,14 +175,8 @@ class Learn {
    */
   sessions(listAll) {
     const listedAt = formatUtc(this.io.now());
-    const state = readState(this.path);
-    const bound = listAll ? null : state.lastRun || state.since;
-    const since = bound ? parseUtc(bound) : null;
     this._say("sessions_listed_at", { listed_at: listedAt });
-    const found = [
-      ...claudeSessions(this.root, _home(this.io.environ, "CLAUDE_CONFIG_DIR", ".claude"), since),
-      ...codexSessions(this.root, _home(this.io.environ, "CODEX_HOME", ".codex"), since),
-    ].sort(bySessionOrder);
+    const { bound, found } = this._listing(listAll);
     if (found.length === 0) {
       this._say(bound ? "sessions_none" : "sessions_none_ever", { since: bound });
       return 0;
@@ -165,6 +186,37 @@ class Learn {
       this.io.out.write(`${item.kind}\t${item.sessionId}\t${formatUtc(item.modified)}\t${item.size}\t${item.path}\n`);
     }
     return 0;
+  }
+
+  /**
+   * Print the session digest of the sessions `sessions` would list, as `meta/MEASUREMENTS.md` rows.
+   * The rows are printed, never written: the owner numbers and records them. Each row names the
+   * command and the roots that reproduce it (A91.2, R1.3).
+   * @param {Options} options
+   * @returns {number}
+   * @throws {Error} an `errno` error when a listed session cannot be read
+   */
+  digest(options) {
+    const now = this.io.now();
+    const { bound, found } = this._listing(options.listAll);
+    if (found.length === 0) {
+      this._say(bound ? "sessions_none" : "sessions_none_ever", { since: bound });
+      return 0;
+    }
+    const rules = readRules();
+    const digests = found.map((item) => digestSession(item, rules));
+    this._say("digest_header", { count: digests.length, listed_at: formatUtc(now) });
+    const reproduction = { command: _digestCommand(options), roots: this._digestRoots(), since: bound };
+    for (const row of measurementRows(digests, rules, reproduction, now.toISOString().slice(0, 10))) {
+      this.io.out.write(`${row}\n`);
+    }
+    return 0;
+  }
+
+  /** @returns {string} */
+  _digestRoots() {
+    const claude = transcriptsDir(this.root, this._claudeHome());
+    return `project=${this.root} claude=${claude} codex=${pyPath(this._codexHome(), "sessions")}`;
   }
 
   /**
@@ -210,6 +262,19 @@ function _isReportable(error) {
 }
 
 /**
+ * The command line that takes the same digest again: `digest` with the flags it was given.
+ * @param {Options} options
+ * @returns {string}
+ */
+function _digestCommand(options) {
+  const flags = options.listAll ? ["--all"] : [];
+  if (options.projectRoot !== null) {
+    flags.push("--project-root", options.projectRoot);
+  }
+  return ["akmon learn digest", ...flags].join(" ");
+}
+
+/**
  * @param {LearnIO} io
  * @param {string} usage
  * @param {string} message
@@ -221,7 +286,7 @@ function _usageError(io, usage, message) {
 }
 
 /**
- * The flags of `sessions` (`--all`) and `mark` (`--at`).
+ * The flags of `sessions` and `digest` (`--all`) and `mark` (`--at`).
  * @typedef {object} Options
  * @property {boolean} listAll
  * @property {string | null} at
@@ -265,7 +330,7 @@ function _options(command, restArguments) {
   if (rest.length === 0) {
     return { listAll: false, at: null, projectRoot };
   }
-  if (command === "sessions" && rest.length === 1 && rest[0] === "--all") {
+  if ((command === "sessions" || command === "digest") && rest.length === 1 && rest[0] === "--all") {
     return { listAll: true, at: null, projectRoot };
   }
   if (command === "mark" && rest[0] === "--at") {
@@ -274,7 +339,11 @@ function _options(command, restArguments) {
     }
     return { listAll: false, at: rest[1], projectRoot };
   }
-  const takes = /** @type {Record<string, string>} */ ({ sessions: "only --all", mark: "only --at TIME" });
+  const takes = /** @type {Record<string, string>} */ ({
+    sessions: "only --all",
+    digest: "only --all",
+    mark: "only --at TIME",
+  });
   throw pyError("ValueError", `${command} takes ${takes[command] ?? "no arguments"}; got ${strRepr(rest[0])}`);
 }
 
@@ -288,7 +357,10 @@ function _run(session, command, options) {
   if (command === "status") {
     return session.status();
   }
-  return command === "sessions" ? session.sessions(options.listAll) : session.mark(options.at);
+  if (command === "sessions") {
+    return session.sessions(options.listAll);
+  }
+  return command === "digest" ? session.digest(options) : session.mark(options.at);
 }
 
 /**

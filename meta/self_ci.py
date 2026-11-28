@@ -156,6 +156,8 @@ def _make_fixture(root: Path, akmon_root: Path) -> None:
         "common/report_path.py",
         "common/runtime.json",
         "common/runtime.py",
+        "common/session_digest.json",
+        "common/session_digest.py",
         "common/transcripts.py",
         "common/versions.py",
         "common/work_style.json",

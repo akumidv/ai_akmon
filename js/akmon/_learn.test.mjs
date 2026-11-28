@@ -217,7 +217,7 @@ test("no arguments, an unknown command and extra arguments are usage errors", ()
   assert.equal(term.run([]), 2);
   assert.match(
     term.err,
-    /^usage: akmon learn status \| sessions \[--all\] \| mark \[--at TIME\] {3}\(each takes \[--project-root PATH\]\)\n/,
+    /^usage: akmon learn status \| sessions \[--all\] \| digest \[--all\] \| mark \[--at TIME\] {3}\(each takes \[--project-root PATH\]\)\n/,
   );
   assert.equal(term.out, "");
   assert.equal(term.run(["bogus"]), 2);
@@ -238,7 +238,7 @@ test("-h and --help print the usage on stdout and exit 0", () => {
     assert.equal(term.run([flag]), 0);
     assert.match(
       term.out,
-      /^usage: akmon learn status \| sessions \[--all\] \| mark \[--at TIME\] {3}\(each takes \[--project-root PATH\]\)\n {2}status {9}sessions and days since/,
+      /^usage: akmon learn status \| sessions \[--all\] \| digest \[--all\] \| mark \[--at TIME\] {3}\(each takes \[--project-root PATH\]\)\n {2}status {9}sessions and days since/,
     );
     assert.equal(term.err, "");
   }
@@ -301,4 +301,64 @@ test("mark with no project root prints the notice, exits 2 and writes nothing", 
   // and the same command with the root named does write
   assert.equal(term.run(["mark", "--project-root", term.root]), 0, term.err);
   assert.equal(fs.existsSync(term.state), true);
+});
+
+const DIGEST_FIXTURES = new URL("../../meta/tests/fixtures/session_digest/", import.meta.url).pathname;
+
+/**
+ * Lay the digest fixtures where `akmon learn` looks for them: the Claude transcripts of the project
+ * and a Codex rollout whose recorded cwd is the project.
+ * @param {ReturnType<typeof terminal>} term
+ */
+function layDigestFixtures(term) {
+  const directory = transcriptsDir(term.root, term.claudeHome);
+  fs.cpSync(path.join(DIGEST_FIXTURES, "claude"), directory, { recursive: true });
+  const seconds = at("2026-10-27T12:00:00Z");
+  fs.utimesSync(path.join(directory, "claudeone.jsonl"), seconds, seconds);
+  const rollout = fs
+    .readFileSync(path.join(DIGEST_FIXTURES, "codex", "rollout-codexone.jsonl"), "utf8")
+    .replace("/work/project", term.root);
+  stamped(path.join(term.codexHome, "sessions", "2026", "10", "27", "rollout-codexone.jsonl"), rollout, seconds);
+}
+
+test("digest prints one reproducible row per metric and writes nothing", () => {
+  const term = terminal();
+  layDigestFixtures(term);
+  assert.equal(term.run(["digest", "--all"]), 0, term.err);
+  const first = term.out;
+  assert.equal(term.run(["digest", "--all"]), 0);
+  assert.equal(term.out, first);
+  const [header, ...rows] = first.trimEnd().split("\n");
+  assert.equal(
+    header,
+    "akmon learn: digest of 2 sessions, taken at 2026-10-28T12:00:00Z; number each row M<n> before recording it",
+  );
+  assert.equal(rows.length, 6);
+  const claude = transcriptsDir(term.root, term.claudeHome);
+  for (const row of rows) {
+    assert.ok(row.startsWith("- M<n> · session digest: "));
+    assert.ok(row.includes("reproduce with `akmon learn digest --all` over "));
+    assert.ok(row.includes(`project=${term.root} claude=${claude} codex=${path.join(term.codexHome, "sessions")}`));
+    assert.ok(row.includes("· 2026-10-28 · replay (2 sessions, all recorded) ·"));
+  }
+  assert.ok(rows[0].includes("compactions = 3 in 2 sessions, 2 sessions with at least one"));
+  assert.equal(fs.existsSync(term.state), false);
+});
+
+test("digest since the last run names its bound and the flags it was given", () => {
+  const term = terminal();
+  layDigestFixtures(term);
+  writeState(new LearningState("2026-10-01T00:00:00Z", null, []), term.state);
+  assert.equal(term.run(["digest", "--project-root", term.root]), 0, term.err);
+  const row = term.out.split("\n")[1];
+  assert.ok(row.includes("replay (2 sessions modified after 2026-10-01T00:00:00Z)"));
+  assert.ok(row.includes(`reproduce with \`akmon learn digest --project-root ${term.root}\` over `));
+});
+
+test("digest with no sessions says so, and refuses a flag it does not take", () => {
+  const term = terminal();
+  assert.equal(term.run(["digest", "--all"]), 0);
+  assert.equal(term.out, "akmon learn: no sessions of this project found\n");
+  assert.equal(term.run(["digest", "--at", "x"]), 2);
+  assert.match(term.err, /^akmon learn: digest takes only --all; got '--at'\nusage: /);
 });

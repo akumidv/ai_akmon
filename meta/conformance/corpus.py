@@ -354,6 +354,8 @@ SNAPSHOT_FILES = (
     "common/report_path.py",
     "common/runtime.json",
     "common/runtime.py",
+    "common/session_digest.json",
+    "common/session_digest.py",
     "common/transcripts.py",
     "common/versions.py",
     "common/work_style.json",

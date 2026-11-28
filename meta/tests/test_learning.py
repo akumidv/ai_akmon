@@ -545,14 +545,15 @@ def test_mark_records_the_run_clears_the_sessions_and_status_follows(tmp_path):
 def test_usage_errors_exit_2_with_the_usage_on_stderr(tmp_path, argv):
     cli = _Cli(tmp_path)
     assert cli.run(*argv) == 2
-    assert "usage: akmon learn status | sessions [--all] | mark [--at TIME]" in cli.err.getvalue()
+    assert "usage: akmon learn status | sessions [--all] | digest [--all] | mark [--at TIME]" in cli.err.getvalue()
     assert cli.out.getvalue() == ""
 
 
 def test_help_prints_the_usage_and_exits_0(tmp_path):
     cli = _Cli(tmp_path)
     assert cli.run("--help") == 0
-    assert cli.out.getvalue().startswith("usage: akmon learn status | sessions [--all] | mark [--at TIME]")
+    usage_head = "usage: akmon learn status | sessions [--all] | digest [--all] | mark [--at TIME]"
+    assert cli.out.getvalue().startswith(usage_head)
     assert "[--project-root PATH]" in cli.out.getvalue().splitlines()[0]
 
 
