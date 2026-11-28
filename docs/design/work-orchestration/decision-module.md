@@ -4,7 +4,8 @@
 > [decision-module.spec.md](decision-module.spec.md) · decisions: [ADR 0034](../../adr/0034-work-orchestration.md)
 > D02 (the decision point), D04 (the levels of the material), D05 (the bundle), D10 (several deciders, the
 > rule always holds), D11 (the review cycle and its policy), D13 (a separable module with its own contract).
-> Tuning the real points is ergon [A84](README.md#the-blocks).
+> Tuning the real points is ergon [A84](README.md#the-blocks). Decisions recorded at the artifact where they are
+> made, supervision, the retrospective and replay on finished work: [decision-traces](decision-traces.md).
 >
 > This file describes the **target**: the module as it stands once it lives in its own repository. §8 says
 > how it is built inside akmon so that the move is a copy, not a rewrite. When the module's folder exists,
@@ -61,15 +62,17 @@ the **review** turns labelled material into new parameters. The **stores** are f
 
 ## 4. The contract — request, response, outcome
 
-Every message is one JSON object with a `schema` field naming its kind and major version; a reader refuses
-a kind or a version it does not know. JSON Schemas ship with the module (`schemas/`), and both the CLI and the
-library API validate against them at the boundary.
+Every message is one JSON object with a `schema` field naming its kind in two words — whose it is and what it is
+(`metis.ask`); a reader refuses a kind it does not know. A kind changes by addition only: a reader ignores a
+field it does not know, a field whose meaning changes takes a new name, and a change no reader could follow is a
+new kind. JSON Schemas ship with the module (`schemas/`), and both the CLI and the library API validate against
+them at the boundary.
 
 ### 4.1 Ask
 
 ```json
 {
-  "schema": "metis.ask/1",
+  "schema": "metis.ask",
   "ask_id": "a-7f3c2e",
   "point": "review.finding_real",
   "case": {
@@ -87,7 +90,7 @@ library API validate against them at the boundary.
   for linear, probabilistic, neural and mathematical models, `facts` (flat strings) for rules. A point
   declares which of the three it reads; the others are ignored, not refused.
 - `budget` caps the remote challengers of this ask; the session's budget is the host's config (§5).
-- `ref` (optional) is the host's pointer to where the case and its result can be found later — a commit, a
+- `artifact` (optional) is the host's pointer to where the case and its result can be found later — a commit, a
   session and its turn, a pull request, a backtest's data window. The journal keeps it (a pointer, not the
   case), so a labeller can find the outcome when the caller never sends one (§7.1).
 
@@ -95,12 +98,12 @@ library API validate against them at the boundary.
 
 ```json
 {
-  "schema": "metis.answer/1",
+  "schema": "metis.answer",
   "ask_id": "a-7f3c2e",
   "point": "review.finding_real",
   "answer": "yes",
   "confidence": 0.82,
-  "by": {"decider": "knn-lexical", "model": "knn-lexical:default", "params": "v4"},
+  "answered_by": {"decider": "knn-lexical", "model": "knn-lexical:default", "params": "v4"},
   "rule_answer": "no",
   "deciders": [
     {"decider": "rule", "answer": "no", "status": "ok"},
@@ -113,7 +116,7 @@ library API validate against them at the boundary.
 
 - `answer` has the point's **answer type** (§6.1): one of a closed set, a yes/no, a number with an interval,
   a probability, or a ranking.
-- `by` names the decider, the model and the parameters version that produced it; `rule_answer` is always
+- `answered_by` names the decider, the model and the parameters version that produced it; `rule_answer` is always
   there, so a host can see when the champion overrode the rule.
 - `deciders` lists every decider that ran or was skipped, with its status — `ok`, `deferred` (failed this
   ask), `skipped` (budget, sampling, circuit open) — so a score is never built on a hidden sample.
@@ -121,7 +124,7 @@ library API validate against them at the boundary.
 ### 4.3 Outcome
 
 ```json
-{"schema": "metis.outcome/1", "ask_id": "a-7f3c2e", "label": "yes", "source": "gate"}
+{"schema": "metis.outcome", "ask_id": "a-7f3c2e", "label": "yes", "source": "gate"}
 ```
 
 `source` is who labelled it: `owner`, `gate`, `verifier` (an external check the host trusts — a test run,
@@ -131,7 +134,7 @@ program or session that found a late label (§7.1).
 
 ### 4.4 Errors
 
-A refused message is answered with `{"schema": "metis.error/1", "ask_id", "error": "<condition and value>"}`
+A refused message is answered with `{"schema": "metis.error", "ask_id", "error": "<condition and value>"}`
 and a non-zero exit at the CLI; the library raises. A decider's failure is **not** an error: the rule
 answers and the decider is listed as `deferred`.
 
@@ -142,7 +145,7 @@ lookups deep in the code, no home-directory guess). Secrets are named by the env
 them, never written in the file.
 
 ```toml
-schema = "metis.config/1"
+schema = "metis.config"
 
 [stores]
 doxa    = "meta/.local/metis/doxa"        # opinion not yet proven: journal, outcomes, caches, proposals — never shared
@@ -245,7 +248,7 @@ process adapter — the module never imports host code.
 | Adapter | Reaches | Contract |
 |---|---|---|
 | `builtin` | the standard-library deciders | in process |
-| `process` | a local command — any language, any model | one `metis.ask/1` on stdin, one `metis.answer/1` on stdout, a timeout |
+| `process` | a local command — any language, any model | one `metis.ask` on stdin, one `metis.answer` on stdout, a timeout |
 | `http` | a local or remote service | the same two objects over HTTP POST; the key from `api_key_env` |
 | `launcher` | an LLM through a harness | the host's launch layer is given a prompt built from the point and the case, and returns text the adapter parses into the answer type |
 | `library` | a Python object the host passes in when it embeds the module | an explicit `Engine(config, adapters={id: object})` — still no import by name |
@@ -292,7 +295,7 @@ Every applied change is a new **parameters version** in the store its scope name
 and `metis rollback <point>` restores it.
 
 **A verifier** is how a host turns its own checks into labels: a gate's verdict, a test run, a backtest of a
-numeric hypothesis on data the answer did not see. It writes `metis.outcome/1` lines with `source = "verifier"`;
+numeric hypothesis on data the answer did not see. It writes `metis.outcome` lines with `source = "verifier"`;
 the host decides which verifiers it trusts, in its configuration.
 
 ### 7.1 The labeller — outcomes the caller never sent
@@ -300,11 +303,11 @@ the host decides which verifiers it trusts, in its configuration.
 A caller often answers its own question and moves on without sending the outcome. Those asks are not lost: the
 module lists them, and something outside it finds their outcomes later.
 
-- **`metis pending [<point>]`** prints one `metis.pending/1` line per unlabelled ask: `ask_id`, `point`, `ref`,
+- **`metis pending [<point>]`** prints one `metis.pending` line per unlabelled ask: `ask_id`, `point`, `artifact`,
   the answer used and the state hash.
 - **A labeller** is any program or session outside the module — a utility, a scheduled script, an agent session —
-  that reads the pending list, looks each ask up through its `ref` (a gate's log, the git history, a backtest
-  on data the answer did not see) and writes `metis.outcome/1` lines with its `source` and its `labeller` name.
+  that reads the pending list, looks each ask up through its `artifact` (a gate's log, the git history, a backtest
+  on data the answer did not see) and writes `metis.outcome` lines with its `source` and its `labeller` name.
   The module never searches by itself: it does not know where a host keeps its results.
 - **A label counts by its source.** A deterministic check the configuration trusts writes `verifier` and can
   promote; an agent session that infers a label writes `delegate` — evidence in the review report, never a
@@ -312,7 +315,7 @@ module lists them, and something outside it finds their outcomes later.
 - **Late and repeated outcomes.** An outcome joins its ask whenever it comes. A second one for the same ask from
   a stronger source replaces the weaker (`owner` > `verifier` > `gate` > `delegate`); two trusted sources that
   disagree mark the ask *disputed*, and the review leaves it out and lists it.
-- An ask with neither a `ref` nor a stored case can be labelled only by its caller.
+- An ask with neither a `artifact` nor a stored case can be labelled only by its caller.
 
 The host writes its own labellers: akmon's label `review.finding_real` from whether a later commit changed the
 flagged lines, and `route.target` from the launch's evaluation row (A88.4, tuned in A84).
@@ -427,7 +430,7 @@ parameters upward; the journal stores a hash** — unchanged from ADR 0034 D04, 
 
 ## 12. Open — the owner's choices
 
-None.
+None; the traces design records its own decisions ([decision-traces](decision-traces.md) §13).
 
 ## 13. Resume point
 

@@ -7,19 +7,21 @@
 > (`meta/tests/test_metis_host*.py`). Every requirement holds for both implementations (design §8.3, D-DM-TWIN (b)):
 > a `unit` test names the Python suite and has its node twin in `metis/js/`, and the `twin` leg is R16.
 
-### R1 — The contract is versioned JSON, validated at the boundary · ADDED · A88.1
+### R1 — The contract is JSON named by kind, validated at the boundary · ADDED · A88.1
 
-The module SHALL take `metis.ask/1` and `metis.outcome/1`, return `metis.answer/1` or `metis.error/1`, and
-refuse a kind or a major version it does not know.
+The module SHALL take `metis.ask` and `metis.outcome`, return `metis.answer` or `metis.error`, refuse a kind it
+does not know, and ignore a field it does not know.
 
 - **R1.1 — an ask round-trips through the CLI.**
   GIVEN a point with a rule and an ask on stdin · WHEN `metis ask --config C` runs · THEN stdout is one
-  `metis.answer/1` that validates against `schemas/answer.schema.json`, with `rule_answer` and `deciders`.
+  `metis.answer` that validates against `schemas/answer.schema.json`, with `rule_answer` and `deciders`.
   Test: `unit metis/tests/test_contract.py::test_cli_round_trip`.
-- **R1.2 — an unknown version is refused.** GIVEN `"schema": "metis.ask/2"` · THEN `metis.error/1` naming the
-  version, exit non-zero. Test: `unit metis/tests/test_contract.py::test_unknown_version_refused`.
+- **R1.2 — an unknown kind is refused.** GIVEN `"schema": "metis.question"` · THEN `metis.error` naming the
+  kind, exit non-zero. Test: `unit metis/tests/test_contract.py::test_unknown_kind_refused`.
 - **R1.3 — an absent `ask_id` is made and returned.** Test: `unit metis/tests/test_contract.py::test_ask_id_made`.
 - **R1.4 — the library API and the CLI give the same answer.** Test: `unit metis/tests/test_contract.py::test_api_equals_cli`.
+- **R1.5 — an unknown field is ignored.** GIVEN a `metis.ask` with an extra field `"priority": "high"` · THEN the
+  same `metis.answer` as without it. Test: `unit metis/tests/test_contract.py::test_unknown_field_ignored`.
 
 ### R2 — One configuration file; nothing read of the module's own accord · ADDED · A88.1
 
@@ -134,11 +136,11 @@ ask's and the session's budget, and every skip SHALL be listed in the answer and
 
 ### R15 — An unlabelled ask can be labelled later, by a labeller outside the module · ADDED · A88.3
 
-The module SHALL list every ask with no outcome, with its `ref`, and SHALL join an outcome to its ask whenever it
+The module SHALL list every ask with no outcome, with its `artifact`, and SHALL join an outcome to its ask whenever it
 comes, ranking repeated outcomes by source.
 
-- **R15.1 — the pending list.** GIVEN five asks, two with outcomes, one with a `ref` · WHEN `metis pending` runs
-  · THEN three `metis.pending/1` lines, the one with a `ref` carrying it. Test: `unit metis/tests/test_labeller.py::test_pending_lists_unlabelled`.
+- **R15.1 — the pending list.** GIVEN five asks, two with outcomes, one with a `artifact` · WHEN `metis pending` runs
+  · THEN three `metis.pending` lines, the one with a `artifact` carrying it. Test: `unit metis/tests/test_labeller.py::test_pending_lists_unlabelled`.
 - **R15.2 — a late outcome joins.** GIVEN an ask journalled before a hundred others · WHEN its outcome comes ·
   THEN the review counts it. Test: `unit metis/tests/test_labeller.py::test_late_outcome_joins`.
 - **R15.3 — the stronger source wins; an inferred label never promotes.** GIVEN a `delegate` outcome and then a

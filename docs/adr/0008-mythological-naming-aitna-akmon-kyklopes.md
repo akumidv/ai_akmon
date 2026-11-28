@@ -94,7 +94,7 @@ what was later proven ([ADR 0034/D13](0034-work-orchestration.md)). Mētis is pr
 this case. Zeus swallowed her so that her counsel would speak from inside him, as the module lives inside its
 host and answers it; their daughter Athena came out of his head when Hephaestus split it with his axe, which
 seats the name in the forge of this ADR. In prose the module is still "the decision module"; `metis` is its
-name — folder, package, command and schema prefix (`metis.ask/1`).
+name — folder, package, command and schema prefix (`metis.ask`).
 
 Its material has two levels, named by the folders that hold them:
 
