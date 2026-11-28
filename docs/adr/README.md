@@ -213,7 +213,7 @@ Conventions ([design-flow](../../pipelines/design-flow.md) · [tasks](../../pipe
   relation words; a command judged by its target's repository; task branches with no exception; a new
   project tried in the lemnos's peira and copied out. Extends 0009 and 0034/D18.
 - [0036 — The task model: one id, one label vocabulary, the tracker as the record](0036-the-task-model.md)
-  — accepted D01–D06 (task A94): a task id `<resource>:<key>`; trackers declared in `.akmon.toml`; `metis`'s
+  — accepted D01–D07 (task A94): a task id `<resource>:<key>`; trackers declared in `.akmon.toml`; `metis`'s
   outcome-label vocabulary for every row; the issue canonical where a tracker is declared; the first result a GitHub
   task read, checked and closed into an outcome; adapters registered by kind, GitHub over REST the only one shipped.
   Amends 0034/D08.

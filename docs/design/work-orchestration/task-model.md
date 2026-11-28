@@ -1,6 +1,6 @@
 # B9 — The task model: one way to describe, analyse and close a task, over any tracker
 
-> **Stage: accepted.** Task: A94. Decisions: [ADR 0036](../../adr/0036-the-task-model.md) D01–D06.
+> **Stage: accepted.** Task: A94. Decisions: [ADR 0036](../../adr/0036-the-task-model.md) D01–D07.
 > Specification: [task-model.spec.md](task-model.spec.md). Plan: `meta/.ergon/A94-task-model/PLAN.md`.
 
 ## 1. The problem
@@ -32,6 +32,44 @@ person — because both use the same notation.
 | the backlog row's format | [pipelines/tasks.md](../../../pipelines/tasks.md), `tools/tasks/archive.py` | the local adapter's reader |
 
 ## 3. The model
+
+### 3.0 Units of work — item, epic, task, step
+
+> **Stage: proposed** (D-A94-TASK-UNITS (a), with the owner's amendments). The names below are a proposal; the open
+> choices are in §11.
+
+A backlog row is not a task: it is a candidate, written in one line before anyone knows how big it is. Work becomes
+a task only when it is described well enough that a session can do it alone (§3.3) — with its scope, its Done when
+and, at medium scale and above, its specification. The units follow from that:
+
+| Unit | What it is | Id | Where it lives (local) | Jira | GitHub |
+|---|---|---|---|---|---|
+| **item** | a backlog row: a candidate, one line, no contract | `A94` | a row of the backlog file | an issue in the backlog — Story, Task or Bug by its kind | an issue |
+| **epic** (ergon) | an item taken and laid out as a graph of tasks with its target and criteria | `A94` | `<DEV>/.ergon/A94-<name>/PLAN.md` | an Epic | one issue that describes the whole and links every task in its description; the tasks carry a label `epic:A94` |
+| **task** (athlos) | the unit one session takes to its own result; it carries the contract (§3.2) | `A94.1` | `<DEV>/.ergon/A94-<name>/1/ATHLOS.md` | a Task in the Epic | an issue with the label `epic:A94` |
+| **step** | one line of a task, checked when done — a scenario id where a specification exists | `R1.1` | a line of the task's file | a checklist line | a task-list line |
+
+- **No sub-tasks.** A task that does not fit one session is split into tasks of its epic, never into sub-tasks: a
+  sub-task is hard to carry over to the next iteration and hides the graph. The inside of a task is its steps.
+- **The item keeps its id when it is taken.** A medium or large item becomes an epic with the same id, even with a
+  single task (`C231` → `C231.1`); a small one (spec-notation §3.1) stays a row and a test that fails before the
+  change, with no file.
+- **The task's file holds its description.** Front matter carries `spec:` (the specification, when it has one) and
+  `scale:`; the body holds the contract's sections in `task` mode, then the steps. For an issue on a tracker the same
+  two values are the lines `Spec:` and `Scale:` before the first section; an epic's plan is never read for them
+  (D-A94-SPEC-SOURCE (a)). A brief (`brief` mode) is written from the task when a stage is handed on.
+- **An epic is local history by default.** `<DEV>/.ergon/` stays out of git, as now (ADR 0022, ADR 0029). A project
+  that wants its epics and tasks in its history tracks them: only the plan and the task files enter the index, and
+  what a session resumes from — checkpoints, hand-offs, prompts, materials — stays ignored. How a project switches
+  this on is open (§11).
+- **A tracker adapter translates; the model stays.** Jira has Epic and Task, so the translation is one to one.
+  GitHub has only issues: the epic is one issue that describes the whole and links its tasks, and each task carries
+  the epic's label; sub-issues are not used. A new tracker is a new translation, not a new model.
+
+What this changes elsewhere, once accepted: the gloss of ADR 0029/D10 ("a task is a backlog row an ergon serves"
+becomes "an item is a backlog row; a task is an athlos"), the ids of ADR 0036/D01 (`local:A94.1` names a task,
+`local:A94` an item or its epic), the words in `AGENTS.md` and [pipelines/tasks.md](../../../pipelines/tasks.md), and
+the local adapter of A94.1, which reads the row, the detail file and the plan today and would read the task's file.
 
 ### 3.1 The task record
 
@@ -179,8 +217,27 @@ somewhere, and labelled outcomes on the project's own tasks are what corrects it
 | D-TASK-ID, D-TASK-RESOURCE, D-TASK-LABELS, D-TASK-CANONICAL, D-A94-TRUNK | (a) each | ADR 0036 D01–D05 |
 | **D-A94-GH-CLIENT** | (a) REST through the standard library; adapters registrable from outside, GitHub the only one shipped now | ADR 0036/D06 |
 | **D-A94-QUESTION** | (a) a comment by anyone but the task's author while it is open, ending in a question or carrying a `question` label; the label takes precedence where set | §3.5 |
+| **D-A94-TOOL-NAME** | (b) the entry is `tools/task.py`, the verbs `akmon tool task check` and `akmon tool task ready` | §5 |
+| **D-A94-STATUS-LABELS** | (a) a tracker's `blocked_label` and `deferred_label` default to `blocked` and `deferred` when absent | ADR 0036/D07 |
+| **D-A94-TASK-UNITS** | (a) an item is a backlog row, an epic is an ergon, a task is an athlos in its own file; no sub-tasks; an epic stays local by default and a project may track it; a tracker adapter translates (a GitHub epic is an issue linking its tasks, which carry its label) | §3.0, proposed |
+| **D-A94-SPEC-SOURCE** | (a) a task's `spec:` and `scale:` come from its file's front matter, an issue's from `Spec:`/`Scale:` lines before the first section; the epic's plan is not read | §3.0 |
 | **D-A94-TWIN** | (b) every part ships with its JavaScript twin, the GitHub adapter included, from the start | specification |
 
-## 10. Resume point
+## 10. Open
+
+- **D-A94-ITEM-NAME** — the name of a backlog row. (a) **item** — Scrum's product backlog item: neutral, fits a
+  feature, a fix and a chore alike; (b) **story** — familiar, but a story promises a user-facing value and is a
+  sibling of Task in Jira, while many rows are chores; (c) **issue** — clashes with GitHub, where an issue is also a
+  task and an epic. Leaning (a).
+- **D-A94-BACKLOG-FILE** — `meta/TASKS.md` would hold items, not tasks. (a) rename it to `BACKLOG.md` in one change
+  with every reader (`tools/tasks/archive.py`, `bin/verify.py`, the local adapter, the pipelines); (b) keep the name
+  and say what it holds. Leaning (a), after the names are accepted.
+- **D-A94-TRACKED** — how a project puts its epics and tasks into git. (a) a record key, `[tasks] tracked = true`,
+  and `akmon sync` writes the narrow ignore lines (plans and task files tracked, session files ignored); (b) a
+  documented `.gitignore` pattern the user edits by hand. Leaning (a): one place says what is tracked, and the
+  check can read it. Weak spot of tracking at all: checked steps change the task file, so the history carries their
+  churn.
+
+## 11. Resume point
 
 Accepted by the owner, with §9 answered. Next: A94.1.

@@ -186,3 +186,37 @@ def test_digest_refuses_a_flag_it_does_not_take(tmp_path):
     code, out, err = _Project(tmp_path).digest("--at", "x")
     assert code == 2 and out == ""
     assert err.startswith("akmon learn: digest takes only --all; got '--at'\nusage: ")
+
+
+def _priced_costs() -> list[float]:
+    """The cost of each delegate of ``fixtures/session_digest/pricing``, in launch order, rounded to 1e-8 USD."""
+    base = FIXTURES / "pricing"
+    lines = (base / "pricing.jsonl").read_text(encoding="utf-8").splitlines()
+
+    def subagent_lines(agent_id: str) -> list[str]:
+        return (base / "subagents" / f"agent-{agent_id}.jsonl").read_text(encoding="utf-8").splitlines()
+
+    digest = session_digest.digest_claude_lines(lines, RULES, subagent_lines, "pricing")
+    assert all(call.priced for call in digest.delegates)
+    return [round(call.cost_usd, 8) for call in digest.delegates]
+
+
+def test_the_price_table_follows_the_vendors_list():
+    costs = dict(
+        zip(
+            ["split", "fable51", "opus4", "opus41", "opus45", "haiku_long", "haiku_edge", "no_split"],
+            _priced_costs(),
+            strict=True,
+        )
+    )
+    # 10 in, 20 out, 1000 read, 2000 five-minute and 3000 one-hour write on Sonnet 5.5 (2 / 10 / 0.10 / 2.50 / 4)
+    assert costs["split"] == 0.01732
+    # 1000 in, 100 out and a million cache-read tokens on Fable 5.1: the read is 0.25, not 1.0
+    assert costs["fable51"] == 0.265
+    # the same usage (100 in, 100 out, 1000 one-hour write): Opus 4 and 4.1 at 15 / 75, Opus 4.5 stays at 5 / 25
+    assert (costs["opus4"], costs["opus41"], costs["opus45"]) == (0.039, 0.039, 0.013)
+    # a Haiku 5.5 request of 131000 prompt tokens is in the long tier; one of exactly 100000 is not
+    assert costs["haiku_long"] == 0.01525
+    assert costs["haiku_edge"] == 0.00349
+    # a usage without the cache_creation split prices cache_creation_input_tokens at the 5-minute rate
+    assert costs["no_split"] == 0.0025

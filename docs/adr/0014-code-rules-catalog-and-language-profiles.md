@@ -107,7 +107,7 @@ consumer added it under the mounted prefix in a package attach, where it resolve
 
 - **One mapping.** `bin/sync.json` `language_profiles` maps a language to its profile and
   manifests: `python.md` for `python` or a `pyproject.toml`; `js.md` for `javascript`,
-  `typescript` or a `package.json`. Table order is write order, so a project with both manifests
+  `typescript` or a `package.json`; `rust.md` for `rust` or a `Cargo.toml`. Table order is write order, so a project with both manifests
   gets both, Python first. A language is read from `--archetype` and `--language` and from the
   record's `attached_archetype`, each `/`-separated part compared without case. Both
   implementations read this table and no other place pairs a language with a profile.

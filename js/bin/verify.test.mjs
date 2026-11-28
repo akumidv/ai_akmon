@@ -2320,7 +2320,7 @@ test("profile imports: the vendored prefix in a package attach warns with the li
 
 test("profile imports: a profile the standard does not ship warns, naming what it ships", async () => {
   await withScratch((scratch) => {
-    const verifier = profileFindings(scratch, "@_aitna/.akmon/profiles/rust.md\n");
+    const verifier = profileFindings(scratch, "@_aitna/.akmon/profiles/go.md\n");
     // read from the tree, so a profile the standard gains does not stale this pin
     const shipped = fs
       .readdirSync(posix.join(TREE, "profiles"))
@@ -2331,8 +2331,8 @@ test("profile imports: a profile the standard does not ship warns, naming what i
       [
         "warn",
         "AGENTS.md",
-        "AGENTS.md imports @_aitna/.akmon/profiles/rust.md, a profile the standard does not ship, so it loads nothing",
-        `Remove the line @_aitna/.akmon/profiles/rust.md from AGENTS.md, or import a profile the standard ships (${shipped}).`,
+        "AGENTS.md imports @_aitna/.akmon/profiles/go.md, a profile the standard does not ship, so it loads nothing",
+        `Remove the line @_aitna/.akmon/profiles/go.md from AGENTS.md, or import a profile the standard ships (${shipped}).`,
       ],
     ]);
   });
@@ -2374,6 +2374,23 @@ test("language profile: a package.json project with no js.md import warns with t
         "Add the line @_aitna/.akmon/profiles/js.md to the AGENTS.md akmon block, right after the _common.md import.",
       ],
     ]);
+  });
+});
+
+test("language profile: a Cargo.toml project with no rust.md import warns with the exact line", async () => {
+  await withScratch((scratch) => {
+    const verifier = profileFindings(scratch, "", { "Cargo.toml": '[package]\nname = "demo"\n' });
+    assert.deepEqual(
+      of(verifier, "agents.language-profile").filter(([, , message]) => message.includes("rust.md")),
+      [
+        [
+          "warn",
+          "AGENTS.md",
+          "AGENTS.md imports no rust.md language profile, though Cargo.toml names the project's language",
+          "Add the line @_aitna/.akmon/profiles/rust.md to the AGENTS.md akmon block, right after the _common.md import.",
+        ],
+      ],
+    );
   });
 });
 

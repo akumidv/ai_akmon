@@ -1327,9 +1327,13 @@ test("run as a process the stdout is the in-process stdout, and sync's lines com
 
 test("the detected profiles follow the flags and the manifests, python first, none for an unknown language", () => {
   assert.deepEqual(detectedProfiles(project(), undefined, undefined), []);
-  assert.deepEqual(detectedProfiles(project(), "custom", "rust"), []);
+  assert.deepEqual(detectedProfiles(project(), "custom", "cobol"), []);
   assert.deepEqual(detectedProfiles(project(), "package", "python"), ["python.md"]);
   assert.deepEqual(detectedProfiles(project(), undefined, "TypeScript"), ["js.md"]);
+  assert.deepEqual(detectedProfiles(project(), "custom", "rust"), ["rust.md"]);
+  assert.deepEqual(detectedProfiles(project({ "Cargo.toml": '[package]\nname = "demo"\n' }), undefined, undefined), [
+    "rust.md",
+  ]);
   assert.deepEqual(detectedProfiles(project({ "package.json": "{}" }), undefined, undefined), ["js.md"]);
   assert.deepEqual(detectedProfiles(project({ "package.json": "{}", "pyproject.toml": "[project]\n" }), "", ""), [
     "python.md",

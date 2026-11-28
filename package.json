@@ -25,6 +25,7 @@
     "./tools/park/park": "./js/tools/park/park.mjs",
     "./tools/release/release_check": "./js/tools/release/release_check.mjs",
     "./tools/spec": "./js/tools/spec.mjs",
+    "./tools/task": "./js/tools/task.mjs",
     "./tools/tasks/archive": "./js/tools/tasks/archive.mjs"
   },
   "files": [

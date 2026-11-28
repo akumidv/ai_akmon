@@ -256,6 +256,7 @@ def test_every_inline_disable_is_narrow_and_never_names_a_size_rule():
         ("js/common/always_loaded.mjs", "no-control-regex"),
         ("js/common/findings.mjs", "no-control-regex"),
         ("js/common/pyjson.mjs", "no-control-regex"),
+        ("js/common/session_digest.mjs", "no-control-regex"),
     }
     assert len(directives) == len(waivers)
 

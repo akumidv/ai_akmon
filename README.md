@@ -174,7 +174,7 @@ tracked as **N1** in [meta/TASKS.md](https://github.com/akumidv/ai_akmon/blob/ma
 | [agents/](agents/) | the agent definitions: `development` · `learning` · `release` (the learning and release agents define their `learn` and `release` modes there) |
 | [pipelines/](pipelines/) | how each role works: review-flow · design-flow · code-flow · pre-commit · release · tasks · knowledge-lookup · the learn loop |
 | [guardrails/](guardrails/) | always-on hard rules for every project (`_common`) |
-| [profiles/](profiles/) | always-on language and environment profiles (`python`, `python-stdlib`, `js`), the checkable rules as standard linter configurations (`ruff.toml`, `oxlint.json`), and opt-in domain rules (`quant`, …) |
+| [profiles/](profiles/) | always-on language and environment profiles (`python`, `python-stdlib`, `js`, `rust`), the checkable rules as standard linter configurations (`ruff.toml`, `oxlint.json`, `rust-lints.toml`), and opt-in domain rules (`quant`, …) |
 | [skills/](skills/) | shared know-how any consuming project can use |
 | [tools/](tools/) | executable mechanics: model routing (registry · init · gate-pack · coverage map · second opinion), tasks, release checks — run as `akmon tool <path>` |
 | [hooks/](hooks/) | the forcing functions — vendor-wired session/pre-tool guards (commit guard, analysis guard, delegation log + nudge, model routing) — [hooks/README.md](hooks/README.md) |

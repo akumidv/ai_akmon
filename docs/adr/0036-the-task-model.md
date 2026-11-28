@@ -1,8 +1,9 @@
 # 0036 — The task model: one id, one label vocabulary, the tracker as the record
 
-- **Status:** Accepted for **D01–D06**. The owner answered each code in session under task A94:
+- **Status:** Accepted for **D01–D07**. The owner answered each code in session under task A94:
   D-TASK-ID (a) with the short key for the project's own repository, D-TASK-RESOURCE (a), D-TASK-LABELS (a),
-  D-TASK-CANONICAL (a), D-A94-TRUNK (a), D-A94-GH-CLIENT (a) with adapters registrable from outside.
+  D-TASK-CANONICAL (a), D-A94-TRUNK (a), D-A94-GH-CLIENT (a) with adapters registrable from outside,
+  D-A94-STATUS-LABELS (a).
 - **Owner:** akuminov@gmail.com
 - **Amends:** [0034/D08](0034-work-orchestration.md) (the label vocabulary of an evaluation row).
 - **Relates:** [decision traces](../design/work-orchestration/decision-traces.md) (`metis`, A88) ·
@@ -81,6 +82,15 @@ another kind from outside, by naming it in the resource's declaration, without a
 talks to the REST API through the standard library, with the token read from the variable `token_env` names. An
 unknown kind fails, naming the kinds registered and how to register one.
 
+### D07 — A tracker's labels for `blocked` and `deferred` are declared, with defaults
+
+`Decision-ID: ADR-0036/D07`
+
+A tracker with no state of its own for `blocked` or `deferred` marks it with a label. The resource's declaration
+names the label — `blocked_label`, `deferred_label` — and an absent key means a label of the same name, `blocked` or
+`deferred`. An open issue with neither label is `active`; a closed one is `done`. An open issue with both labels is
+`blocked`.
+
 ## Rejected alternatives
 
 - **Joining only through `call_id`** (D-TASK-ID (b)): `metis`'s schema would stay, but a task's outcome would have
@@ -96,6 +106,9 @@ unknown kind fails, naming the kinds registered and how to register one.
 - **The `gh` command as the GitHub client** (D-A94-GH-CLIENT (b)): less code, but an install and a sign-in on every
   machine, and no pattern for the next tracker.
 - **A fixed set of adapters inside akmon:** every new tracker would wait for an akmon release.
+- **Fixed label names** (D-A94-STATUS-LABELS (c)): projects name their labels differently.
+- **The keys without defaults** (D-A94-STATUS-LABELS (b)): until a project sets them, `blocked` and `deferred` never
+  arrive from the tracker.
 
 ## Reconsider when
 

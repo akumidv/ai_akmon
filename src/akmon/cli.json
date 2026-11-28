@@ -27,6 +27,7 @@
     "park/park",
     "release/release_check",
     "spec",
+    "task",
     "tasks/archive"
   ]
 }

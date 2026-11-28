@@ -1,0 +1,24 @@
+id = "tools/task-check-ok"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:task"]
+
+# A backlog task whose detail file holds Goal, Scope and Done when follows the contract in `task` mode.
+
+[fixture]
+attach = "none"
+git = false
+
+[fixture.files]
+"_aitna/.akmon.toml" = ""
+"_aitna/TASKS.md" = "# Tasks\n\n- A1 · the described task · active · build the thing · [detail](tasks/A1-thing.md)\n"
+"_aitna/tasks/A1-thing.md" = "## Goal\n\nBuild the thing.\n\n## Scope\n\nOwns tools/x.py.\n\n## Done when\n\n- `uv run pytest -q → exit 0`\n"
+
+[run]
+tool = "task"
+argv = ["check", "local:A1", "--root", "."]
+
+[expected]
+exit = 0
+stderr = ""
+stdout = "local:A1: the description follows the contract in task mode\n"

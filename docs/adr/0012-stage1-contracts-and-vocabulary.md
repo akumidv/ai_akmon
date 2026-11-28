@@ -447,6 +447,17 @@ Each scope must satisfy both inclusive dimensions. Decimal bytes are normative: 
 > | consumer total | `≤724 lines` and `≤44,500 bytes` | `verify.py`: warn; exit 1 under `--strict` only |
 >
 > The consumer pair keeps its construction: the shipped pair plus 250 lines / 13,000 bytes.
+>
+> **Amendment — D-RUST-PROFILE, owner decision: the Rust profile ships at its full length.** The shipped
+> scope counts the largest language profile, and `profiles/rust.md` (104 lines) is now larger than
+> `python.md`; the owner keeps it whole and trims it separately, since only a Rust project imports it. The
+> shipped population measures 498 lines and 33,604 bytes; the caps keep the same headroom and
+> construction:
+>
+> | scope | inclusive cap | checker and result |
+> |---|---|---|
+> | akmon-shipped | `≤502 lines` and `≤33,900 bytes` | `self_ci`: error |
+> | consumer total | `≤752 lines` and `≤46,900 bytes` | `verify.py`: warn; exit 1 under `--strict` only |
 
 Both checks emit the exact stable code `caps.always-loaded`. Their target distinguishes the scope,
 and the diagnostic reports that scope's measured line and byte counts beside both caps. Enforcement

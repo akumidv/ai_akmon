@@ -2935,6 +2935,17 @@ def test_quoted_profile_import_is_not_an_import(tmp_path):
     )
 
 
+def test_a_cargo_manifest_without_the_rust_import_warns_with_the_line(tmp_path):
+    root = _package_root(tmp_path, "")
+    _write(root / "Cargo.toml", '[package]\nname = "demo"\n')
+    findings = [finding for finding in _profile_findings(root) if finding.code == "agents.language-profile"]
+    assert [finding.severity for finding in findings] == ["warn"]
+    assert findings[0].message == (
+        "AGENTS.md imports no rust.md language profile, though Cargo.toml names the project's language"
+    )
+    assert "Add the line @_aitna/.akmon/profiles/rust.md " in findings[0].fix
+
+
 def test_language_profile_from_the_record_warns_with_the_package_line(tmp_path):
     root = _package_root(tmp_path, "", archetype="service/typescript")
     findings = [finding for finding in _profile_findings(root) if finding.code == "agents.language-profile"]
@@ -2958,7 +2969,7 @@ def test_both_manifests_want_both_profiles(tmp_path):
 
 
 def test_unknown_language_wants_no_profile(tmp_path):
-    root = _package_root(tmp_path, "", archetype="custom/rust")
+    root = _package_root(tmp_path, "", archetype="custom/cobol")
     assert {f.severity for f in _profile_findings(root)} == {"ok"}
 
 

@@ -81,7 +81,7 @@ expected_json = '"consumer-total"'
 id = "vocab/caps"
 fn = "caps"
 args_json = '[]'
-expected_json = '{"akmon-shipped": {"lines": 474, "bytes": 31500}, "consumer-total": {"lines": 724, "bytes": 44500}}'
+expected_json = '{"akmon-shipped": {"lines": 502, "bytes": 33900}, "consumer-total": {"lines": 752, "bytes": 46900}}'
 
 [[case]]
 id = "vocab/severity"

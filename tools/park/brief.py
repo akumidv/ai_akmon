@@ -16,6 +16,9 @@ misses a section, and the contract's own rules besides:
 - a report's Accept-when is a table with a status and a test column, and every out-of-scope finding names
   its route (later stage, separate task, rejected).
 
+A brief's rules are the ``brief`` mode of the shared contract check, ``tools/tasks/task_check.py``: ``park`` and
+``task`` run one code path, and the contract's texts live in ``tools/tasks/task_check.json``.
+
 Every problem is one line; the command exits 1 when there is any. Reads only; stdlib-only, and nothing
 happens at import time.
 
@@ -33,21 +36,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tasks"))
 
 import park
+import task_check
+import task_model
 
 from common import jsondata
 
-_SECTION_PREFIX = "## "
-_BULLET = re.compile(r"^[-*]\s+")
-_CHECKPOINT_PATH = re.compile(r"checkpoint[^\n]*\.md", re.IGNORECASE)
-_PIN = re.compile(r"^(.+)@[0-9a-f]{7,40}$")
-_URL = re.compile(r"^https?://")
-_OPEN_ITEM = re.compile(r"^(D-[A-Za-z0-9][A-Za-z0-9_-]*):\s*(.+)$")
-_NUMBERED = re.compile(r"^[0-9]+[.)]\s+\S")
-_ARROW = re.compile(r"(?:→|->)\s*[^\s`]")
 _SEPARATOR_ROW = re.compile(r"^\|?\s*:?-{3,}")
-_PART_SEPARATOR = " — "
 
 
 class BriefError(park.ParkError):
@@ -59,135 +56,35 @@ class BriefError(park.ParkError):
 
 
 def _texts() -> dict:
-    """The tool's texts (``brief.json``), read on the call that needs them."""
-    return jsondata.read(Path(__file__).parent / "brief.json")
+    """The tool's texts (``brief.json``) and the shared contract's under ``contract``, read per call."""
+    return {**jsondata.read(Path(__file__).parent / "brief.json"), "contract": task_check.contract_texts()}
 
 
 def _problem(texts: Mapping, rule: str, **values: object) -> str:
     return jsondata.fill(texts["problems"][rule], {name: str(value) for name, value in values.items()})
 
 
-def _sections(text: str) -> list[tuple[str, list[str]]]:
-    """The ``## `` sections of ``text`` in file order, each with its non-blank lines."""
-    found: list[tuple[str, list[str]]] = []
-    for line in text.replace("\r\n", "\n").split("\n"):
-        if line.startswith(_SECTION_PREFIX):
-            found.append((line[len(_SECTION_PREFIX) :].strip(), []))
-        elif found and line.strip():
-            found[-1][1].append(line.rstrip())
-    return found
-
-
-def _present(sections: Sequence[tuple[str, list[str]]]) -> dict[str, list[str]]:
-    """The non-empty sections by lower-cased name; a repeated heading counts once, the first."""
-    present: dict[str, list[str]] = {}
-    for name, lines in sections:
-        if lines:
-            present.setdefault(name.lower(), lines)
-    return present
-
-
-def _items(lines: Sequence[str]) -> list[str]:
-    """The items of a section: one per line without its bullet; an indented line continues the item above."""
-    items: list[str] = []
-    for line in lines:
-        if line[0] in " \t" and items:
-            items[-1] = f"{items[-1]} {line.strip()}"
-        else:
-            items.append(_BULLET.sub("", line.strip()))
-    return items
-
-
-def _is_none(items: Sequence[str], texts: Mapping) -> bool:
-    return len(items) == 1 and items[0].rstrip(".").lower() in texts["none_words"]
-
-
-def _missing(present: Mapping[str, list[str]], required: Sequence[str], texts: Mapping) -> list[str]:
+def _missing(present: Mapping[str, object], required: Sequence[str], texts: Mapping) -> list[str]:
     order = ", ".join(required)
     return [
         _problem(texts, "missing_section", name=name, order=order) for name in required if name.lower() not in present
     ]
 
 
-def _out_of_order(sections: Sequence[tuple[str, list[str]]], required: Sequence[str], texts: Mapping) -> list[str]:
-    ranks = {name.lower(): index for index, name in enumerate(required)}
-    seen = [ranks[name.lower()] for name, lines in sections if lines and name.lower() in ranks]
-    return [] if seen == sorted(seen) else [_problem(texts, "section_order", order=", ".join(required))]
-
-
-def _source_problems(item: str, root: Path, texts: Mapping) -> list[str]:
-    spelled = re.match(r"^`([^`]+)`", item)
-    reference = (spelled.group(1) if spelled else item).split()[0]
-    pin = _PIN.match(reference)
-    path = pin.group(1) if pin else reference
-    statuses = texts["source_statuses"]
-    stated = any(re.search(rf"\b{re.escape(word)}\b", item.lower()) for word in statuses)
-    problems = []
-    if not pin and not stated:
-        problems.append(_problem(texts, "source_status", source=reference, statuses=", ".join(statuses)))
-    if _URL.match(path):
-        return problems
-    if path.startswith("/"):
-        problems.append(_problem(texts, "source_absolute", source=reference))
-    elif not (root / path).exists():
-        problems.append(_problem(texts, "source_missing", source=reference, path=path))
-    return problems
-
-
-def _open_problems(item: str, texts: Mapping) -> list[str]:
-    match = _OPEN_ITEM.match(item)
-    if match is None:
-        return [_problem(texts, "open_shape", item=item)]
-    parts = [part.strip() for part in match.group(2).split(_PART_SEPARATOR)]
-    if len(parts) < 2 or not parts[1]:  # noqa: PLR2004 — the question, who answers, the default
-        return [_problem(texts, "open_default", code=match.group(1), part=texts["parts"]["who_and_default"])]
-    if len(parts) < 3 or not parts[2]:  # noqa: PLR2004
-        return [_problem(texts, "open_default", code=match.group(1), part=texts["parts"]["default"])]
-    return []
-
-
-def _gate_problems(item: str, texts: Mapping) -> list[str]:
-    if not item.startswith("`") or _ARROW.search(item):
-        return []
-    return [_problem(texts, "gate_expected", gate=item)]
-
-
-def _brief_section_problems(present: Mapping[str, list[str]], root: Path, texts: Mapping) -> list[str]:
-    names = texts["sections"]
-    problems: list[str] = []
-    scope = present.get(names["scope"].lower())
-    if scope is not None and not _CHECKPOINT_PATH.search("\n".join(scope)):
-        problems.append(_problem(texts, "scope_checkpoint"))
-    for name, check in (
-        (names["sources"], lambda item: _source_problems(item, root, texts)),
-        (names["open"], lambda item: _open_problems(item, texts)),
-        (names["done_when"], lambda item: _gate_problems(item, texts)),
-    ):
-        items = _items(present.get(name.lower(), []))
-        if not _is_none(items, texts):
-            problems.extend(problem for item in items for problem in check(item))
-    steps = present.get(names["do"].lower())
-    if steps is not None and not any(_NUMBERED.match(line.strip()) for line in steps):
-        problems.append(_problem(texts, "do_numbered"))
-    return problems
-
-
 def check_brief(text: str, root: Path, texts: Mapping) -> None:
     """Refuse a brief that breaks the contract of design §3.7; ``root`` resolves its sources' paths.
+
+    The rules live in the shared contract check (``tools/tasks/task_check.py``), run in its ``brief`` mode.
 
     Raises:
         BriefError: one problem for each missing or empty section, misplaced order, source without its
             status or pin or whose path does not exist, Open item without its default, gate without its
             expected result, Scope without a checkpoint path, and Do without a numbered step.
     """
-    required = texts["brief_sections"]
-    sections = _sections(text)
-    present = _present(sections)
-    problems = _missing(present, required, texts)
-    problems.extend(_out_of_order(sections, required, texts))
-    problems.extend(_brief_section_problems(present, root, texts))
-    if problems:
-        raise BriefError(problems)
+    try:
+        task_check.check(task_model.parse_sections(text), "brief", task_check.CheckContext(root), texts["contract"])
+    except task_check.ContractError as exc:
+        raise BriefError(exc.problems) from exc
 
 
 def _table_problem(lines: Sequence[str], texts: Mapping) -> list[str]:
@@ -213,7 +110,7 @@ def check_report(text: str, texts: Mapping) -> None:
         BriefError: one problem for each missing or empty section, an Accept-when with no table of
             criteria with a status and a test column, and each out-of-scope finding with no route.
     """
-    present = _present(_sections(text))
+    present = task_check.present_sections(task_model.parse_sections(text))
     problems = _missing(present, texts["report_sections"], texts)
     names = texts["sections"]
     criteria = present.get(names["accept_when"].lower())
@@ -221,8 +118,8 @@ def check_report(text: str, texts: Mapping) -> None:
         problems.extend(_table_problem(criteria, texts))
     findings = present.get(names["findings"].lower())
     if findings is not None:
-        items = _items(findings)
-        if not _is_none(items, texts):
+        items = task_check.section_items(findings)
+        if not task_check.is_none(items, texts["contract"]):
             problems.extend(_route_problems(items, texts))
     if problems:
         raise BriefError(problems)

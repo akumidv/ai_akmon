@@ -232,6 +232,15 @@
       "manifests": [
         "package.json"
       ]
+    },
+    {
+      "profile": "rust.md",
+      "languages": [
+        "rust"
+      ],
+      "manifests": [
+        "Cargo.toml"
+      ]
     }
   ],
   "ruff_configs": [

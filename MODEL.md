@@ -143,8 +143,9 @@ not its language. Full taxonomy + per-archetype checklists: [ARCHETYPES.md](ARCH
   project (`_common.md`).
 - **[profiles/](profiles/)** — language and environment profiles, **applied automatically**
   by the project's language and by where its code runs (`python.md`, `python-stdlib.md`,
-  `js.md`; the checkable rules are standard linter configurations — ruff's `ruff.toml` for
-  Python, oxlint's `oxlint.json` for JavaScript/TypeScript), and domain profiles **opt-in by
+  `js.md`, `rust.md`; the checkable rules are standard linter configurations — ruff's `ruff.toml` for
+  Python, oxlint's `oxlint.json` for JavaScript/TypeScript, and the lint tables of `rust-lints.toml`
+  that a Rust project copies into its `Cargo.toml`), and domain profiles **opt-in by
   need** (`quant.md`, …).
 
 ## 6. The learn loop (how the standard evolves)

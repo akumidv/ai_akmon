@@ -1,0 +1,58 @@
+{
+  "invocation": "akmon tool task",
+  "statuses": ["active", "blocked", "deferred", "done"],
+  "tracker_problems": {
+    "not_table": "is not a table",
+    "no_kind": "has no kind",
+    "not_strings": "holds a value that is not a string"
+  },
+  "record_file": ".akmon.toml",
+  "backlog_file": "TASKS.md",
+  "plan_file": "PLAN.md",
+  "adapter_factory": "create_adapter",
+  "github": {
+    "default_host": "github.com",
+    "api_host": "api.github.com",
+    "api_version": "2022-11-28",
+    "user_agent": "akmon-task",
+    "closed_state": "closed",
+    "bad_response_problem": "no title or state",
+    "timeout_seconds": 30,
+    "blocked_label_key": "blocked_label",
+    "deferred_label_key": "deferred_label",
+    "blocked_label_default": "blocked",
+    "deferred_label_default": "deferred"
+  },
+  "errors": {
+    "bad_id": "task id {{id}} is not '<resource>:<key>' → write it as local:A94 or github:134",
+    "undeclared_resource": "task id {{id}} names resource {{resource}}, which {{record}} does not declare → add a [trackers.{{resource}}] section with kind, url and token_env",
+    "bad_record": "{{record}} cannot be read: {{reason}} → fix the file",
+    "bad_tracker": "[trackers.{{resource}}] in {{record}} {{problem}} → write it as a table of strings: kind, url, token_env",
+    "unknown_kind": "[trackers.{{resource}}] has kind {{kind}}, which is not registered; registered kinds: {{kinds}} → register another by naming its module in the declaration, adapter = \"pkg.module\", a module that exposes create_adapter(resource, context)",
+    "adapter_import": "[trackers.{{resource}}] adapter {{module}} cannot be imported: {{reason}} → name a module the project can import",
+    "adapter_factory": "adapter module {{module}} of [trackers.{{resource}}] exposes no create_adapter → add create_adapter(resource, context) to it",
+    "no_token_env": "[trackers.{{resource}}] names no token_env → add token_env = \"<variable>\", the environment variable that holds the credential",
+    "missing_token": "environment variable {{variable}} is not set → export it with a token that can read {{url}}",
+    "no_backlog": "no backlog file {{path}} → run from a project that keeps its backlog there",
+    "unknown_id": "no task {{id}} in {{path}} → check the id, or the row is archived",
+    "bad_status": "task {{id}} has status {{status}} in {{path}}, not one of {{statuses}} → write one of them as the row's third field",
+    "unreadable": "{{path}} cannot be read: {{reason}} → check the path",
+    "bad_github_url": "[trackers.{{resource}}] url {{url}} is not https://<host>/<owner>/<repository> → write it so",
+    "bad_issue_key": "github task key {{key}} is not an issue number → write it as github:134",
+    "github_not_found": "no issue {{key}} in {{url}} → check the number, and that {{variable}} holds a token that can read the repository",
+    "github_refused": "GitHub refused the read of issue {{key}} (HTTP {{status}}) → check that {{variable}} holds a token that can read {{url}}",
+    "github_http": "GitHub answered {{api}} with HTTP {{status}} → check the address and the token",
+    "github_failed": "GitHub answered issue {{key}} with HTTP {{status}} → try again later",
+    "github_unreachable": "GitHub cannot be reached at {{api}}: {{reason}} → check the network",
+    "github_bad_response": "GitHub's answer for issue {{key}} is not an issue ({{problem}}) → read it again, and report it if it persists",
+    "spec_unreadable": "specification {{path}} of task {{id}} cannot be read: {{reason}} → link a specification file under the project root",
+    "no_project_root_dir": "--root {{path}} is not a directory"
+  },
+  "output": {
+    "check_ok": "{{id}}: the description follows the contract in {{mode}} mode",
+    "unknown_sections": "{{id}}: sections the contract does not know, not checked: {{names}}",
+    "refused": "{{id}}: {{problem}}",
+    "ready_mechanical": "{{id}}: ready — the mechanical half passed in {{mode}} mode",
+    "not_ready": "{{id}}: not ready — {{problem}}"
+  }
+}

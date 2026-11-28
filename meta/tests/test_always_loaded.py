@@ -276,7 +276,7 @@ def test_always_loaded_json_carries_the_ratchet():
     assert set(data) == {"block_heading", "scopes", "caps", "severity"}
     assert data["block_heading"] == "## Dev layer — akmon"
     assert data["scopes"] == ["akmon-shipped", "consumer-total"]
-    assert data["caps"]["akmon-shipped"] == {"lines": 474, "bytes": 31500}
+    assert data["caps"]["akmon-shipped"] == {"lines": 502, "bytes": 33900}
     assert data["severity"] == {"akmon-shipped": "error", "consumer-total": "warn"}
 
 

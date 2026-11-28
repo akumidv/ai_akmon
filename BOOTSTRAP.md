@@ -52,7 +52,7 @@ When the user asks "attach akmon", the agent:
    ```
 2. **Read** `_aitna/akmon/README.md` in full (now present).
 3. **Classify the project** ([ARCHETYPES.md](ARCHETYPES.md)): pick the **archetype ID** by
-   the contract it exposes and the **language**. Inspect `pyproject.toml` / `package.json`,
+   the contract it exposes and the **language**. Inspect `pyproject.toml` / `package.json` / `Cargo.toml`,
    any root `skills/`, the runtime entry points. Record the decision if a non-default
    language changes the contract.
 4. **Resolve guardrails + profiles** from the map in [ARCHETYPES.md](ARCHETYPES.md): the

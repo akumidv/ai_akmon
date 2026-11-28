@@ -184,7 +184,7 @@ Done when      a command or a check → the expected result
   every reference, resolved — one that does not resolve is searched for, and if it is not found the agent stops
   and asks.
 
-The check that enforces this waits for a measurement on real tasks (C229).
+`akmon tool task check <id>` checks a task against it in `portable` mode (see [the task model](../docs/design/work-orchestration/task-model.md) §3.2).
 
 ## Detail by reference (where things go)
 

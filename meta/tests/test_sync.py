@@ -996,7 +996,9 @@ def test_sync_data_file_error_propagates_uncaught(monkeypatch, tmp_path):
         (["python", "javascript"], ["python.md", "js.md"]),
         (["unclassified"], []),
         (["<archetype>/<language>"], []),
-        (["rust"], []),
+        (["rust"], ["rust.md"]),
+        (["service/Rust"], ["rust.md"]),
+        (["cobol"], []),
         ([], []),
     ],
 )
@@ -1011,6 +1013,13 @@ def test_language_profiles_read_the_manifests_python_first(tmp_path):
         sync.LanguageProfile("python.md", "pyproject.toml"),
         sync.LanguageProfile("js.md", "package.json"),
     ]
+
+
+def test_a_cargo_manifest_calls_for_the_rust_profile(tmp_path):
+    (tmp_path / "Cargo.toml").write_text('[package]\nname = "demo"\n', encoding="utf-8")
+    assert sync.language_profiles(tmp_path, []) == [sync.LanguageProfile("rust.md", "Cargo.toml")]
+    (tmp_path / "pyproject.toml").write_text("[project]\n", encoding="utf-8")
+    assert [found.profile for found in sync.language_profiles(tmp_path, [])] == ["python.md", "rust.md"]
 
 
 def test_language_profiles_name_the_manifest_over_the_language(tmp_path):

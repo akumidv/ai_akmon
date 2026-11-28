@@ -25,7 +25,7 @@
 "code:layout.vendored-leftover" = { ecosystem = "python", reason = "a vendored mount's leftover members, which differ per carrier fixture; the Node mount's side is cli/verify-node-vendored-leftover (C129)" }
 "code:check.ruff-without-python" = { ecosystem = "python", reason = "fires only with package.json and no Python files, which the Python native attach (a pyproject.toml pin) can never be; the mounted scenario covers it, cli/verify-node-ruff-without-python pins the Node side" }
 "code:attach.mount-ecosystem" = { ecosystem = "python", reason = "a mount the Python implementation runs in a project with no Python files (C129); the JavaScript verify refuses every Python record, so only the Python side emits it" }
-"code:agents.language-profile" = { ecosystem = "python", reason = "the profile a project calls for follows its carrier's manifest (pyproject.toml: python.md; package.json: js.md), so the same fixture names a different profile per ecosystem; the node scenarios pin the js.md side" }
+"code:agents.language-profile" = { ecosystem = "python", reason = "the profile a project calls for follows its carrier's manifest (pyproject.toml: python.md; package.json: js.md; Cargo.toml: rust.md), so the same fixture names a different profile per ecosystem; the node scenarios pin the js.md side" }
 
 # [exempt] — items no hermetic scenario can reach; each reason says why and where the item is
 # covered instead. An exempt item needs no scenario.

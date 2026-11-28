@@ -94,7 +94,7 @@ Three kinds of attachment:
 - **The common guardrail and the language profile — automatic by language.** Always applied;
   derived from the language, not chosen. Both are `@`-imported, so they load at session start:
   `akmon init` writes the import of each language it detects (a `pyproject.toml`, a
-  `package.json`, or `--language`), and `akmon verify` warns on a missing or unresolved one.
+  `package.json`, a `Cargo.toml`, or `--language`), and `akmon verify` warns on a missing or unresolved one.
 - **Environment profiles — automatic by where code runs.** Imported when some of the project's
   code runs in that environment; the project names those paths beside the import.
 - **Domain profiles — opt-in by need.** *Suggested* by archetype, attached only if the project
@@ -104,6 +104,7 @@ Three kinds of attachment:
 |---|---|
 | Python | [`_common`](guardrails/_common.md) guardrail + [`python`](profiles/python.md) profile |
 | JavaScript/TS | [`_common`](guardrails/_common.md) guardrail + [`js`](profiles/js.md) profile |
+| Rust | [`_common`](guardrails/_common.md) guardrail + [`rust`](profiles/rust.md) profile |
 | Mixed | `_common` + each present language's profile |
 | Other | `_common` + document the language's rules locally |
 

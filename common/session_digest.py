@@ -40,16 +40,25 @@ _DURATION_TAG = re.compile(r"<duration_ms>([0-9]+)</duration_ms>")
 _CODEX_COMMAND = re.compile(r'cmd\s*:\s*("(?:[^"\\]|\\.)*")')
 _DIGITS = re.compile(r"[0-9]+")
 _NOTIFICATION = "<task-notification>"
+_CACHE_SPLIT = ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens")
 
 
 @dataclass(frozen=True)
 class Price:
-    """The price of one model, in USD per million tokens."""
+    """The price of one model, in USD per million tokens.
+
+    ``cache_write`` is the 5-minute cache write, ``cache_write_1h`` the 1-hour one. ``long_prompt`` is the
+    tier a request falls into when its prompt (input, cache read and cache write tokens) exceeds
+    ``long_prompt_above`` tokens; a model with one price at every length carries neither.
+    """
 
     input: float
     output: float
     cache_read: float
     cache_write: float
+    cache_write_1h: float
+    long_prompt_above: int = 0
+    long_prompt: Price | None = None
 
 
 @dataclass(frozen=True)
@@ -185,7 +194,7 @@ def read_rules() -> Rules:
             tuple(codex["owner_skip_prefixes"]),
             codex["interrupt_reason"],
         ),
-        prices={name: Price(**row) for name, row in data["prices"]["models"].items()},
+        prices={name: _price_from(row) for name, row in data["prices"]["models"].items()},
         texts=data["rows"],
     )
 
@@ -230,6 +239,13 @@ def _matches(patterns: Sequence[re.Pattern[str]], command: str, rules: Rules) ->
     return any(pattern.match(segment) for segment in segments for pattern in patterns)
 
 
+def _price_from(row: Mapping[str, Any]) -> Price:
+    """A :class:`Price` from a ``session_digest.json`` price row, with its long-prompt tier when it has one."""
+    fields = {key: value for key, value in row.items() if key != "long_prompt"}
+    tier = row.get("long_prompt")
+    return Price(**fields, long_prompt=_price_from(tier) if tier is not None else None)
+
+
 def _price_of(model: str, rules: Rules) -> Price | None:
     """The price row of the longest declared model prefix of ``model``; ``None`` for a model not declared."""
     named = [name for name in rules.prices if model.startswith(name)]
@@ -237,17 +253,30 @@ def _price_of(model: str, rules: Rules) -> Price | None:
 
 
 def _cost_usd(usage: Mapping[str, Any], price: Price) -> float:
-    """What ``usage`` (a message's ``usage`` object) cost at ``price``."""
+    """What ``usage`` (a message's ``usage`` object) cost at ``price``, one request priced on its own.
 
-    def tokens(key: str) -> int:
-        value = usage.get(key)
+    A cache write is priced by the ``usage.cache_creation`` split into 5-minute and 1-hour tokens; a usage
+    without the split prices ``cache_creation_input_tokens`` at the 5-minute rate.
+    """
+
+    def tokens(source: Mapping[str, Any], key: str) -> int:
+        value = source.get(key)
         return value if isinstance(value, int) else 0
 
+    creation = usage.get("cache_creation")
+    if isinstance(creation, dict) and any(isinstance(creation.get(key), int) for key in _CACHE_SPLIT):
+        write_5m, write_1h = (tokens(creation, key) for key in _CACHE_SPLIT)
+    else:
+        write_5m, write_1h = tokens(usage, "cache_creation_input_tokens"), 0
+    prompt = tokens(usage, "input_tokens") + tokens(usage, "cache_read_input_tokens") + write_5m + write_1h
+    if price.long_prompt is not None and prompt > price.long_prompt_above:
+        price = price.long_prompt
     scaled = (
-        tokens("input_tokens") * price.input
-        + tokens("output_tokens") * price.output
-        + tokens("cache_read_input_tokens") * price.cache_read
-        + tokens("cache_creation_input_tokens") * price.cache_write
+        tokens(usage, "input_tokens") * price.input
+        + tokens(usage, "output_tokens") * price.output
+        + tokens(usage, "cache_read_input_tokens") * price.cache_read
+        + write_5m * price.cache_write
+        + write_1h * price.cache_write_1h
     )
     return scaled / _TOKENS_PER_MILLION
 

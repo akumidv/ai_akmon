@@ -37,14 +37,21 @@ const _DIGITS = /[0-9]+/g;
 // oxlint-disable-next-line no-control-regex -- the control characters are the line breaks Python's splitlines() knows
 const _LINE_BREAK = /\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/;
 const _NOTIFICATION = "<task-notification>";
+const _CACHE_SPLIT = ["ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens"];
 
 /**
- * The price of one model, in USD per million tokens.
+ * The price of one model, in USD per million tokens. `cache_write` is the 5-minute cache write,
+ * `cache_write_1h` the 1-hour one; `long_prompt` is the tier of a request whose prompt (input, cache
+ * read and cache write tokens) exceeds `long_prompt_above` tokens, absent for a model with one price at
+ * every length.
  * @typedef {object} Price
  * @property {number} input
  * @property {number} output
  * @property {number} cache_read
  * @property {number} cache_write
+ * @property {number} cache_write_1h
+ * @property {number} [long_prompt_above]
+ * @property {Price} [long_prompt]
  */
 
 /**
@@ -271,17 +278,29 @@ function _tokens(value) {
 }
 
 /**
- * What `usage` (a message's `usage` object) cost at `price`.
+ * What `usage` (a message's `usage` object) cost at `price`, one request priced on its own. A cache
+ * write is priced by the `usage.cache_creation` split into 5-minute and 1-hour tokens; a usage without
+ * the split prices `cache_creation_input_tokens` at the 5-minute rate.
  * @param {JsonObject} usage
  * @param {Price} price
  * @returns {number}
  */
 function _costUsd(usage, price) {
+  const creation = usage.cache_creation;
+  let write5m = _tokens(usage.cache_creation_input_tokens);
+  let write1h = 0;
+  if (_isObject(creation) && _CACHE_SPLIT.some((key) => Number.isInteger(creation[key]))) {
+    write5m = _tokens(creation[_CACHE_SPLIT[0]]);
+    write1h = _tokens(creation[_CACHE_SPLIT[1]]);
+  }
+  const prompt = _tokens(usage.input_tokens) + _tokens(usage.cache_read_input_tokens) + write5m + write1h;
+  const tier = price.long_prompt && prompt > (price.long_prompt_above ?? 0) ? price.long_prompt : price;
   const scaled =
-    _tokens(usage.input_tokens) * price.input +
-    _tokens(usage.output_tokens) * price.output +
-    _tokens(usage.cache_read_input_tokens) * price.cache_read +
-    _tokens(usage.cache_creation_input_tokens) * price.cache_write;
+    _tokens(usage.input_tokens) * tier.input +
+    _tokens(usage.output_tokens) * tier.output +
+    _tokens(usage.cache_read_input_tokens) * tier.cache_read +
+    write5m * tier.cache_write +
+    write1h * tier.cache_write_1h;
   return scaled / _TOKENS_PER_MILLION;
 }
 

@@ -54,7 +54,7 @@ test("the readers answer what the data file carries", () => {
   assert.equal(blockHeading(data), "## Dev layer — akmon");
   assert.equal(shipped(data), "akmon-shipped");
   assert.equal(consumer(data), "consumer-total");
-  assert.deepEqual(caps(data), { "akmon-shipped": new Cap(474, 31500), "consumer-total": new Cap(724, 44500) });
+  assert.deepEqual(caps(data), { "akmon-shipped": new Cap(502, 33900), "consumer-total": new Cap(752, 46900) });
   assert.deepEqual(severity(data), { "akmon-shipped": "error", "consumer-total": "warn" });
 });
 

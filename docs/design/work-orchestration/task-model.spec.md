@@ -2,7 +2,7 @@
 
 > **Stage: accepted.** Design: [task-model](task-model.md) · [ADR 0036](../../adr/0036-the-task-model.md). Notation:
 > [ADR 0023/D08](../../adr/0023-project-documents-layout.md). Every part ships with its node twin (ADR 0020,
-> D-A94-TWIN (b)), the GitHub adapter included; every `unit` test has its twin in `js/tools/task/task.test.mjs`.
+> D-A94-TWIN (b)), the GitHub adapter included; every `unit` test has its twin in `js/tools/tasks/task.test.mjs`.
 
 ### R1 — A task id names its resource, and the resource is declared · ADDED (ADR 0036/D01, D02) · A94.1
 

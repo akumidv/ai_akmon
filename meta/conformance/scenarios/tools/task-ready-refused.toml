@@ -1,0 +1,23 @@
+id = "tools/task-ready-refused"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:task"]
+
+# A task that fails the contract check is `not ready` with the check's problems, and nothing else is asked.
+
+[fixture]
+attach = "none"
+git = false
+
+[fixture.files]
+"_aitna/.akmon.toml" = ""
+"_aitna/TASKS.md" = "# Tasks\n\n- A2 · the bare task · active · only a goal\n"
+
+[run]
+tool = "task"
+argv = ["ready", "local:A2", "--root", "."]
+
+[expected]
+exit = 1
+stderr = "error: local:A2: not ready — section Scope is missing or empty → write it, in the order Goal, Sources, Scope, Out of scope, Working shape, Decided, Open, Do, Done when, Report\nerror: local:A2: not ready — section Done when is missing or empty → write it, in the order Goal, Sources, Scope, Out of scope, Working shape, Decided, Open, Do, Done when, Report\n"
+stdout = ""

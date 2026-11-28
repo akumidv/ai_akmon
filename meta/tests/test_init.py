@@ -409,8 +409,22 @@ def test_init_imports_both_profiles_python_first(tmp_path):
     assert _region("_aitna/akmon") + "@_aitna/akmon/profiles/python.md\n@_aitna/akmon/profiles/js.md\n" in text
 
 
+def test_init_imports_the_rust_profile_for_a_cargo_manifest(tmp_path, capsys):
+    _write(tmp_path / "Cargo.toml", '[package]\nname = "demo"\n')
+    assert _init_vendored(tmp_path, "--checks", "none") == 0
+    text = (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
+    assert _region("_aitna/akmon") + "@_aitna/akmon/profiles/rust.md\n" in text
+    assert "import the language profile" not in capsys.readouterr().out
+
+
+def test_init_imports_the_rust_profile_for_the_rust_language(tmp_path):
+    assert _init_vendored(tmp_path, "--archetype", "custom", "--language", "rust", "--checks", "none") == 0
+    text = (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
+    assert _region("_aitna/akmon") + "@_aitna/akmon/profiles/rust.md\n" in text
+
+
 def test_init_imports_no_profile_for_an_unknown_language(tmp_path, capsys):
-    assert _init_vendored(tmp_path, "--archetype", "custom", "--language", "rust") == 0
+    assert _init_vendored(tmp_path, "--archetype", "custom", "--language", "cobol") == 0
     text = (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
     sync_mod = cli._load_embedded_sync(_tree.embedded_tree_root())
     assert sync_mod.profile_imports(text) == []

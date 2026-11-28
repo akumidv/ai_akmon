@@ -115,6 +115,33 @@ test("rows carry the command, the roots, the scope and the harness range", () =>
   assert.ok(rows[3].includes("test runs = 3, 2 timed, wall time 15.5 s in total, longest 12.5 s"));
 });
 
+test("the price table follows the vendor's list: 5m/1h cache write, Fable 5.1 read, Opus 4/4.1, Haiku 5.5 long prompt", () => {
+  const base = join(FIXTURES, "pricing");
+  const lines = splitLines(fs.readFileSync(join(base, "pricing.jsonl"), "utf8"));
+  const digest = digestClaudeLines(
+    lines,
+    RULES,
+    (agentId) => splitLines(fs.readFileSync(join(base, "subagents", `agent-${agentId}.jsonl`), "utf8")),
+    "pricing",
+  );
+  assert.ok(digest.delegates.every((call) => call.priced));
+  const names = ["split", "fable51", "opus4", "opus41", "opus45", "haikuLong", "haikuEdge", "noSplit"];
+  const costs = Object.fromEntries(
+    digest.delegates.map((call, index) => [names[index], Math.round(call.costUsd * 1e8) / 1e8]),
+  );
+  // 10 in, 20 out, 1000 read, 2000 five-minute and 3000 one-hour write on Sonnet 5.5
+  assert.equal(costs.split, 0.01732);
+  // Fable 5.1: the cache read is 0.25, not 1.0
+  assert.equal(costs.fable51, 0.265);
+  // Opus 4 and 4.1 at 15 / 75, Opus 4.5 stays at 5 / 25
+  assert.deepEqual([costs.opus4, costs.opus41, costs.opus45], [0.039, 0.039, 0.013]);
+  // a Haiku 5.5 request of 131000 prompt tokens is in the long tier; one of exactly 100000 is not
+  assert.equal(costs.haikuLong, 0.01525);
+  assert.equal(costs.haikuEdge, 0.00349);
+  // no cache_creation split: cache_creation_input_tokens at the 5-minute rate
+  assert.equal(costs.noSplit, 0.0025);
+});
+
 test("splitLines is Python's splitlines", () => {
   assert.deepEqual(splitLines("a\nb\r\nc\u2028d\n"), ["a", "b", "c", "d"]);
   assert.deepEqual(splitLines(""), []);

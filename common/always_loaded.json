@@ -3,12 +3,12 @@
   "scopes": ["akmon-shipped", "consumer-total"],
   "caps": {
     "akmon-shipped": {
-      "lines": 474,
-      "bytes": 31500
+      "lines": 502,
+      "bytes": 33900
     },
     "consumer-total": {
-      "lines": 724,
-      "bytes": 44500
+      "lines": 752,
+      "bytes": 46900
     }
   },
   "severity": {

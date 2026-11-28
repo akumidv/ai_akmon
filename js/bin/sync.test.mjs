@@ -1406,7 +1406,9 @@ test("languageProfiles maps the named languages and reads the manifests, python 
   assert.deepEqual(names(["python", "javascript"]), ["python.md", "js.md"]);
   assert.deepEqual(names(["unclassified"]), []);
   assert.deepEqual(names(["<archetype>/<language>"]), []);
-  assert.deepEqual(names(["rust"]), []);
+  assert.deepEqual(names(["rust"]), ["rust.md"]);
+  assert.deepEqual(names(["service/Rust"]), ["rust.md"]);
+  assert.deepEqual(names(["cobol"]), []);
   assert.deepEqual(names([]), []);
   fs.writeFileSync(posix.join(scratch, "pyproject.toml"), "[project]\n");
   assert.deepEqual(languageProfiles(data, scratch, ["package/python", "javascript"]), [
@@ -1417,6 +1419,12 @@ test("languageProfiles maps the named languages and reads the manifests, python 
   assert.deepEqual(languageProfiles(data, scratch, []), [
     { profile: "python.md", source: "pyproject.toml" },
     { profile: "js.md", source: "package.json" },
+  ]);
+  fs.writeFileSync(posix.join(scratch, "Cargo.toml"), '[package]\nname = "demo"\n');
+  assert.deepEqual(languageProfiles(data, scratch, []), [
+    { profile: "python.md", source: "pyproject.toml" },
+    { profile: "js.md", source: "package.json" },
+    { profile: "rust.md", source: "Cargo.toml" },
   ]);
 });
 

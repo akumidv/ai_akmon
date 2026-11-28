@@ -1,0 +1,17 @@
+{
+  "url": "https://api.github.com/repos/example-owner/example-repo/issues/134",
+  "html_url": "https://github.com/example-owner/example-repo/issues/134",
+  "id": 1000000134,
+  "number": 134,
+  "title": "Reject a description with no Done when",
+  "user": {"login": "example-author", "type": "User"},
+  "labels": [
+    {"id": 1, "name": "task", "color": "0e8a16"}
+  ],
+  "state": "open",
+  "locked": false,
+  "assignees": [],
+  "comments": 0,
+  "author_association": "OWNER",
+  "body": "Spec: docs/design/task-model.spec.md\r\nScale: medium\r\n\r\n## Goal\r\n\r\nThe check refuses a task whose Done when is empty.\r\n\r\n## Scope\r\n\r\nOwns tools/task/task_check.py.\r\n\r\n## Done when\r\n\r\n- R2.1\r\n- `uv run pytest -q → exit 0`\r\n"
+}

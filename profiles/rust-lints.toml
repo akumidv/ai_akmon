@@ -1,0 +1,35 @@
+# akmon's Rust lint levels, as the two tables a project copies into its own Cargo.toml (or into
+# [workspace.lints] of a workspace root, where each member then sets `lints.workspace = true`).
+# Cargo cannot extend a file, so this one is a starting point, not a live import: the project
+# adjusts the copy in its manifest and never edits this file. Run with
+#   cargo clippy --all-targets -- -D warnings
+#
+# In a workspace root, rename the tables to [workspace.lints.rust] and [workspace.lints.clippy].
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny" # an `unsafe fn` body is not one big unsafe block: each operation is
+missing_docs = "warn"           # the public surface is documented
+unused_must_use = "deny"        # a dropped Result or guard is a bug
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[lints.clippy]
+# Groups first, at a lower priority, so the single lints below override them.
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+
+# Failure is returned, never panicked on: a library does not unwrap.
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+
+# Every `unsafe` block states its invariant in a `// SAFETY:` comment.
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "warn"
+
+# Leftovers that do not ship.
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+
+# A pedantic lint that mostly adds noise; the project turns more of them off here if it needs to.
+module_name_repetitions = "allow"
