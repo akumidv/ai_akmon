@@ -30,8 +30,9 @@ The owner's words, widened in three steps:
 | **B4 the decision module** — a separable module at the repository's root with its own request, response and configuration; points, a registry of models behind adapters, the journal, the review cycle, the stores | A88 | [decision-module](decision-module.md) | [spec](decision-module.spec.md) | B1's evaluation rows |
 | **B5 the specification — its lifecycle (explore → specify → review → implement → verify → land → merge), its scale, its notation and its shipped check** | A89 | [spec-notation](spec-notation.md) | [spec](spec-notation.spec.md) | — |
 | **B6 the pilot tool** — the offline input contract for a paired measurement, both halves | A90 | [pilot-tool](pilot-tool.md) | [spec](pilot-tool.spec.md) | B1's launch layer |
-| **B7 development efficiency** — every package of the other project's concept, adopted | A91 | §6 below until A91.1 writes its design | — | B2, B4 |
+| **B7 development efficiency** — every package of the other project's concept, adopted | A91 | [dev-efficiency](dev-efficiency.md) | [spec](dev-efficiency.spec.md) | B2, B4 |
 | **B8 peira — hypotheses tried before a design: a claim, a bar before the first measurement, a verdict kept even when it is no; three forms by scale; new projects start in the lemnos** | A92 | [peira](peira.md) | [spec](peira.spec.md) | B5's carriers (A89.2) |
+| **B9 the task model** — one record and one description contract over any tracker (local, GitHub, later GitLab and Jira); readiness judged before a task is taken; a task's events read back as outcomes | A94 | [task-model](task-model.md) | [spec](task-model.spec.md) | B1's evaluation rows, B4's points, B5's specification |
 | the decision points' tuning on real material | A84 | — | — | B4 |
 
 The track's own ergon is **A83**: it owns this file, the order of the blocks, and the other

@@ -110,6 +110,14 @@ recording it before agreement.
   **no dates** in design docs or ADRs (see [tasks](tasks.md) §No dates).
 - **Design backlog** — separate from the implementation backlog; same index format and the same
   no-dates rule ([tasks](tasks.md)).
+- **Sources** — a decision or design point taken from outside material (an article, a vendor
+  document) cites its source as a link in the documentation that records it, the design and the
+  ADR block; a point from the owner or the project's own work needs none. A backlog row points to
+  that record, or holds the link only until the record exists. A shipped artifact that applies the
+  point — a skill, a rule, a profile — carries no source link.
+- **Applied in** — the record of a decision names the artifact that applies it, and the artifact does not
+  link back: an ADR block or a design carries `Applied in: <path> § <section>` — a skill, a rule, a pipeline or a
+  check — and the artifact states the fact for its own reader. `verify` checks that the target exists (C230).
 
 ## Plans
 

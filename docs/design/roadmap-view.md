@@ -232,7 +232,7 @@ each a constraint and none a proof that a skill helps:
   and consumer-side guidance moved models less than guidance about the project itself (M83,
   confounded), so the evals include a case without the skill.
 
-Authoring principles carried into A58, on top of A56's eight points:
+Authoring principles carried into A58, on top of A56's twelve points:
 
 - **Minimal sufficiency** is the first criterion: a skill, a reference, a tool or a generated file
   exists because a concrete case needs it, never because it could be useful.
