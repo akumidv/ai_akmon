@@ -1,6 +1,6 @@
 # 0034 — Work orchestration: routing work to carriers, models and sessions, and learning from the return
 
-- **Status:** Accepted for **D01–D18**. The owner answered each code in session under task A83:
+- **Status:** Accepted for **D01–D19**. The owner answered each code in session under task A83:
   D-DISPATCH-NAME (a), D-DECISION-NAME (a), D-DECISION-SCOPE (b), D-DECISION-EXTERNAL (a),
   D-PILOT-TOOL (a), D-PILOT-RETURN (b), D-EVAL-SCOPE (b), D-A83-MERGE (a), D-A83-DECIDERS (b),
   D-A83-LEARN (b), D-A83-TRUNK (a), D-A83-A58 (a), D-A83-GATEWAY (a), D-TRUNK-OUTPUT (a) (D09), D-ORCH-STORE (a), D-ORCH-MESSAGING (a), D-ORCH-AUTO-VERIFY (c), D-B2-HOME (b),
@@ -9,7 +9,8 @@
   D-DM-NAME (a), D-DM-LEVELS (b), D-DM-LAYOUT (a) and D-DM-USERPATH (a) (D04, D13), and D-ORCH-ADR-HOME (a), which moved these
   blocks here from ADR 0030, where they had been drafted and never committed; D-A89-CARRIER (a) and
   D-A89-SCALE (a) (D17); D-HYP-NAME (a), D-HYP-FORMS (a), D-HYP-MATERIALS (a) and D-HYP-PARK (a) (D18); D-BRIEF-SHAPE (a) and
-  D-BRIEF-TRACKER (a) (D14, amended). The shapes stay design
+  D-BRIEF-TRACKER (a) (D14, amended); D-DM-PROMOTE-TEST (a), D-DM-NUMERIC-TEST (a),
+  D-DM-THRESHOLD-TEST (a), D-DM-REFIT-TEST (a) and D-DM-CALIBRATION-GUARD (a) (D19). The shapes stay design
   until they land; these blocks fix the choice and its reason.
 - **Owner:** akuminov@gmail.com
 - **Amends:** [0030/D04](0030-models-are-measured-by-one-method-and-ranked-per-role.md) (one bounded
@@ -148,6 +149,8 @@ automatic change is verified before it applies by the point's stakes: the holdou
 high-stakes point also a second opinion from another model family, whose disagreement turns the change
 into a proposal. Tuning real points is separate work.
 
+Superseded in part by [D19](#d19--a-change-is-judged-by-a-test-on-the-holdout-not-by-a-margin) (the margin).
+
 ### D12 — Live-session messaging is a measured carrier; a hand-over is a checkpoint and a report
 
 `Decision-ID: ADR-0034/D12`
@@ -256,6 +259,27 @@ ergon's `materials/`**, under the dotted folder git never holds ([0023/D07](0023
 [0028/D01](0028-park-and-resume-the-kit-and-the-dotted-layer.md)); what the probe showed is written into the
 committed `measurements/`. A parked hypothesis waits for an **event**, never a date. The design is
 [peira](../design/work-orchestration/peira.md).
+
+### D19 — A change is judged by a test on the holdout, not by a margin
+
+`Decision-ID: ADR-0034/D19` · supersedes [D11](#d11--the-module-learns-in-a-review-cycle-by-a-policy-per-point)
+only in "beats the champion by the point's margin".
+
+A change applies, or is proposed, only when a test on the paired answers of the champion and the change, over the
+same temporal holdout cases (one per artifact and point), finds it better. A new parameters version of the
+champion — a rebuilt index, refitted weights — is a challenger like any other and takes the same test; an applied
+version stands until the next review. A closed point uses the exact McNemar test, p < 0.05, with Holm's correction
+over the challengers of one review ([Dietterich, 1998](https://doi.org/10.1162/089976698300017197)). A numeric
+point uses a paired bootstrap of the error difference: the 95% interval lies below zero, and the seed is reported.
+Versions that never disagree propose nothing. For a decider that gives a probability, a paired bootstrap of the
+Brier difference guards an automatic change: an interval wholly above zero turns it into a proposal. A threshold
+change of the same decider is always proposed, never applied, with precision and recall and their intervals; the
+proposal names the option of a declared measure applied by `auto`. Cost and availability are still scored beside
+the test. The design is [decision-module](../design/work-orchestration/decision-module.md) §7.2.
+
+Rejected: a margin and a minimum count; a margin on top of the test; keeping a refit on its holdout score alone;
+the Wilcoxon signed-rank test; the Brier test as a second condition to win; DeLong's test of AUROC; thresholds
+applied automatically before A84.
 
 ## Consequences
 

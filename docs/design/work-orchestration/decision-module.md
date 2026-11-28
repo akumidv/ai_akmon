@@ -3,7 +3,8 @@
 > Block of the [work-orchestration track](README.md) · ergon **A88** · specification
 > [decision-module.spec.md](decision-module.spec.md) · decisions: [ADR 0034](../../adr/0034-work-orchestration.md)
 > D02 (the decision point), D04 (the levels of the material), D05 (the bundle), D10 (several deciders, the
-> rule always holds), D11 (the review cycle and its policy), D13 (a separable module with its own contract).
+> rule always holds), D11 (the review cycle and its policy), D13 (a separable module with its own contract), D19 (a
+> change is judged by a test, not a margin).
 > Tuning the real points is ergon [A84](README.md#the-blocks). Decisions recorded at the artifact where they are
 > made, supervision, the retrospective and replay on finished work: [decision-traces](decision-traces.md).
 >
@@ -477,22 +478,18 @@ parameters upward; the journal stores a hash** — unchanged from ADR 0034 D04, 
 | **D-DM-NAME** | (a) the module is named `metis`; its levels `doxa` and `episteme` (D-DM-LEVELS (b)) | ADR 0008, amendment "the reservoir gains metis (A88)" |
 | **D-DM-LAYOUT** | (a) `doxa` and `models` local, `points.toml` and `episteme` committed; accepted cases in `episteme` | ADR 0034/D04, §5 |
 | **D-DM-USERPATH** | (a) every host keeps its own stores; akmon's user level is `~/.local/share/akmon/metis/episteme/` | ADR 0034/D04, §5 |
-| **D-DM-PROMOTE-TEST** | (a) the exact McNemar test, `p < 0.05`, one case per artifact, Holm's correction over several challengers; no margin, no minimum count | §7.2; ADR 0034 block pending (§12) |
-| **D-DM-NUMERIC-TEST** | (a) a paired bootstrap of the error, the 95% interval below zero, the seed in the report | §7.2; ADR 0034 block pending (§12) |
-| **D-DM-REFIT-TEST** | (a) a new parameters version of the champion is a challenger and takes the same test, under `auto` and `propose` | §7.2; ADR 0034 block pending (§12) |
-| **D-DM-CALIBRATION-GUARD** | (a) a paired bootstrap of the Brier difference; an interval wholly above zero turns an `auto` change into a proposal | §7.2; ADR 0034 block pending (§12) |
-| **D-DM-THRESHOLD-TEST** | (a) a threshold change is always a proposal with precision and recall and their intervals; the proposal names option (b) — a declared measure applied by `auto` — each time a person reviews it | §7.2; ADR 0034 block pending (§12) |
+| **D-DM-PROMOTE-TEST** | (a) the exact McNemar test, `p < 0.05`, one case per artifact, Holm's correction over several challengers; no margin, no minimum count | §7.2; ADR 0034/D19 |
+| **D-DM-NUMERIC-TEST** | (a) a paired bootstrap of the error, the 95% interval below zero, the seed in the report | §7.2; ADR 0034/D19 |
+| **D-DM-REFIT-TEST** | (a) a new parameters version of the champion is a challenger and takes the same test, under `auto` and `propose` | §7.2; ADR 0034/D19 |
+| **D-DM-CALIBRATION-GUARD** | (a) a paired bootstrap of the Brier difference; an interval wholly above zero turns an `auto` change into a proposal | §7.2; ADR 0034/D19 |
+| **D-DM-THRESHOLD-TEST** | (a) a threshold change is always a proposal with precision and recall and their intervals; the proposal names option (b) — a declared measure applied by `auto` — each time a person reviews it | §7.2; ADR 0034/D19 |
 
 ## 12. Open — the owner's choices
 
-- **The ADR block for §7.2.** ADR 0034/D11 says a change applies when it "beats the champion by the point's
-  margin"; the five answers in §11 replace the margin with the test. A new block of ADR 0034, superseding that
-  part of D11 only, waits for the owner's acceptance of its text.
-
-The traces design records its own decisions ([decision-traces](decision-traces.md) §13).
+None for this design. The traces design records its own decisions ([decision-traces](decision-traces.md) §13).
 
 ## 13. Resume point
 
 **Written:** this target design; the [specification](decision-module.spec.md); ADR 0034 D02, D04, D05, D10, D11,
-D13. **Built:** nothing. **Not verified:** every scenario of the specification is specified, not green; no
+D13, D19. **Built:** nothing. **Not verified:** every scenario of the specification is specified, not green; no
 embedding or decision-model adapter is probed.
