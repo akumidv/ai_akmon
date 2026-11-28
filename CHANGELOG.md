@@ -227,6 +227,30 @@ they bump the pin. Convention ([ADR 0001](https://github.com/akumidv/ai_akmon/bl
   it holds, else its own name. Check: if you keep a `<AITNA_ROOT>/agents/learn/` charter, move its
   content to `agents/learning/README.md` and delete the directory; add the new `release/` and
   `learning/` charters by re-running `akmon init`.
+- **`akmon learn digest` — the cost counts of recorded sessions as measurement rows (A91.2).** It reads the
+  same sessions as `akmon learn sessions` (Claude Code transcripts and Codex sessions; `--all` for every one)
+  and prints, without writing, rows of compactions, interrupts, owner messages, test runs, stash and revert
+  commands, and delegate calls with their models, time, tokens, starting context and cost. Cost is priced at
+  the vendor's list prices kept as data in `common/session_digest.json`: a cache write is priced by its tier
+  (5 minutes or 1 hour, as the transcript records it), and a model with a long-prompt tier is priced per
+  request by its prompt's size.
+- **`akmon tool task check|ready` — a task read from its tracker and its description checked
+  ([ADR-0036](https://github.com/akumidv/ai_akmon/blob/main/docs/adr/0036-the-task-model.md)).**
+  A task is named `<resource>:<key>` (`local:A94`, `github:134`); `local` reads the backlog file, and a
+  project declares any other tracker in `<AITNA_ROOT>/.akmon.toml` as `[trackers.<resource>]` with `kind`,
+  `url` and `token_env`, the environment variable that holds the credential. GitHub is the one kind shipped,
+  read over REST; another is registered by naming its module, `adapter = "pkg.module"`. A tracker with no
+  state of its own for `blocked` or `deferred` marks it with a label, `blocked_label` and `deferred_label`,
+  by default `blocked` and `deferred`; an issue with both is `blocked`. `check` lists what the task's
+  description lacks against its contract; `ready` says whether the task can start. Check: nothing to do
+  until you declare a tracker; then export its token variable.
+- **The Rust language profile, `profiles/rust.md`, with `profiles/rust-lints.toml`.** `akmon init` and
+  `akmon sync` import it from `AGENTS.md` for a project with a `Cargo.toml` or a declared `rust` language;
+  Cargo cannot extend a file, so a project copies the lint tables (rustc and clippy, each annotated) into
+  its `Cargo.toml`, or `[workspace.lints]` of a workspace root, and adjusts them there. The
+  always-loaded caps grew to hold the largest language profile: 752 lines and 46,900 bytes for a consumer.
+  Check: a Rust project re-runs `akmon sync`; a project that pins the always-loaded caps in its own checks
+  raises them.
 
 ### Changed
 - **A final release requires an empty `## Unreleased` (C138).** `release_check --check` (both the

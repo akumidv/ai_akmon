@@ -90,9 +90,24 @@ ask's and the session's budget, and every skip SHALL be listed in the answer and
 - **R9.1 — self-graded evidence does not promote.** GIVEN a challenger that beats the champion only on `delegate`
   outcomes · WHEN the review runs · THEN no promotion is proposed, and the report names the label source.
   Test: `unit metis/tests/test_review.py::test_delegate_labels_do_not_promote`.
-- **R9.2 — a challenger that beats the champion on N gate-labelled holdout outcomes by the margin is proposed.** Test: `unit metis/tests/test_review.py::test_promotion_proposed`.
+- **R9.2 — a challenger the exact McNemar test finds better on the holdout is proposed** (design §7.2).
+  GIVEN a closed point whose champion and challenger differ on 10 gate-labelled holdout cases · WHEN the challenger
+  is right on 9 of them · THEN a promotion is proposed with `b = 9`, `c = 1` and the p-value; WHEN on 8 · THEN none
+  is. Test: `unit metis/tests/test_review.py::test_promotion_proposed`.
 - **R9.3 — a verifier the configuration trusts promotes; an untrusted one does not.** Test: `unit metis/tests/test_review.py::test_verifier_trust`.
 - **R9.4 — a numeric point is scored by error against the observed value.** Test: `unit metis/tests/test_review.py::test_numeric_scoring`.
+- **R9.5 — two versions that answer alike on every holdout case propose nothing.** GIVEN a challenger whose
+  answers equal the champion's on every case · WHEN the review runs · THEN no proposal is written and the report
+  says the versions never disagree. Test: `unit metis/tests/test_review.py::test_no_disagreement_no_proposal`.
+- **R9.6 — a numeric challenger is better when the bootstrap interval of its error difference lies below zero.**
+  GIVEN a seed in the configuration · WHEN the review runs twice · THEN both reports give the same interval, and a
+  proposal only when it lies below zero. Test: `unit metis/tests/test_review.py::test_numeric_bootstrap`.
+- **R9.7 — several challengers are corrected by Holm's method; one artifact counts once.** GIVEN two challengers
+  with raw p-values `0.03` and `0.04`, and a task that asked the point three times · WHEN the review runs · THEN
+  neither is proposed, and the task counts as one case. Test: `unit metis/tests/test_review.py::test_holm_and_one_case_per_artifact`.
+- **R9.8 — a refit of the champion takes the same test.** GIVEN a closed point whose champion is refitted in the
+  review, and the refit differs from the current version on 10 holdout cases · WHEN the refit is right on 8 of them
+  · THEN it is neither applied nor proposed, and the report gives `b = 8`, `c = 2` and the p-value. Test: `unit metis/tests/test_review.py::test_refit_is_a_challenger`.
 
 ### R10 — The policy decides apply or propose · ADDED · A88.3
 
@@ -104,6 +119,14 @@ ask's and the session's budget, and every skip SHALL be listed in the answer and
   GIVEN an `auto` point that beats its champion · WHEN its stakes are `low` · THEN the holdout gate alone decides;
   WHEN `high` · THEN a second opinion from another model family is also asked, and a disagreement turns the change
   into a proposal. Test: `unit metis/tests/test_review.py::test_auto_verify_by_stakes` (second opinion faked).
+- **R10.6 — a threshold change is always a proposal, and names the automatic option.** GIVEN an `auto` point and a
+  new threshold that raises precision and lowers recall · WHEN the review runs · THEN a proposal is written with
+  precision and recall at both thresholds and their 95% intervals, nothing is applied, and its last line names the
+  option of a declared measure applied by `auto`. Test: `unit metis/tests/test_review.py::test_threshold_always_proposes`.
+- **R10.7 — a worse calibration turns an automatic change into a proposal** (D-DM-CALIBRATION-GUARD (a)). GIVEN an
+  `auto` point whose challenger passes the test, and whose Brier difference has a 95% interval wholly above zero ·
+  WHEN the review runs · THEN nothing is applied, and a proposal is written that names the calibration; WHEN the
+  interval holds zero · THEN the change applies. Test: `unit metis/tests/test_review.py::test_calibration_guard`.
 
 ### R11 — The reminder is one line per session · ADDED · A88.3, A88.4
 

@@ -226,6 +226,9 @@ was labelled, and whether it is newer than the point's last applied parameters v
 - **Promotion and thresholds use only `owner` and `verifier` labels** on cases that are not `final-text`.
 - **A temporal holdout**: fitted on decisions before the last applied parameters version, scored on the ones
   after — the date of the last training is the split, not a filter on the side.
+- **One case per artifact and point in the holdout**, the latest labelled: several asks of one task are not
+  independent cases, and counted apart they make a test of a change too sure ([decision-module](decision-module.md)
+  §7.2).
 - **Retraining is proposed** when the new labelled cases since the last version pass the point's threshold, or the
   error on them rises (§7, step 4 of the module design).
 

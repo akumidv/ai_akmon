@@ -280,10 +280,10 @@ Learning is a cycle the developer controls: **accumulate → review → apply**.
    availability, never for accuracy or promotion.
 2. **Review** — `metis review [<point>]`: join the journal with its outcomes; keep only externally labelled
    outcomes (`owner`, `gate`, `verifier`) for promotion; split a holdout; fit the learnable models; score every
-   decider on the holdout — accuracy or error for numbers, calibration (Brier), coverage, cost, availability.
+   decider on the holdout — accuracy or error for numbers, calibration (Brier), coverage, cost, availability — and
+   test each change against the champion (§7.2).
 3. **Apply, by the point's policy.**
-   - `auto` — a challenger that beats the champion by the point's margin on at least N labelled outcomes is
-     **verified** before it applies: the **holdout gate always**, and for a point with `stakes = "high"` also a
+   - `auto` — a challenger the test of §7.2 finds better than the champion is **verified** before it applies: the **holdout gate always**, and for a point with `stakes = "high"` also a
      **second opinion from another model family** on the change and its numbers (D-ORCH-AUTO-VERIFY (c),
      ADR 0034/D11). Applied, it leaves one short notice: *point, old → new, the numbers*.
    - `propose` — the default and the only policy of a hand-written point: a proposal with an id is written; the
@@ -319,6 +319,43 @@ module lists them, and something outside it finds their outcomes later.
 
 The host writes its own labellers: akmon's label `review.finding_real` from whether a later commit changed the
 flagged lines, and `route.target` from the launch's evaluation row (A88.4, tuned in A84).
+
+### 7.2 The test — when a change beats the champion
+
+A change is judged on the paired answers of the champion and the change on the same holdout cases — the temporal
+holdout of [decision-traces](decision-traces.md) §10, one case per artifact and point. Two versions that answer
+alike on every case propose nothing. The test replaces a margin and a minimum count; cost and availability are
+still scored beside it (step 2), and the report gives them with the test.
+
+- **A refit of the champion is a challenger** (D-DM-REFIT-TEST (a)). A new parameters version of the same decider
+  — a rebuilt index, refitted weights, updated posteriors — takes the same test against the version it would
+  replace, under `auto` and `propose` alike; it is never kept on its holdout score alone. An applied version stands
+  until the next review; nothing applied is tested again after the fact.
+
+- **A closed point — a challenger against the champion: the exact McNemar test** (D-DM-PROMOTE-TEST (a)). `b` is
+  the count of cases only the challenger answered right, `c` of those only the champion did; the two-sided binomial
+  test of `b` among `b + c` at one half. The challenger is better when `b > c` and `p < 0.05`. Several challengers
+  in one review are corrected by Holm's method over their p-values. The fewest cases that can pass are six, all for
+  the challenger (`p = 0.031`); at ten, nine to one passes and eight to two does not (`p = 0.11`). This is how two
+  classifiers are compared on shared data ([Dietterich, 1998](https://doi.org/10.1162/089976698300017197)).
+- **A numeric point — a paired bootstrap of the error** (D-DM-NUMERIC-TEST (a)). The cases are resampled with
+  replacement, and each resample gives the mean of `|challenger − observed| − |champion − observed|`; the
+  challenger is better when the 95% interval of that mean lies below zero. The seed and the count of resamples are
+  in the report, so the interval reproduces.
+- **A threshold of the same decider — always a proposal, even on an `auto` point** (D-DM-THRESHOLD-TEST (a)).
+  Only the cases between the two thresholds change their answer. The proposal gives precision and recall at the
+  old and the new threshold, each change with its 95% paired bootstrap interval, and the developer chooses: which
+  of the two matters more is a judgement about the point, not a statistic. The proposal closes with one line naming
+  the alternative the developer may take instead: the point declares the measure it favours and a floor for the
+  other, and `auto` then applies a threshold whose interval for that measure lies above zero while the other stays
+  above its floor (A84).
+- **Calibration guards an automatic change** (D-DM-CALIBRATION-GUARD (a)). For a decider that gives a probability,
+  the report gives the paired bootstrap of the Brier score difference, challenger minus champion, with its 95%
+  interval. When the whole interval lies above zero — the challenger's probabilities are worse — `auto` does not
+  apply the change and writes a proposal instead, naming the calibration. The guard never makes a challenger
+  better: the test above alone does.
+- **When an `auto` point is tested.** Only when its material has passed its threshold (step 4): a holdout tested
+  again at every review until it passes would in time pass by chance.
 
 ## 8. Built inside akmon, separable from the first line
 
@@ -410,6 +447,19 @@ string — the code rules forbid import tricks, and it ties the module to the ho
 **Rules as data.** A rule is the point's floor and must hold where nothing else runs, including a bare interpreter.
 *Rejected:* rules as host callbacks.
 
+**A test instead of a margin.** A margin and a minimum count were two numbers nobody could ground, and on tens of
+labelled cases a margin lets a chance win through. The exact McNemar test sets its own minimum from the counts.
+*Rejected:* a margin on top of the test — on small holdouts it adds nothing and is one more number to tune; the
+Wilcoxon signed-rank test for a numeric point — a second procedure, and it compares the median error rather than
+the mean; a threshold applied automatically by a declared measure — the choice between precision and recall stays
+the developer's until A84 has the material; the proposal names that option every time. A refit takes the same test
+as any challenger: on tens of cases its gain is as likely noise. *Rejected:* keeping a refit on its holdout score
+alone. Calibration guards and does not decide: *rejected:* the Brier test as a second condition to win — two tests
+make a real gain harder to show and keep new models in shadow longer; Brier in the report only — a worse
+calibration would apply under `auto` unseen, while `stakes` and the closeness to the threshold read the
+probabilities; DeLong's test of AUROC — it compares the ranking over every threshold, while a closed point answers
+at one, whose change is already a proposal, and a rule or an LLM decider gives no score to rank.
+
 **Several deciders, ordered by cost, the rule always present; learning in a reviewed cycle; raw material local,
 parameters upward; the journal stores a hash** — unchanged from ADR 0034 D04, D10, D11.
 
@@ -427,10 +477,19 @@ parameters upward; the journal stores a hash** — unchanged from ADR 0034 D04, 
 | **D-DM-NAME** | (a) the module is named `metis`; its levels `doxa` and `episteme` (D-DM-LEVELS (b)) | ADR 0008, amendment "the reservoir gains metis (A88)" |
 | **D-DM-LAYOUT** | (a) `doxa` and `models` local, `points.toml` and `episteme` committed; accepted cases in `episteme` | ADR 0034/D04, §5 |
 | **D-DM-USERPATH** | (a) every host keeps its own stores; akmon's user level is `~/.local/share/akmon/metis/episteme/` | ADR 0034/D04, §5 |
+| **D-DM-PROMOTE-TEST** | (a) the exact McNemar test, `p < 0.05`, one case per artifact, Holm's correction over several challengers; no margin, no minimum count | §7.2; ADR 0034 block pending (§12) |
+| **D-DM-NUMERIC-TEST** | (a) a paired bootstrap of the error, the 95% interval below zero, the seed in the report | §7.2; ADR 0034 block pending (§12) |
+| **D-DM-REFIT-TEST** | (a) a new parameters version of the champion is a challenger and takes the same test, under `auto` and `propose` | §7.2; ADR 0034 block pending (§12) |
+| **D-DM-CALIBRATION-GUARD** | (a) a paired bootstrap of the Brier difference; an interval wholly above zero turns an `auto` change into a proposal | §7.2; ADR 0034 block pending (§12) |
+| **D-DM-THRESHOLD-TEST** | (a) a threshold change is always a proposal with precision and recall and their intervals; the proposal names option (b) — a declared measure applied by `auto` — each time a person reviews it | §7.2; ADR 0034 block pending (§12) |
 
 ## 12. Open — the owner's choices
 
-None; the traces design records its own decisions ([decision-traces](decision-traces.md) §13).
+- **The ADR block for §7.2.** ADR 0034/D11 says a change applies when it "beats the champion by the point's
+  margin"; the five answers in §11 replace the margin with the test. A new block of ADR 0034, superseding that
+  part of D11 only, waits for the owner's acceptance of its text.
+
+The traces design records its own decisions ([decision-traces](decision-traces.md) §13).
 
 ## 13. Resume point
 
