@@ -31,23 +31,54 @@ was designed and parked, and nothing of it is built. The two views are one tool.
 
 ## 3. The design
 
-### 3.1 One tool, two scopes, no model
+### 3.1 One tool, two verbs, no model
 
 `akmon tool roadmap` (C152's planned home, `tools/roadmap/`, with its JavaScript twin) reads files and
-git, and **calls no model**:
+git, and **calls no model**. It has two verbs:
 
-| Verb | Scope | Shows |
-|---|---|---|
-| `roadmap graph` | the backlog | the plan graph: hard and soft edges, the trunk to a goal, the frontier, unparsed rows ([roadmap-view](../roadmap-view.md)) |
-| `roadmap focus` | the backlog | the focus line *goal › now › next* |
-| `roadmap ergon <id>` | one ergon | the **roll-up**, §3.2 |
-| `roadmap sessions` | the checkout | every live checkpoint: session, harness, model, unit, worktree, state, next |
-| `roadmap gather <id>` | one ergon | the carry plan into its working branch, §3.4 |
-| `roadmap status` | the project | every active ergon's roll-up in one view, its athloses with their specification state, under the focus line (§3.6) |
-| `roadmap history [<id>]` | the project or one ergon | the working branch with a lane per job branch: where it forked, where main was merged into it, which commit carried it, what is still open (§3.6) |
+| Verb | Shows |
+|---|---|
+| `roadmap show` | one view of one scope, cut by a lens and by filters (below) |
+| `roadmap gather <id>` | the carry plan into its working branch, §3.4 |
 
-Every verb prints a view for the owner and takes `--json` for the orchestrator, and `--digest` for a
-fixed-size summary meant for a model's context. The owner's view is never injected into a context.
+`roadmap show` takes a scope, a lens, a depth, filters and a fold:
+
+- **scope**: `--goal`, `--task`, `--ergon` or `--athlos` names the root; with none, the whole checkout;
+- **lens**: `--lens tree|trunk|sessions|lanes|blockers` — `tree` is the roll-up of §3.2 and the project
+  status of §3.6, `trunk` the graph of §3.7, `lanes` the branch history of §3.6, `sessions` the live
+  checkpoints, `blockers` what holds a unit back;
+- **depth**: `--depth` cuts the tree at a level, e.g. `--depth athlos` or `--depth scenario`;
+- **filters**: `--harness`, `--state`, `--session`; the default fold is `--fold done`.
+
+The processing order is fixed:
+1. roots: the scope's nodes;
+2. closure: for a goal, upward through its hard predecessors; for a task, an ergon or an athlos, downward;
+3. session and harness filter;
+4. state filter;
+5. fold (`--fold done` by default: a carried athlos is one line, `✓ A85.1 ◆4f677c4`);
+6. depth cut;
+7. render.
+
+The **focus line** (*goal › now › next*) is the first line of `show`'s text output whenever the scope has
+a goal (`--goal`, or the whole checkout). It is not a lens, and there is no `roadmap focus` verb
+(D-A50-FOCUS-HOME, §7).
+
+**The state is read once, by park.** `park state` is the whole-checkout collector: athloses, their links,
+leases, checkpoints, branches, fork points and carry commits. It lives in a module of its own,
+`tools/park/state.py`, with its JavaScript twin `js/tools/park/state.mjs`, not inside `park.py`. A50.1 builds
+the collector; the roll-up of §3.2 is its first reader (D-A50-STATE-ATHLOS). `park worktrees` renders from the same
+collector, so no two commands can disagree about one fact. Roadmap adds the backlog, the specifications, the
+graph, the filters and the rendering on top of it.
+
+**One model, several renderers.** The model is the `--json` document: nodes, edges, lanes and sessions.
+Each renderer is a pure function of it and adds no fact:
+- **text** — the default, printed on every run except under `--json` and `--digest`; with `--html` or
+  `--open` the text is printed and the file is written as well;
+- `--digest` — a fixed-size summary meant for a model's context;
+- `--json` — for the orchestrator;
+- `--html [PATH]` — the interactive file, §3.7.
+
+The owner's view is never injected into a context; the digest is.
 
 ### 3.2 The roll-up of one ergon
 
@@ -76,8 +107,11 @@ stale: A85.3 lease older than its checkpoint by 3 sessions
   history read the carry commit from it.
 - **overlap** names the paths two live athloses both change — the parallel rule of the track README
   made visible before it becomes a merge conflict.
+- **binding** — the branch and worktree of an athlos are decided in this order: a live lease, then the branch
+  name (`_aitna/<id>-<name>.<n>`), then the athlos record. A disagreement between them is shown as `stale`.
+  `athlos_doc_for` stops recording the caller's current branch (D-A50-BINDING); the fix belongs to A50.1.
 - **stale** names a lease without a recent checkpoint, a checkpoint without a lease, a worktree no
-  athlos claims, a branch no worktree holds.
+  athlos claims, a branch no worktree holds, and a binding that disagrees (above).
 
 ### 3.3 What the records must carry — the storage requirements
 
@@ -117,13 +151,15 @@ stays, and the roll-up keeps showing it.
 ### 3.6 The project status and the history (D-A50-PROJECT-STATUS)
 
 The owner asks for the state of the project, not of one ergon: what was built, what is in flight, which
-specification each piece serves, and how the branches ran. Two verbs answer it, both read by code:
+specification each piece serves, and how the branches ran. Two lenses of `show` answer it, both read by code:
 
-- **`roadmap status`** — the focus line, then each active ergon's roll-up rows with one more column,
+- **status** — `roadmap show --lens tree` over the active ergons: the focus line, then each active ergon's
+  roll-up rows with one more column,
   **spec**: the athlos's scenarios counted from its steps and the specification that tags it — `done`
   (step checked, test exists), `failing` (step checked, test missing), `open` — as `9/9` or `3/7 (1
   failing)`, read through the specification check's own readers (`tools/spec.py`), never re-parsed.
-- **`roadmap history`** — the working branch as a line of commits, each job branch a lane under it:
+- **history** — `roadmap show --lens lanes`: the working branch as a line of commits, each job branch a
+  lane under it:
 
   ```
                cf6bd16  f3934cd  76fefa8  fb0a6ea  e3d083e  a3774fb  4f677c4
@@ -141,16 +177,63 @@ specification each piece serves, and how the branches ran. Two verbs answer it, 
   `--json` carries the branch, the commits and the specification state. A branch no athlos claims is a
   lane labelled with its branch name.
 
+**A deleted branch keeps its lane (D-A50-DELETED-LANE (b)).** A job branch is deleted only when its ergon
+closes. Its lane stays in the history with its carry commit, found by the athlos id in the commit subject
+(`A85.1: …`, the form the carries already use); its fork point is unknown and is shown as such. Nothing is
+recorded for it: the park records are not in git, so the history is read from git alone.
+
 Both are views for the owner and digests for the orchestrator (§3.1). The entry for a person is the
-skill of A50.4 — *project status*, *what is where*, *show the branches* — which routes to these verbs and
-owns no rule; the work is the tool's.
+skill of A50.4 — *project status*, *what is where*, *show the branches* — which routes to `roadmap show`
+and owns no rule; the work is the tool's.
 
 ### 3.5 How the head session uses it
 
-The orchestrator reads `roadmap ergon <id> --digest` at the start of a turn instead of recalling what
+The orchestrator reads `roadmap show --ergon <id> --digest` at the start of a turn instead of recalling what
 its stages did; a stage's report and checkpoint are what feed it. The whole track is debugged this
 way: the head session of A83 orchestrates the blocks B1–B7 as ergons, and every component is tried on
 the track itself first.
+
+### 3.7 Graph operations
+
+**Trunk.** The trunk of a goal is its closure over hard edges (`after`) only. Refinements are folded into
+their parent and are not drawn as a path of their own (`relates` and soft edges do not count).
+
+**Critical chain (D-A50-LENGTH (a)).** The critical chain is the longest sequential chain inside the trunk.
+Its length is the number of unfinished athloses on it; on a tie, the chain with more open scenarios wins.
+A task without an ergon weighs 1 and is marked `unplanned`. The length is a lower bound on the work left,
+not an estimate: there are no dates and no durations, and weighting by effort stays a later layer.
+
+**Practices.** The view borrows these, in short form:
+
+| Practice | What the view takes |
+|---|---|
+| WBS (work breakdown structure) | the tree goal → task → ergon → athlos → step → scenario → test; work with no plan is `unplanned` |
+| Critical path method | the longest chain, flagged `critical`, with unit weights only |
+| Rolling wave | planning depth may differ from branch to branch of the tree, and the difference is shown |
+| Kanban | unfinished work is the live leases; flow stages open → ready → working → ready-to-carry → carried |
+| Burn-up | the share of scenarios with a test, counted from tracked files (specifications and tests) over the carry commits, since the ergon records are not in git |
+| Stacked branches (Graphite, Sapling) | a branch grown from another job branch is shown; `gather` carries bottom-up |
+
+**The HTML view (D-A50-HTML (a)).** One self-contained file: no server, no CDN, the JSON model embedded.
+It is written to `.tmp/roadmap/<project>/roadmap.html` under the main checkout, where `<project>` is the name
+of the project's root directory, so every worktree of one project writes the same file and different projects
+never overwrite each other. Each run overwrites it, so a reload shows the new state. `--html PATH` overrides
+the path. It has four views:
+- a collapsible tree;
+- the trunk, with the critical chain highlighted;
+- the branch lanes of §3.6;
+- waves in place of a Gantt chart.
+
+**Why waves, not a Gantt chart.** A Gantt chart needs a time axis, and there is none: commit times mark
+moments, not durations, and say nothing about the future. The wave axis is ordinal. The past is ordered by
+the carry commits, then a line marks *now*, and the future is ordered by dependency waves. The axis is labelled
+"wave", never "time".
+
+**Display (D-A50-DISPLAY (a)).** `roadmap show --open` opens the file only through a display surface that a
+probe has verified; otherwise it prints the path and opens nothing. The default surface is set by
+`[roadmap].display` in `.akmon.toml`. The first surface to probe is VS Code, then `file://` through the browser
+tool of A82, partly measured (M240, M243). The model passes only the path, never the file's content, so the
+view stays out of its context. Until a surface is probed, `--open` prints the path.
 
 ## 4. Grounds
 
@@ -174,8 +257,9 @@ default; **D-A50-ERGON** (a) — the A50 ergon is the roadmap's one folder, the 
 ## 6. The trunk
 
 The track's trunk ends in this block: the roll-up lists the stage that ran on another harness — its
-harness, model, worktree and changed paths. So the first athlos here is `roadmap ergon` and
-`roadmap sessions`; the graph, the focus line and `gather` follow.
+harness, model, worktree and changed paths. The roll-up (`roadmap show --ergon <id>`) and the sessions lens come
+first as trunk inputs (A50.1). The first result is `roadmap show --goal A83 --depth athlos`, the first step of
+A50.2 (D-A50-FIRST (a)): the trunk, the frontier and the critical chain of A83. The focus line and `gather` follow.
 
 ## 7. Decisions taken
 
@@ -184,6 +268,19 @@ harness, model, worktree and changed paths. So the first athlos here is `roadmap
 | **D-B3-TOOL** | (a) one read-only tool `tools/roadmap/` for the graph and the roll-up, on park's readers | ADR 0034/D15 |
 | **D-B3-WORKING-BRANCH** | (a) the plan header's `branch` field, by default the owner's current branch | ADR 0034/D15 |
 | **D-A50-STATUS-SET** | (b) the athloses of the active ergon | [roadmap-view](../roadmap-view.md) |
-| **D-A50-PROJECT-STATUS** | the project view joins the roadmap, the roll-up, the specification state and the branch history: `roadmap status` and `roadmap history` in the tool, the A50.4 skill as the entry; carried is decided at the carry commit | §3.1, §3.2, §3.6 |
-| **D-HISTORY-WHERE** | (b) the branch history is a command, not a picture redrawn in chat: `roadmap history`, in the read-only tool by D-B3-TOOL | §3.6 |
+| **D-A50-PROJECT-STATUS** | the project view joins the roadmap, the roll-up, the specification state and the branch history: status and history are lenses of `roadmap show`, the A50.4 skill as the entry; carried is decided at the carry commit | §3.1, §3.2, §3.6 |
+| **D-HISTORY-WHERE** | (b) the branch history is a command, not a picture redrawn in chat: `roadmap show --lens lanes`, in the read-only tool by D-B3-TOOL | §3.6 |
 | **D-A50-ERGON** | (a) the A50 ergon is the roadmap's one folder | `meta/TASKS.md` A50 |
+| **D-A50-HISTORY-HOME** | (b) park owns the whole-checkout collector `park state` in its own module; `park worktrees` renders from it; roadmap adds the backlog, specifications, graph, filters and rendering | §3.1 |
+| **D-A50-VERBS** | (a) `roadmap show` with lenses, and `roadmap gather`; the former verbs are lenses of `show` or dropped | §3.1, §3.6 |
+| **D-A50-LENGTH** | (a) the critical chain is measured in unfinished athloses, ties by open scenarios; a task without an ergon weighs 1 and is `unplanned` | §3.7 |
+| **D-A50-BINDING** | (a) an athlos's branch: live lease, then branch name, then record; a disagreement shows `stale`; `athlos_doc_for` stops recording the caller's branch | §3.2 |
+| **D-A50-DELETED-LANE** | (b) a deleted branch's lane keeps its carry commit, found by the athlos id in the commit subject; fork point unknown; job branches deleted only when the ergon closes | §3.6 |
+| **D-A50-TEXT-ALWAYS** | (a) text is printed on every run except `--json` and `--digest`; with `--html` or `--open`, text and file both | §3.1 |
+| **D-A50-HTML** | (a) one self-contained HTML file with four views, written to `.tmp/roadmap/<project>/roadmap.html` and overwritten each run | §3.7 |
+| **D-A50-DISPLAY** | (a) `--open` only through a probed surface, else the path; `[roadmap].display` in `.akmon.toml`; VS Code first, then `file://` through A82's browser | §3.7 |
+| **D-A50-FIRST** | (a) the first result is `roadmap show --goal A83 --depth athlos`, the first step of A50.2 | §6 |
+| **D-A50-FOCUS-HOME** | (a) the focus line is the first line of `show`'s text output whenever the scope has a goal (`--goal`, or the whole checkout); no `roadmap focus` verb and no focus lens | §3.1, spec R7.2 |
+| **D-A50-STATE-ATHLOS** | (a) the `park state` collector (`tools/park/state.py` with its JavaScript twin `js/tools/park/state.mjs`) is built in A50.1; the roll-up is its first reader | §3.1, PLAN A50.1 |
+| **D-A50-TEST-NAMES** | (a) test file names stay as they are: they name the subject tested, not the command; no rename | spec test references |
+| **D-A50-STATUS-LENS** | (a) status is the `tree` lens over the active ergons; the A50.6 paths `tools/roadmap/`, `js/tools/roadmap/`, `meta/tests/test_roadmap_html.py` are confirmed | §3.6, PLAN A50.5, A50.6 |

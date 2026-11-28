@@ -498,9 +498,10 @@ in git (ADR 0028 D10).
   refuses while anything in the worktree is uncommitted, and the commits stay in the branch. A worktree
   gone with its branch kept says the work is finished and the branch is only a backup. The agent
   deletes the branch later — at a periodic check of finished tasks, on request, or when its task
-  closes — only when the work is carried **by content**: every path the branch changed since its
-  merge-base holds the same content in the owner's branch (a squash leaves the branch unmerged in
-  git's eyes, so `--merged` cannot say it) and no lease is live. A branch not carried is never
+  closes — only when the work is carried **by content**: `park worktrees <branch>` reads it as carried
+  at its carry commit (the design's [§3.2](work-orchestration/plan-view.md#32-the-roll-up-of-one-ergon))
+  and no lease is live (a squash leaves the branch unmerged in git's eyes, so `--merged` cannot say
+  it). A branch not carried is never
   deleted ([A63](../../meta/TASKS.md); `park worktrees` is the list that marks a worktree or a
   backup branch *removable*, and C190 builds it).
   **`park worktrees`** is that list (C190, D-C190-WORKTREES; output and states in

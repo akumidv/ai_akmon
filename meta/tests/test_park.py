@@ -2709,12 +2709,49 @@ def test_a_missing_branch_is_said_and_exits_one(world, capsys):
     assert (code, out) == (1, "nope: no such branch\n")
 
 
-def test_the_verdict_follows_the_content_after_the_owner_changes_a_carried_path_again(world, capsys):
+def test_the_verdict_stays_carried_after_the_owner_changes_a_carried_path_again(world, capsys):
     (world / "squashed.txt").write_text("changed again", encoding="utf-8")
     _git(world, "commit", "-am", "owner edits it")
     code, out = _worktrees_out(world, capsys, _athlos_branch(1))
+    assert code == 0
+    assert out.rstrip("\n").endswith(f"{_athlos_branch(1)}: carried")
+
+
+def _revert_carry(main: Path, number: int) -> None:
+    """The owner takes a carry out again: a revert commit of the squash that carried the branch."""
+    carry = _git(main, "log", "--format=%H", "--grep", f"^carry {number}$")
+    _git(main, "revert", "--no-edit", carry)
+
+
+def test_a_reverted_carry_is_not_removable_and_the_verdict_names_the_paths_with_exit_one(world, capsys):
+    _revert_carry(world, 1)
+    row = _world_rows(world)[_athlos_branch(1)]
+    assert (row.state, row.carried, row.removable, row.reverted) == (STATES["carried"], True, False, ("squashed.txt",))
+    code, out = _worktrees_out(world, capsys, _athlos_branch(1))
     assert code == 1
-    assert out.rstrip("\n").endswith(f"{_athlos_branch(1)}: not carried — squashed.txt")
+    assert out.rstrip("\n").split("\n")[-1] == (
+        f"{_athlos_branch(1)}: carried, but the owner's branch has put squashed.txt back to its content "
+        "before the branch, so it is not removable"
+    )
+    _, listing = _worktrees_out(world, capsys)
+    assert str(world / ".worktrees" / f"{ERGON_NAME}.1") not in listing.split("\n\n")[-1]
+
+
+def test_a_reverted_backup_branch_is_not_removed_either(world, capsys):
+    _revert_carry(world, 5)
+    row = _world_rows(world)[_athlos_branch(5)]
+    assert (row.state, row.removable, row.reverted) == (STATES["backup"], False, ("gone.txt",))
+    _, listing = _worktrees_out(world, capsys)
+    assert f"git branch -D {_athlos_branch(5)}" not in listing
+
+
+def test_a_carried_path_edited_to_another_content_stays_removable(world, capsys):
+    (world / "squashed.txt").write_text("changed again", encoding="utf-8")
+    _git(world, "commit", "-am", "owner edits it")
+    row = _world_rows(world)[_athlos_branch(1)]
+    assert (row.removable, row.reverted) == (True, ())
+    _, listing = _worktrees_out(world, capsys)
+    assert f"git worktree remove {world.resolve() / '.worktrees' / f'{ERGON_NAME}.1'}" in listing
 
 
 def test_worktrees_outside_a_repository_is_refused_in_one_line(project, capsys):
@@ -2766,6 +2803,159 @@ def test_an_athlos_branch_is_in_the_namespace_and_names_its_ergon_and_number(bra
     assert park.branch_unit(branch) == unit
 
 
+def _carry_repo(tmp_path: Path) -> Path:
+    """A repository on ``main`` with one base commit and an ``_aitna/`` branch ``work`` forked from it."""
+    main = tmp_path / "carry"
+    main.mkdir()
+    _git(main, "init", "-b", "main")
+    _commit_files(main, {"base.txt": "base"}, "base")
+    _git(main, "branch", "_aitna/C1-x.1")
+    return main
+
+
+def _head(main: Path) -> str:
+    return _git(main, "rev-parse", "HEAD")
+
+
+def test_carried_after_a_later_edit(tmp_path):
+    main = _carry_repo(tmp_path)
+    _git(main, "checkout", "_aitna/C1-x.1")
+    _commit_files(main, {"a.txt": "work a", "b.txt": "work b"}, "work")
+    tip = _head(main)
+    _git(main, "checkout", "main")
+    _git(main, "merge", "--squash", "_aitna/C1-x.1")
+    _git(main, "commit", "-m", "carry")
+    carry = _head(main)
+    _commit_files(main, {"unrelated.txt": "u"}, "unrelated")
+    _commit_files(main, {"a.txt": "edited after the carry"}, "later edit of a path the branch changed")
+    owner_tip = _head(main)
+    assert _git(main, "diff", "--name-only", tip, owner_tip).split() == ["a.txt", "unrelated.txt"]
+    assert park.carry_commit(main, owner_tip, tip) == carry
+    assert park.uncarried_paths(main, owner_tip, tip) == ()
+    row = _world_rows(main)["_aitna/C1-x.1"]
+    assert (row.carried, row.carry_commit, row.differing, row.state) == (True, carry, (), STATES["backup"])
+
+
+def test_a_branch_whose_content_never_matched_is_not_carried(tmp_path):
+    main = _carry_repo(tmp_path)
+    _git(main, "checkout", "_aitna/C1-x.1")
+    _commit_files(main, {"a.txt": "work a", "b.txt": "work b"}, "work")
+    tip = _head(main)
+    _git(main, "checkout", "main")
+    _commit_files(main, {"a.txt": "somebody else's a"}, "a different a")
+    _commit_files(main, {"b.txt": "work b"}, "only b alike")
+    owner_tip = _head(main)
+    assert park.carry_commit(main, owner_tip, tip) is None
+    assert park.uncarried_paths(main, owner_tip, tip) == ("a.txt",)
+
+
+def test_a_branch_that_merged_the_owners_branch_before_its_carry_is_carried(tmp_path):
+    main = _carry_repo(tmp_path)
+    _git(main, "checkout", "_aitna/C1-x.1")
+    _commit_files(main, {"a.txt": "work a"}, "work")
+    _git(main, "checkout", "main")
+    _commit_files(main, {"owner.txt": "owner"}, "owner moves on")
+    _git(main, "checkout", "_aitna/C1-x.1")
+    _git(main, "merge", "--no-ff", "-m", "bring main in", "main")
+    _commit_files(main, {"b.txt": "work b"}, "more work")
+    tip = _head(main)
+    _git(main, "checkout", "main")
+    _git(main, "merge", "--squash", "_aitna/C1-x.1")
+    _git(main, "commit", "-m", "carry")
+    carry = _head(main)
+    _commit_files(main, {"b.txt": "edited after the carry"}, "later edit")
+    assert park.carry_commit(main, _head(main), tip) == carry
+
+
+def test_a_branch_the_owner_contains_is_carried_at_its_tip_whatever_came_after(tmp_path):
+    main = _carry_repo(tmp_path)
+    _git(main, "checkout", "_aitna/C1-x.1")
+    _commit_files(main, {"a.txt": "work a"}, "work")
+    tip = _head(main)
+    _git(main, "checkout", "main")
+    _git(main, "merge", "--no-ff", "-m", "merge", "_aitna/C1-x.1")
+    _commit_files(main, {"a.txt": "edited after the merge"}, "later edit")
+    assert park.carry_commit(main, _head(main), tip) == tip
+    assert park.uncarried_paths(main, _head(main), tip) == ()
+
+
+def test_the_earliest_commit_that_held_the_content_is_the_carry_commit(tmp_path):
+    main = _carry_repo(tmp_path)
+    _git(main, "checkout", "_aitna/C1-x.1")
+    _commit_files(main, {"a.txt": "work a"}, "work")
+    tip = _head(main)
+    _git(main, "checkout", "main")
+    _git(main, "merge", "--squash", "_aitna/C1-x.1")
+    _git(main, "commit", "-m", "carry")
+    carry = _head(main)
+    _commit_files(main, {"a.txt": "other"}, "edit")
+    _commit_files(main, {"a.txt": "work a"}, "back to the carried content")
+    assert park.carry_commit(main, _head(main), tip) == carry
+
+
+def _squash_carry(main: Path, files: dict[str, str]) -> str:
+    """Commit ``files`` on the work branch, carry it into ``main`` by a squash; return the branch's tip."""
+    _git(main, "checkout", "_aitna/C1-x.1")
+    _commit_files(main, files, "work")
+    tip = _head(main)
+    _git(main, "checkout", "main")
+    _git(main, "merge", "--squash", "_aitna/C1-x.1")
+    _git(main, "commit", "-m", "carry")
+    return tip
+
+
+def test_a_carry_the_owner_reverted_is_still_carried_and_names_the_reverted_paths(tmp_path):
+    main = _carry_repo(tmp_path)
+    tip = _squash_carry(main, {"a.txt": "work a", "b.txt": "work b"})
+    carry = _head(main)
+    _git(main, "revert", "--no-edit", carry)
+    owner_tip = _head(main)
+    assert park.carry_commit(main, owner_tip, tip) == carry
+    assert park.reverted_paths(main, owner_tip, tip) == ("a.txt", "b.txt")
+    row = _world_rows(main)["_aitna/C1-x.1"]
+    assert (row.carried, row.state, row.removable, row.reverted) == (
+        True,
+        STATES["backup"],
+        False,
+        ("a.txt", "b.txt"),
+    )
+
+
+def test_only_the_paths_put_back_to_their_content_before_the_branch_are_reverted(tmp_path):
+    main = _carry_repo(tmp_path)
+    tip = _squash_carry(main, {"a.txt": "work a", "b.txt": "work b", "c.txt": "work c"})
+    (main / "a.txt").unlink()  # back to absent, as before the branch
+    (main / "b.txt").write_text("a different b", encoding="utf-8")  # another content, not a revert
+    _git(main, "add", "-A")
+    _git(main, "commit", "-m", "owner edits")
+    assert park.reverted_paths(main, _head(main), tip) == ("a.txt",)
+    assert _world_rows(main)["_aitna/C1-x.1"].removable is False
+
+
+def test_a_later_edit_to_another_content_keeps_the_carried_branch_removable(tmp_path):
+    main = _carry_repo(tmp_path)
+    tip = _squash_carry(main, {"a.txt": "work a"})
+    _commit_files(main, {"a.txt": "edited after the carry"}, "later edit")
+    assert park.reverted_paths(main, _head(main), tip) == ()
+    row = _world_rows(main)["_aitna/C1-x.1"]
+    assert (row.carried, row.removable, row.reverted) == (True, True, ())
+
+
+def test_a_branch_that_is_not_carried_has_no_reverted_path(tmp_path):
+    main = _carry_repo(tmp_path)
+    _git(main, "checkout", "_aitna/C1-x.1")
+    _commit_files(main, {"a.txt": "work a"}, "work")
+    tip = _head(main)
+    _git(main, "checkout", "main")
+    assert park.reverted_paths(main, _head(main), tip) == ()
+
+
+def test_git_that_cannot_compare_is_not_carried(tmp_path):
+    main = _carry_repo(tmp_path)
+    assert park.carry_commit(main, _head(main), "0" * 40) is None
+    assert park.uncarried_paths(main, _head(main), "0" * 40) is None
+
+
 def _row(**changes: object) -> park.WorktreeRow:
     base = park.WorktreeRow(
         path="/srv/a b",
@@ -2778,7 +2968,9 @@ def _row(**changes: object) -> park.WorktreeRow:
         ahead=2,
         age_seconds=0,
         carried=True,
+        carry_commit=None,
         differing=(),
+        reverted=(),
         state=STATES["carried"],
         removable=True,
         subject="",

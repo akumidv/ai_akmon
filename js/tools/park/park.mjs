@@ -90,7 +90,7 @@ import {
  * @property {Record<string, string>} digest
  * @property {{line: string, unreadable: string, athlos_line: string, empty: string, no_match: string, warning_shared_paths: string}} list
  * @property {{none: string, line: string}} active
- * @property {{columns: string[], separator: string, yes: string, no: string, detached: string, kinds: {main: string, athlos: string, harness: string, branch_only: string}, states: {main: string, harness: string, working: string, ready: string, carried: string, backup: string, not_carried_backup: string}, command_worktree: string, command_branch: string, carry_cd: string, carry_squash: string, carry_commit: string, verdict_carried: string, verdict_not_carried: string, verdict_unreadable: string, verdict_missing: string, verdict_paths: number, verdict_more: string}} worktrees
+ * @property {{columns: string[], separator: string, yes: string, no: string, detached: string, kinds: {main: string, athlos: string, harness: string, branch_only: string}, states: {main: string, harness: string, working: string, ready: string, carried: string, backup: string, not_carried_backup: string}, command_worktree: string, command_branch: string, carry_cd: string, carry_squash: string, carry_commit: string, verdict_carried: string, verdict_not_carried: string, verdict_reverted: string, verdict_unreadable: string, verdict_missing: string, verdict_paths: number, verdict_more: string}} worktrees
  * @property {{uncommitted: string, unreadable: string}} takeover
  * @property {{style: string, heading: string, cd: string, add: string, commit: string, placeholder: string, propose: string, reminder: string}} block_commit
  * @property {{title: string, file_header: string, end: string}} export
@@ -2756,9 +2756,12 @@ export function activeUnit(root, texts) {
 /**
  * One row of `worktrees`: a worktree, or a branch whose worktree is gone, and what state its work is in. `path` is absolute (empty for a branch-only row), `shown` is the path as printed: from the
  * `.worktrees/` folder when inside it. `clean`, `ahead` and `ageSeconds` are `null` when git cannot
- * say; `differing` lists the paths the branch changed that the owner's branch does not hold alike
- * (`null` when git cannot compare); `state` is working, ready, carried, backup, not-carried backup,
- * harness or main; `removable` is a carried worktree or a carried backup branch; `subject` is the
+ * say; `carryCommit` is the commit of the owner's branch that carried it (`null` when none did);
+ * `differing` lists the paths the branch changed that the owner's branch does not hold alike
+ * (`null` when git cannot compare); `reverted` lists, for a carried branch, the paths the owner's tip
+ * has put back to their content before the branch; `state` is working, ready, carried, backup,
+ * not-carried backup, harness or main; `removable` is a carried worktree or a carried backup branch
+ * whose carry is not reverted; `subject` is the
  * subject of the branch's last commit, read for a ready row only.
  * @typedef {object} WorktreeRow
  * @property {string} path
@@ -2771,7 +2774,9 @@ export function activeUnit(root, texts) {
  * @property {number | null} ahead
  * @property {number | null} ageSeconds
  * @property {boolean} carried
+ * @property {string | null} carryCommit
  * @property {readonly string[] | null} differing
+ * @property {readonly string[]} reverted
  * @property {string} state
  * @property {boolean} removable
  * @property {string} subject
@@ -2949,32 +2954,139 @@ function _changedPaths(cwd, ...revisions) {
 }
 
 /**
- * The paths of the branch at `tip` that the owner's branch does not hold alike; empty when it is carried.
+ * What the content of a branch says against the owner's branch: `carry` is the carry commit (`null`
+ * when none carried the branch or git cannot answer), `differing` the paths its content differs on at
+ * the owner's tip (`null` when git cannot answer) and `reverted`, of a carried branch, the paths the
+ * owner's tip holds as before the branch.
+ * @typedef {{carry: string | null, differing: string[] | null, reverted: string[]}} CarryRead
+ */
+
+/**
+ * The carry commit of the branch at `tip`, the paths that differ at the owner's tip, and the reverted
+ * ones; see `carryCommit` and `revertedPaths`. An unreadable branch is a branch no commit carried and
+ * `differing` is `null`; one no commit carried has the paths its content differs on at `ownerTip`.
+ * @param {string} root
+ * @param {string} ownerTip
+ * @param {string} tip
+ * @returns {CarryRead}
+ */
+function _carryRead(root, ownerTip, tip) {
+  const unreadable = { carry: null, differing: null, reverted: [] };
+  const base = _git(["merge-base", ownerTip, tip], root);
+  if (!base) {
+    return unreadable;
+  }
+  if (base === tip) {
+    return { carry: tip, differing: [], reverted: [] };
+  }
+  const changed = _changedPaths(root, base, tip);
+  const listing = _git(["rev-list", "--reverse", `${base}..${ownerTip}`], root);
+  if (changed === null || listing === null) {
+    return unreadable;
+  }
+  if (changed.size === 0) {
+    return { carry: base, differing: [], reverted: [] };
+  }
+  const commits = listing.split(/\s+/).filter((commit) => commit !== "");
+  // With no commit after the merge-base the owner's tip is the merge-base itself.
+  const first = _firstCarrying(root, changed, tip, commits.length > 0 ? commits : [ownerTip]);
+  if (first === null) {
+    return unreadable;
+  }
+  if (first.carry === null) {
+    return { carry: null, differing: first.differing, reverted: [] };
+  }
+  return _carriedAt(root, { base, ownerTip, changed }, first.carry) ?? unreadable;
+}
+
+/**
+ * The first of `commits` that holds `changed` as `tip` does, else the paths left at the last; `null`
+ * when git cannot say.
+ * @param {string} root
+ * @param {ReadonlySet<string>} changed
+ * @param {string} tip
+ * @param {readonly string[]} commits
+ * @returns {{carry: string | null, differing: string[]} | null}
+ */
+function _firstCarrying(root, changed, tip, commits) {
+  /** @type {string[]} */
+  let differing = [];
+  for (const commit of commits) {
+    const found = _changedPaths(root, tip, commit);
+    if (found === null) {
+      return null;
+    }
+    differing = [...changed].filter((path) => found.has(path)).sort(_compareCodePoints);
+    if (differing.length === 0) {
+      return { carry: commit, differing: [] };
+    }
+  }
+  return { carry: null, differing };
+}
+
+/**
+ * The read of a branch carried at `commit`: the paths it changed that the owner's tip holds as the
+ * merge-base had them are the reverted ones; `null` when git cannot say.
+ * @param {string} root
+ * @param {{base: string, ownerTip: string, changed: ReadonlySet<string>}} fork
+ * @param {string} commit
+ * @returns {CarryRead | null}
+ */
+function _carriedAt(root, fork, commit) {
+  const moved = _changedPaths(root, fork.base, fork.ownerTip);
+  if (moved === null) {
+    return null;
+  }
+  const reverted = [...fork.changed].filter((path) => !moved.has(path)).sort(_compareCodePoints);
+  return { carry: commit, differing: [], reverted };
+}
+
+/**
+ * The commit of the owner's branch that carried the branch at `tip`, or `null` when none did.
  *
  * `git branch --merged` cannot say it: a squash leaves the branch unmerged. So it is read from content:
- * every path the branch changed since its merge-base must hold the same blob at `tip` and at
- * `ownerTip` (absent on both sides is equal); a branch that changed no path, or whose tip the owner's
- * branch contains, has no such path. `null` is what git cannot answer (no merge-base, a failing
- * command), and counts as not carried.
+ * the carry commit is the earliest commit after the merge-base on the owner's branch (up to `ownerTip`)
+ * at which every path the branch changed since the merge-base holds the same blob as at `tip` (absent
+ * on both sides is equal). Comparing with `ownerTip` itself would be wrong: once a later commit edits
+ * one of those paths, a carried branch would read as not carried. A branch whose tip the owner's branch
+ * contains is carried at `tip`; one that changed no path, at the merge-base. No merge-base or a failing
+ * git command is `null` too: not carried.
+ * @param {string} root
+ * @param {string} ownerTip
+ * @param {string} tip
+ * @returns {string | null}
+ */
+export function carryCommit(root, ownerTip, tip) {
+  return _carryRead(root, ownerTip, tip).carry;
+}
+
+/**
+ * The paths a carried branch changed that the owner's tip holds as they were before the branch.
+ *
+ * A carry commit says the work reached the owner's branch; a later commit that puts a path back to its
+ * content at the merge-base takes it out again, so the branch is not safe to delete. A later edit to
+ * any other content leaves the path out of this list. Empty for a branch that is not carried.
+ * @param {string} root
+ * @param {string} ownerTip
+ * @param {string} tip
+ * @returns {string[]}
+ */
+export function revertedPaths(root, ownerTip, tip) {
+  return _carryRead(root, ownerTip, tip).reverted;
+}
+
+/**
+ * The paths of the branch at `tip` that the owner's branch does not hold alike; empty when it is carried.
+ *
+ * A carried branch (see `carryCommit`) has none; otherwise the paths it changed that differ at
+ * `ownerTip`. `null` is what git cannot answer, and counts as not carried.
  * @param {string} root
  * @param {string} ownerTip
  * @param {string} tip
  * @returns {string[] | null}
  */
 export function uncarriedPaths(root, ownerTip, tip) {
-  const base = _git(["merge-base", ownerTip, tip], root);
-  if (!base) {
-    return null;
-  }
-  if (base === tip) {
-    return [];
-  }
-  const changed = _changedPaths(root, base, tip);
-  const differing = _changedPaths(root, tip, ownerTip);
-  if (changed === null || differing === null) {
-    return null;
-  }
-  return [...changed].filter((path) => differing.has(path)).sort(_compareCodePoints);
+  return _carryRead(root, ownerTip, tip).differing;
 }
 
 /**
@@ -3119,8 +3231,8 @@ function _worktreeRow(listing, path, branch, tip, kind) {
   const { texts } = listing;
   const { states } = texts.worktrees;
   const { unit, held } = _unitFor(listing.units, path, branch);
-  const differing = uncarriedPaths(listing.root, listing.ownerTip, tip);
-  const carried = differing !== null && differing.length === 0;
+  const { carry, differing, reverted } = _carryRead(listing.root, listing.ownerTip, tip);
+  const carried = carry !== null;
   const clean = _folderClean(path);
   const { ahead, ageSeconds } = _commitFacts(listing, tip);
   const state = _rowState(kind, texts, { held, carried, clean, ahead });
@@ -3135,9 +3247,11 @@ function _worktreeRow(listing, path, branch, tip, kind) {
     ahead,
     ageSeconds,
     carried,
+    carryCommit: carry,
     differing,
+    reverted,
     state,
-    removable: state === states.carried || state === states.backup,
+    removable: (state === states.carried || state === states.backup) && reverted.length === 0,
     subject: _readySubject(listing, tip, state),
   };
 }
@@ -3170,7 +3284,7 @@ function _branchOnly(root, sheltered) {
  * The owner's checkout is git's first entry and comes first; a linked worktree is an *athlos* when its
  * branch is in the `_aitna/<id>-<name>.<n>` namespace and a *harness* one otherwise; a branch whose
  * worktree is gone is a backup. Each row carries a state; one is removable only when it is a carried
- * athlos worktree or a carried backup branch (never one a live lease holds).
+ * athlos worktree or a carried backup branch whose carry is not reverted (never one a live lease holds).
  * @param {string} root
  * @param {ParkData} texts
  * @param {LeaseContext} context
@@ -3343,21 +3457,32 @@ export function selectWorktrees(rows, target) {
 }
 
 /**
- * The one line that says whether the branch of `row` is carried and, if not, what differs.
+ * The first few of `paths` joined, with the ellipsis when more are left.
+ * @param {readonly string[]} paths
+ * @param {ParkData["worktrees"]} spec
+ * @returns {string}
+ */
+function _shownPaths(paths, spec) {
+  const shown = paths.slice(0, spec.verdict_paths);
+  return shown.join(", ") + (paths.length > shown.length ? spec.verdict_more : "");
+}
+
+/**
+ * The one line that says whether the branch of `row` is carried and, if not, what differs. A carried
+ * branch whose carry the owner's branch has since reverted says which paths went back.
  * @param {WorktreeRow} row
  * @param {ParkData} texts
  * @returns {string}
  */
 export function worktreeVerdict(row, texts) {
   const spec = texts.worktrees;
+  if (row.reverted.length > 0) {
+    return fill(spec.verdict_reverted, { branch: row.branch, paths: _shownPaths(row.reverted, spec) });
+  }
   if (row.carried) {
     return fill(spec.verdict_carried, { branch: row.branch });
   }
-  let paths = spec.verdict_unreadable;
-  if (row.differing !== null) {
-    const shown = row.differing.slice(0, spec.verdict_paths);
-    paths = shown.join(", ") + (row.differing.length > shown.length ? spec.verdict_more : "");
-  }
+  const paths = row.differing === null ? spec.verdict_unreadable : _shownPaths(row.differing, spec);
   return fill(spec.verdict_not_carried, { branch: row.branch, paths });
 }
 
@@ -4452,7 +4577,7 @@ function _cmdWorktrees(args, run) {
 }
 
 /**
- * Print the rows a target names and one verdict line each; the exit code is 0 only when all are carried.
+ * Print the rows a target names and one verdict line each; the exit code is 0 only when all are carried and not reverted.
  * @param {readonly WorktreeRow[]} rows
  * @param {string} target
  * @param {Run} run
@@ -4465,7 +4590,7 @@ function _printWorktreeVerdict(rows, target, run) {
   }
   const lines = [...formatWorktrees(rows, run.texts), ...rows.map((row) => worktreeVerdict(row, run.texts))];
   _print(lines.join("\n"));
-  return rows.every((row) => row.carried) ? 0 : 1;
+  return rows.every((row) => row.carried && row.reverted.length === 0) ? 0 : 1;
 }
 
 /**

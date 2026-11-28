@@ -66,7 +66,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 # The tree root, so the shared ``common`` package resolves from the mounted tree and from a
 # materialized copy alike (the way ``tasks/archive.py`` reaches it).
@@ -1899,9 +1899,11 @@ class WorktreeRow:
     ahead: int | None
     age_seconds: int | None
     carried: bool
+    carry_commit: str | None  # the commit of the owner's branch that carried it; ``None`` when none did
     differing: tuple[str, ...] | None  # the paths the branch changed that the owner's branch does not hold alike
+    reverted: tuple[str, ...]  # of a carried branch, the paths the owner's tip has put back to before the branch
     state: str  # working, ready, carried, backup, not-carried backup, harness or main
-    removable: bool  # a carried worktree or a carried backup branch
+    removable: bool  # a carried worktree or a carried backup branch whose carry is not reverted
     subject: str  # the subject of the branch's last commit, read for a ready row only
 
 
@@ -2007,25 +2009,96 @@ def _changed_paths(cwd: Path, *revisions: str) -> frozenset[str] | None:
     return frozenset(path for path in out.split("\0") if path)
 
 
-def uncarried_paths(root: Path, owner_tip: str, tip: str) -> tuple[str, ...] | None:
-    """The paths of the branch at ``tip`` that the owner's branch does not hold alike; empty when it is carried.
+class _CarryRead(NamedTuple):
+    """What the content of a branch says against the owner's branch: ``carry``, ``differing`` and ``reverted``."""
 
-    ``git branch --merged`` cannot say it: a squash leaves the branch unmerged. So it is read from
-    content: every path the branch changed since its merge-base must hold the same blob at ``tip`` and
-    at ``owner_tip`` (absent on both sides is equal); a branch that changed no path, or whose tip the
-    owner's branch contains, has no such path. ``None`` is what git cannot answer (no merge-base, a
-    failing command), and counts as not carried.
+    carry: str | None  # the carry commit; ``None`` when none carried the branch or git cannot answer
+    differing: tuple[str, ...] | None  # ``None``: git cannot answer
+    reverted: tuple[str, ...]  # of a carried branch, the paths the owner's tip holds as before the branch
+
+
+_UNREADABLE = _CarryRead(None, None, ())
+
+
+def _carry_read(root: Path, owner_tip: str, tip: str) -> _CarryRead:
+    """The carry commit of the branch at ``tip``, the paths that differ at the owner's tip, and the reverted ones.
+
+    See ``carry_commit`` and ``reverted_paths``. An unreadable branch is a branch no commit carried and
+    ``differing`` is ``None``; one no commit carried has the paths its content differs on at ``owner_tip``.
     """
     base = _git(["merge-base", owner_tip, tip], root)
     if not base:
-        return None
+        return _UNREADABLE
     if base == tip:
-        return ()
+        return _CarryRead(tip, (), ())
     changed = _changed_paths(root, base, tip)
-    differing = _changed_paths(root, tip, owner_tip)
-    if changed is None or differing is None:
-        return None
-    return tuple(sorted(changed & differing))
+    listing = _git(["rev-list", "--reverse", f"{base}..{owner_tip}"], root)
+    if changed is None or listing is None:
+        return _UNREADABLE
+    if not changed:
+        return _CarryRead(base, (), ())
+    # With no commit after the merge-base the owner's tip is the merge-base itself.
+    carry, differing = _first_carrying(root, changed, tip, listing.split() or [owner_tip])
+    if carry is None:
+        return _CarryRead(None, differing, ())
+    return _reverted_at(root, (base, owner_tip), changed, carry)
+
+
+def _reverted_at(root: Path, fork: tuple[str, str], changed: frozenset[str], carry: str) -> _CarryRead:
+    """The read of a branch carried at ``carry``: the paths of ``changed`` the owner's tip holds as the base did."""
+    base, owner_tip = fork
+    moved = _changed_paths(root, base, owner_tip)
+    if moved is None:
+        return _UNREADABLE
+    return _CarryRead(carry, (), tuple(sorted(changed - moved)))
+
+
+def _first_carrying(
+    root: Path, changed: frozenset[str], tip: str, commits: Sequence[str]
+) -> tuple[str | None, tuple[str, ...] | None]:
+    """The first of ``commits`` that holds ``changed`` as ``tip`` does, else the paths left at the last."""
+    differing: frozenset[str] = frozenset()
+    for commit in commits:
+        found = _changed_paths(root, tip, commit)
+        if found is None:
+            return None, None
+        differing = changed & found
+        if not differing:
+            return commit, ()
+    return None, tuple(sorted(differing))
+
+
+def carry_commit(root: Path, owner_tip: str, tip: str) -> str | None:
+    """The commit of the owner's branch that carried the branch at ``tip``, or ``None`` when none did.
+
+    ``git branch --merged`` cannot say it: a squash leaves the branch unmerged. So it is read from
+    content: the carry commit is the earliest commit after the merge-base on the owner's branch (up to
+    ``owner_tip``) at which every path the branch changed since the merge-base holds the same blob as at
+    ``tip`` (absent on both sides is equal). Comparing with ``owner_tip`` itself would be wrong: once a
+    later commit edits one of those paths, a carried branch would read as not carried. A branch whose tip
+    the owner's branch contains is carried at ``tip``; one that changed no path, at the merge-base. No
+    merge-base or a failing git command is ``None`` too: not carried.
+    """
+    return _carry_read(root, owner_tip, tip).carry
+
+
+def reverted_paths(root: Path, owner_tip: str, tip: str) -> tuple[str, ...]:
+    """The paths a carried branch changed that the owner's tip holds as they were before the branch.
+
+    A carry commit says the work reached the owner's branch; a later commit that puts a path back to its
+    content at the merge-base takes it out again, so the branch is not safe to delete. A later edit to
+    any other content leaves the path out of this list. Empty for a branch that is not carried.
+    """
+    return _carry_read(root, owner_tip, tip).reverted
+
+
+def uncarried_paths(root: Path, owner_tip: str, tip: str) -> tuple[str, ...] | None:
+    """The paths of the branch at ``tip`` that the owner's branch does not hold alike; empty when it is carried.
+
+    A carried branch (see ``carry_commit``) has none; otherwise the paths it changed that differ at
+    ``owner_tip``. ``None`` is what git cannot answer, and counts as not carried.
+    """
+    return _carry_read(root, owner_tip, tip).differing
 
 
 def _relative_age(seconds: int) -> str:
@@ -2090,8 +2163,8 @@ def _worktree_row(listing: _Listing, path: str, branch: str, tip: str, kind: str
     """One row: the facts git gives of ``tip``, the unit that owns it, and its state."""
     texts = listing.texts
     unit, held = _unit_for(listing.units, path, branch)
-    differing = uncarried_paths(listing.root, listing.owner_tip, tip)
-    carried = differing == ()
+    read = _carry_read(listing.root, listing.owner_tip, tip)
+    carried = read.carry is not None
     uncommitted = git_uncommitted_paths(path) if path else None
     clean = None if uncommitted is None else not uncommitted
     behind = _git(["rev-list", "--count", f"{listing.owner_tip}..{tip}"], listing.root)
@@ -2112,9 +2185,12 @@ def _worktree_row(listing: _Listing, path: str, branch: str, tip: str, kind: str
         ahead=ahead,
         age_seconds=age,
         carried=carried,
-        differing=differing,
+        carry_commit=read.carry,
+        differing=read.differing,
+        reverted=read.reverted,
         state=state,
-        removable=state in (texts["worktrees"]["states"]["carried"], texts["worktrees"]["states"]["backup"]),
+        removable=state in (texts["worktrees"]["states"]["carried"], texts["worktrees"]["states"]["backup"])
+        and not read.reverted,
         subject=(_git(["log", "-1", "--format=%s", tip], listing.root) or "") if ready else "",
     )
 
@@ -2137,7 +2213,7 @@ def list_worktrees(root: Path, texts: Mapping, context: LeaseContext) -> list[Wo
     The owner's checkout is git's first entry and comes first; a linked worktree is an *athlos* when its
     branch is in the ``_aitna/<id>-<name>.<n>`` namespace and a *harness* one otherwise; a branch whose
     worktree is gone is a backup. Each row carries a state; one is removable only when it is a carried
-    athlos worktree or a carried backup branch (never one a live lease holds).
+    athlos worktree or a carried backup branch whose carry is not reverted (never one a live lease holds).
 
     Raises:
         ParkError: ``root`` is not in a git repository, or the repository has no checkout of its own.
@@ -2245,17 +2321,25 @@ def select_worktrees(rows: Sequence[WorktreeRow], target: str) -> list[WorktreeR
 
 
 def worktree_verdict(row: WorktreeRow, texts: Mapping) -> str:
-    """The one line that says whether the branch of ``row`` is carried and, if not, what differs."""
+    """The one line that says whether the branch of ``row`` is carried and, if not, what differs.
+
+    A carried branch whose carry the owner's branch has since reverted says which paths went back.
+    """
     spec = texts["worktrees"]
+    if row.reverted:
+        return jsondata.fill(
+            spec["verdict_reverted"], {"branch": row.branch, "paths": _shown_paths(row.reverted, spec)}
+        )
     if row.carried:
         return jsondata.fill(spec["verdict_carried"], {"branch": row.branch})
-    if row.differing is None:
-        paths = spec["verdict_unreadable"]
-    else:
-        shown = row.differing[: spec["verdict_paths"]]
-        more = spec["verdict_more"] if len(row.differing) > len(shown) else ""
-        paths = ", ".join(shown) + more
+    paths = spec["verdict_unreadable"] if row.differing is None else _shown_paths(row.differing, spec)
     return jsondata.fill(spec["verdict_not_carried"], {"branch": row.branch, "paths": paths})
+
+
+def _shown_paths(paths: Sequence[str], spec: Mapping) -> str:
+    """The first few of ``paths`` joined, with the ellipsis when more are left."""
+    shown = paths[: spec["verdict_paths"]]
+    return ", ".join(shown) + (spec["verdict_more"] if len(paths) > len(shown) else "")
 
 
 # --------------------------------------------------------------------------------------
@@ -2844,14 +2928,14 @@ def _cmd_worktrees(args: argparse.Namespace, run: _Run) -> int:
 
 
 def _print_worktree_verdict(rows: Sequence[WorktreeRow], target: str, run: _Run) -> int:
-    """Print the rows a target names and one verdict line each; the exit code is 0 only when all are carried."""
+    """Print the rows a target names and one verdict line each; exit 0 only when all are carried, none reverted."""
     if not rows:
         print(jsondata.fill(run.texts["worktrees"]["verdict_missing"], {"target": target}))
         return 1
     lines = format_worktrees(rows, run.texts)
     lines += [worktree_verdict(row, run.texts) for row in rows]
     print("\n".join(lines))
-    return 0 if all(row.carried for row in rows) else 1
+    return 0 if all(row.carried and not row.reverted for row in rows) else 1
 
 
 def _cmd_close(args: argparse.Namespace, run: _Run) -> int:

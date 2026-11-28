@@ -50,10 +50,10 @@ Runtime check: privilege.no-escalation — whole; detail in [hooks/README.md](..
   <branch>` reads it by content) when the owner says it is done, never from the owner's words or the log.
   After the carry the agent prints the worktree's removal (`git worktree remove <path>`, which
   git refuses while anything is uncommitted); the branch stays as a backup and the agent deletes it
-  later — at a periodic check, on request, or when the task closes — only after the code check that
-  every path the branch changed holds the same content in the owner's branch and no lease is live. A commit once made
-  stays as made: the agent does not rewrite it (amend, rebase, reset to an earlier commit) to ease
-  the carry unless the owner says so, and brings the owner's branch in by merge. The carve-out covers
+  later — at a periodic check, on request, or when the task closes — only after `park worktrees
+  <branch>` reads it as carried and no lease is live. A commit once made stays as made: the agent
+  does not rewrite it (amend, rebase, reset to an earlier commit) to ease the carry unless the owner
+  says so, and brings the owner's branch in by merge. The carve-out covers
   no other branch — the agent moves, renames or deletes no ref but its own `_aitna/` job branches —
   no other commit and no other push.
 

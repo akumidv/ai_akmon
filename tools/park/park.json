@@ -97,6 +97,7 @@
     "carry_commit": "git commit -m \"{{message}}\"",
     "verdict_carried": "{{branch}}: carried",
     "verdict_not_carried": "{{branch}}: not carried — {{paths}}",
+    "verdict_reverted": "{{branch}}: carried, but the owner's branch has put {{paths}} back to its content before the branch, so it is not removable",
     "verdict_unreadable": "git could not compare it with the owner's branch",
     "verdict_missing": "{{target}}: no such branch",
     "verdict_paths": 3,

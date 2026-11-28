@@ -226,6 +226,8 @@ run; an `autonomous` run pushes its own branch and opens a pull request
 replaces `AGENTS.md`'s "an agent may commit on a local non-default branch" and widens 0028/D11's
 job-branch carve-out from akmon's own `.worktrees/` path to any worktree an athlos is bound to. The
 guard enforces it by the repository a command acts on, not by the session's directory (C190).
+Carried is decided at the branch's carry commit, not against the owner's current tip; a later change
+unmarks it only where it returns a changed path to its pre-branch content ([plan-view §3.2](../design/work-orchestration/plan-view.md#32-the-roll-up-of-one-ergon)).
 
 ### D10 — The words are glossed in the entry file, with the words a user may say
 

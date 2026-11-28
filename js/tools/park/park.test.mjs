@@ -27,6 +27,7 @@ import {
   findErgon,
   blockCommitLines,
   branchUnit,
+  carryCommit,
   carryCommands,
   formatAthlos,
   formatSummary,
@@ -67,11 +68,13 @@ import {
   renderAthlosDoc,
   renderLease,
   renderNote,
+  revertedPaths,
   sharedPathWarnings,
   unitState,
   worktreeUnit,
   writeAthlosDoc,
   writeErgon,
+  uncarriedPaths,
 } from "./park.mjs";
 import { ergonRoot, gitCommonRoot } from "../../common/project_root.mjs";
 
@@ -2897,13 +2900,215 @@ test("a missing branch is said and exits one", { skip: !gitAvailable() }, () => 
   assert.deepEqual([code, stdout], [1, "nope: no such branch\n"]);
 });
 
-test("the verdict follows the content after the owner changes a carried path again", { skip: !gitAvailable() }, () => {
+test("the verdict stays carried after the owner changes a carried path again", { skip: !gitAvailable() }, () => {
   const main_ = world();
   fs.writeFileSync(path.join(main_, "squashed.txt"), "changed again");
   gitAs(main_, ["commit", "-am", "owner edits it"]);
   const { code, stdout } = worktreesOut(main_, [athlosBranch(1)]);
-  assert.equal(code, 1);
-  assert.ok(stdout.replace(/\n$/, "").endsWith(`${athlosBranch(1)}: not carried — squashed.txt`));
+  assert.equal(code, 0);
+  assert.ok(stdout.replace(/\n$/, "").endsWith(`${athlosBranch(1)}: carried`));
+});
+
+/**
+ * The owner takes a carry out again: a revert commit of the squash that carried the branch.
+ * @param {string} main_
+ * @param {number} number
+ */
+function revertCarry(main_, number) {
+  const carry = gitAs(main_, ["log", "--format=%H", "--grep", `^carry ${number}$`]);
+  gitAs(main_, ["revert", "--no-edit", carry]);
+}
+
+test(
+  "a reverted carry is not removable and the verdict names the paths with exit one",
+  { skip: !gitAvailable() },
+  () => {
+    const main_ = world();
+    revertCarry(main_, 1);
+    const row = rowOf(main_, athlosBranch(1));
+    assert.deepEqual(
+      [row.state, row.carried, row.removable, row.reverted],
+      [STATES.carried, true, false, ["squashed.txt"]],
+    );
+    const { code, stdout } = worktreesOut(main_, [athlosBranch(1)]);
+    assert.equal(code, 1);
+    assert.equal(
+      lastLine(stdout),
+      `${athlosBranch(1)}: carried, but the owner's branch has put squashed.txt back to its content before the branch, so it is not removable`,
+    );
+    const listing = worktreesOut(main_).stdout.replace(/\n$/, "").split("\n\n").pop() ?? "";
+    assert.ok(!listing.includes(athlosFolderOf(main_, 1)));
+  },
+);
+
+test("a reverted backup branch is not removed either", { skip: !gitAvailable() }, () => {
+  const main_ = world();
+  revertCarry(main_, 5);
+  const row = rowOf(main_, athlosBranch(5));
+  assert.deepEqual([row.state, row.removable, row.reverted], [STATES.backup, false, ["gone.txt"]]);
+  assert.ok(!worktreesOut(main_).stdout.includes(`git branch -D ${athlosBranch(5)}`));
+});
+
+test("a carried path edited to another content stays removable", { skip: !gitAvailable() }, () => {
+  const main_ = world();
+  fs.writeFileSync(path.join(main_, "squashed.txt"), "changed again");
+  gitAs(main_, ["commit", "-am", "owner edits it"]);
+  const row = rowOf(main_, athlosBranch(1));
+  assert.deepEqual([row.removable, row.reverted], [true, []]);
+  assert.ok(worktreesOut(main_).stdout.includes(`git worktree remove ${athlosFolderOf(main_, 1)}`));
+});
+
+const CARRY_BRANCH = "_aitna/C1-x.1";
+
+/**
+ * A repository on `main` with one base commit and the branch `_aitna/C1-x.1` forked from it.
+ * @returns {string}
+ */
+function carryRepo() {
+  const main_ = tempDir("park-carry-");
+  gitAs(main_, ["init", "-b", "main"]);
+  commitFiles(main_, { "base.txt": "base" }, "base");
+  gitAs(main_, ["branch", CARRY_BRANCH]);
+  return main_;
+}
+
+/**
+ * @param {string} main_
+ * @returns {string}
+ */
+function headOf(main_) {
+  return gitAs(main_, ["rev-parse", "HEAD"]);
+}
+
+/**
+ * The branch's own work on its branch, then back on `main`; returns the branch tip.
+ * @param {string} main_
+ * @param {Record<string, string>} files
+ * @returns {string}
+ */
+function branchWork(main_, files) {
+  gitAs(main_, ["checkout", CARRY_BRANCH]);
+  commitFiles(main_, files, "work");
+  const tip = headOf(main_);
+  gitAs(main_, ["checkout", "main"]);
+  return tip;
+}
+
+/**
+ * @param {string} main_
+ */
+function squashCarry(main_) {
+  gitAs(main_, ["merge", "--squash", CARRY_BRANCH]);
+  gitAs(main_, ["commit", "-m", "carry"]);
+}
+
+test("carried after a later edit", { skip: !gitAvailable() }, () => {
+  const main_ = carryRepo();
+  const tip = branchWork(main_, { "a.txt": "work a", "b.txt": "work b" });
+  squashCarry(main_);
+  const carry = headOf(main_);
+  commitFiles(main_, { "unrelated.txt": "u" }, "unrelated");
+  commitFiles(main_, { "a.txt": "edited after the carry" }, "later edit of a path the branch changed");
+  const ownerTip = headOf(main_);
+  assert.deepEqual(gitAs(main_, ["diff", "--name-only", tip, ownerTip]).split("\n"), ["a.txt", "unrelated.txt"]);
+  assert.equal(carryCommit(main_, ownerTip, tip), carry);
+  assert.deepEqual(uncarriedPaths(main_, ownerTip, tip), []);
+  const row = rowOf(main_, CARRY_BRANCH);
+  assert.deepEqual([row.carried, row.carryCommit, row.differing, row.state], [true, carry, [], STATES.backup]);
+});
+
+test("a branch whose content never matched is not carried", { skip: !gitAvailable() }, () => {
+  const main_ = carryRepo();
+  const tip = branchWork(main_, { "a.txt": "work a", "b.txt": "work b" });
+  commitFiles(main_, { "a.txt": "somebody else's a" }, "a different a");
+  commitFiles(main_, { "b.txt": "work b" }, "only b alike");
+  const ownerTip = headOf(main_);
+  assert.equal(carryCommit(main_, ownerTip, tip), null);
+  assert.deepEqual(uncarriedPaths(main_, ownerTip, tip), ["a.txt"]);
+});
+
+test("a branch that merged the owner's branch before its carry is carried", { skip: !gitAvailable() }, () => {
+  const main_ = carryRepo();
+  branchWork(main_, { "a.txt": "work a" });
+  commitFiles(main_, { "owner.txt": "owner" }, "owner moves on");
+  gitAs(main_, ["checkout", CARRY_BRANCH]);
+  gitAs(main_, ["merge", "--no-ff", "-m", "bring main in", "main"]);
+  commitFiles(main_, { "b.txt": "work b" }, "more work");
+  const tip = headOf(main_);
+  gitAs(main_, ["checkout", "main"]);
+  squashCarry(main_);
+  const carry = headOf(main_);
+  commitFiles(main_, { "b.txt": "edited after the carry" }, "later edit");
+  assert.equal(carryCommit(main_, headOf(main_), tip), carry);
+});
+
+test("a branch the owner contains is carried at its tip whatever came after", { skip: !gitAvailable() }, () => {
+  const main_ = carryRepo();
+  const tip = branchWork(main_, { "a.txt": "work a" });
+  gitAs(main_, ["merge", "--no-ff", "-m", "merge", CARRY_BRANCH]);
+  commitFiles(main_, { "a.txt": "edited after the merge" }, "later edit");
+  assert.equal(carryCommit(main_, headOf(main_), tip), tip);
+  assert.deepEqual(uncarriedPaths(main_, headOf(main_), tip), []);
+});
+
+test("the earliest commit that held the content is the carry commit", { skip: !gitAvailable() }, () => {
+  const main_ = carryRepo();
+  const tip = branchWork(main_, { "a.txt": "work a" });
+  squashCarry(main_);
+  const carry = headOf(main_);
+  commitFiles(main_, { "a.txt": "other" }, "edit");
+  commitFiles(main_, { "a.txt": "work a" }, "back to the carried content");
+  assert.equal(carryCommit(main_, headOf(main_), tip), carry);
+});
+
+test("a carry the owner reverted is still carried and names the reverted paths", { skip: !gitAvailable() }, () => {
+  const main_ = carryRepo();
+  const tip = branchWork(main_, { "a.txt": "work a", "b.txt": "work b" });
+  squashCarry(main_);
+  const carry = headOf(main_);
+  gitAs(main_, ["revert", "--no-edit", carry]);
+  const ownerTip = headOf(main_);
+  assert.equal(carryCommit(main_, ownerTip, tip), carry);
+  assert.deepEqual(revertedPaths(main_, ownerTip, tip), ["a.txt", "b.txt"]);
+  const row = rowOf(main_, CARRY_BRANCH);
+  assert.deepEqual(
+    [row.carried, row.state, row.removable, row.reverted],
+    [true, STATES.backup, false, ["a.txt", "b.txt"]],
+  );
+});
+
+test("only the paths put back to their content before the branch are reverted", { skip: !gitAvailable() }, () => {
+  const main_ = carryRepo();
+  const tip = branchWork(main_, { "a.txt": "work a", "b.txt": "work b", "c.txt": "work c" });
+  squashCarry(main_);
+  fs.unlinkSync(path.join(main_, "a.txt")); // back to absent, as before the branch
+  fs.writeFileSync(path.join(main_, "b.txt"), "a different b"); // another content, not a revert
+  gitAs(main_, ["add", "-A"]);
+  gitAs(main_, ["commit", "-m", "owner edits"]);
+  assert.deepEqual(revertedPaths(main_, headOf(main_), tip), ["a.txt"]);
+  assert.equal(rowOf(main_, CARRY_BRANCH).removable, false);
+});
+
+test("a later edit to another content keeps the carried branch removable", { skip: !gitAvailable() }, () => {
+  const main_ = carryRepo();
+  const tip = branchWork(main_, { "a.txt": "work a" });
+  squashCarry(main_);
+  commitFiles(main_, { "a.txt": "edited after the carry" }, "later edit");
+  assert.deepEqual(revertedPaths(main_, headOf(main_), tip), []);
+  const row = rowOf(main_, CARRY_BRANCH);
+  assert.deepEqual([row.carried, row.removable, row.reverted], [true, true, []]);
+});
+
+test("a branch that is not carried has no reverted path", { skip: !gitAvailable() }, () => {
+  const main_ = carryRepo();
+  const tip = branchWork(main_, { "a.txt": "work a" });
+  assert.deepEqual(revertedPaths(main_, headOf(main_), tip), []);
+});
+
+test("git that cannot compare is not carried", { skip: !gitAvailable() }, () => {
+  const main_ = carryRepo();
+  assert.equal(carryCommit(main_, headOf(main_), "0".repeat(40)), null);
+  assert.equal(uncarriedPaths(main_, headOf(main_), "0".repeat(40)), null);
 });
 
 test("worktrees outside a repository is refused in one line", () => {
@@ -2970,7 +3175,9 @@ function syntheticRow(changes = {}) {
     ahead: 2,
     ageSeconds: 0,
     carried: true,
+    carryCommit: null,
     differing: [],
+    reverted: [],
     state: STATES.carried,
     removable: true,
     subject: "",

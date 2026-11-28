@@ -71,9 +71,9 @@ does not decide architecture or process contracts.
    propose, so the branch's commits become one commit on the owner's branch. When the owner says the
    carry is done, confirm it with `park worktrees <branch>` (carried by content) — never from the
    owner's words or from `git log` — and say which command is missing when it is not. After a
-   verified carry, print `git worktree remove <path>`; keep the branch as a backup until a later check shows every
-   path it changed holds the same content in the owner's branch, then delete it — at a periodic
-   check, on request, or when the task closes.
+   verified carry, print `git worktree remove <path>`; keep the branch as a backup until a later check
+   reads it as carried (`park worktrees <branch>`, exit 0), then delete it — at a periodic check, on
+   request, or when the task closes.
 
 ## Gates (must hold to advance)
 
