@@ -177,6 +177,12 @@ gates" — the artifact chain orders context dependencies, it does not gate.
    urgent, but the natural shape if akmon consumers ever need cross-repo
    features. *(deferred; note only)*
 
+   *Re-read at OpenSpec 2.0* ([README](https://github.com/Fission-AI/OpenSpec)): stores are in beta — one team
+   keeps the requirements in a repository of its own and other projects read them without changing them. The
+   nearest akmon carrier is the lemnos ([ADR 0035](../../../docs/adr/0035-lemnos-the-general-repository.md)), which
+   holds no read-only shared specifications. Kept as a note with no design (D-SPEC-STORES (a)); revisit when a
+   second project needs to read requirements another project owns.
+
 ### 2.3. Do not borrow
 
 - **The directory structure wholesale.** The landscape review's warning stands:

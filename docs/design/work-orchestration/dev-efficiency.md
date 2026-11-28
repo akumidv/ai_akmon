@@ -100,6 +100,18 @@ accepted blocks:** ADR 0004 decision 2 and ADR 0031/D06 stay — delegation is t
 delegate; only the exception "atomic" becomes the measured threshold (D-A91-DELEG-WORDING (d)). **Trade-off:** P0 grows
 by a token count per call and the tiers' prices; the nudge needs the threshold to count only steps above it.
 
+**Prices are kept as ratios** (D-A91-PRICE-RATIOS (a)). The threshold compares costs between models, so what it
+needs is each model's price relative to a reference model, per kind of token — input, output, cache read, cache
+write for five minutes and for an hour, and a long-prompt tier where a vendor has one — not the dollars. Example
+from the vendor's list: `opus-5-5 = 1`, `sonnet-5-5 = 0.5`, `haiku-5-5 = 0.025` (0.125 on a prompt over 100,000
+tokens). The reference's absolute price is optional and serves only a report in money. Layers, each overriding the
+one before: akmon's default, the user's file for all projects, the project's `.akmon.toml`. A model with no row takes
+the ratio of its routing tier (worker, mid, reasoner). **Later, not urgent:** ratios across vendors on one scale, so
+the routing ([ADR 0034](../../adr/0034-work-orchestration.md), A85, A84) can send a task to another vendor's model
+where it is cheaper for the same result; and the probability that a task overruns its estimate, read from the
+estimate and the actual tokens per task joined by the task id (ADR 0036/D01). A cheap model that takes long or fails
+costs more than its ratio says; speed and the chance of success join the price there.
+
 ### P4 — the test loop
 
 While editing, the session runs the tests the change touches; the full suite runs once, before a commit is
@@ -225,6 +237,8 @@ akmon's suite; then P6; P7 last, after A55. P0 is measured again after P1–P3 l
 | **D-A91-TEST-OWNER** | (a) `rules/code.md` § Tests owns the test rules; the pre-commit gate and the profiles link to it | §4 |
 | **D-A91-STASH-SCOPE** | (a) a guardrail: every actor on every project | §4 |
 | **D-A91-DIGEST-HOME** | (a) a verb of the learning run's session reader | P0 |
+| **D-A91-PRICES** | (a) the digest keeps a price table, checked against the vendor's published list | P0 |
+| **D-A91-PRICE-RATIOS** | (a) prices as ratios to a reference model per kind of token, layered default → user → project, a missing model by its tier; ratios across vendors later | P3 |
 | **D-A91-DELEG-WORDING** | (d) delegation stays the default; a step below the measured break-even stays in the session; noisy output always goes out — the reason to narrow is the delegate's fixed cost, not the kind of step | P3, §4.1 |
 
 ## 8. Open

@@ -91,6 +91,8 @@ ADR 0023/D08, with these lines fixed so a program can read them:
   every athlos in the range.
 - **Test reference:** `unit <file>::<name>` · `twin <file>::<name>` · `conf <scenario path>` · `live M<n>` (a
   row of the project's measurements file, written when the live run is done).
+- **The tests of one requirement live in one test module** (D-SPEC-TEST-MODULE (a)); a scenario may name several
+  references, separated by `;`. A `twin`, `conf` or `live` reference lives where its kind lives and is not counted.
 - **The table at the end** (athlos → requirements) is a view of the tags; the check fails when it disagrees.
 - **The SHALL sentence may take an EARS form** (D-SPEC-EARS (a)) — `WHEN <trigger> THE SYSTEM SHALL …`, `WHILE
   <state> …`, `IF <unwanted condition> THEN …`, `WHERE <feature> …` — when the trigger is the point of the
@@ -101,6 +103,36 @@ ADR 0023/D08, with these lines fixed so a program can read them:
 - **The ground** (D-A89-SPEC-TRACE (a)): every `ADDED` requirement of a new specification names the decision
   it comes from — `ADDED (ADR 0034/D17)`, or a decision code where no block holds it. A delta's requirement
   may name one and need not: a medium change carries at most one decision.
+
+### 4.0 Verification kinds — how deep a scenario is proved (D-SPEC-VERIFY-KINDS (a))
+
+A `unit`, `twin`, `conf` or `live` reference says that a test exists and passes. Some scenarios need more, and a
+specification that only says "prove it on Kani" is useless to the agent that builds it and to the owner who
+accepts it until it says what is proved, within which bounds, and what counts as a pass. Such a scenario names a
+**verification kind** and its **criterion**:
+
+| Kind | What it proves | The criterion states |
+|---|---|---|
+| `perf` | time, cycles or instructions, allocations or stack depth stay within a bar | the measure, the bar and the input; the result is a row `M<n>` |
+| `proof` | a property holds for every input within the bounds, not only for the examples | the property, the bounds (an unwind limit, an input size) and the harness |
+| `ub` | code across a safe/unsafe boundary has no undefined behaviour | the tests run under the checker and the boundary they cross |
+| `fault` | the system keeps its stated behaviour when a named point fails | the fault points, the failure injected and the behaviour expected |
+| `mutation` | the scenario's tests fail when the code under them is corrupted | the code mutated, the tests run and the survivors allowed — none, or each one justified |
+
+A kind is written as a reference beside the test it deepens, its criterion in brackets:
+`mutation tools/spec.py [tests meta/tests/test_spec.py; survivors 0]`. The exact grammar is fixed when the check
+learns it.
+
+- **The tool is the language profile's.** The specification names the kind and the criterion; which tool runs it
+  in a language — cargo-mutants or mutmut, Kani, Miri, criterion — is named once in that language's profile.
+- **Scale and risk decide when a kind is required** (§3.1), never the size of the diff: a change whose unchecked
+  assumption is a performance bar carries `perf`; a change that adds or crosses unsafe code carries `ub`; a new
+  public contract carries `mutation` over the tests of its scenarios; `proof` and `fault` are chosen where a wrong
+  result is costly — money, data, safety — and the choice is reviewed with the specification.
+- **The check sees the criterion, not its quality:** it fails a kind with no criterion and a kind the project's
+  profile names no tool for; whether the bar is the right one stays with the review.
+- **`mutation` comes first,** built on A91.3's `prove` tool, which shows that a test fails without the change — the
+  simplest mutant.
 
 ### 4.1 Where a specification lives (D-A89-SPEC-HOME, D-A89-SPEC-LAYOUT (a))
 
@@ -188,7 +220,9 @@ A program reads every specification the project's record names and fails when:
 - a delta's specification is missing or not `landed`, an `ADDED` number of a delta repeats one of its
   specification or of another open delta, or a `MODIFIED` or `REMOVED` one names a number its specification
   does not hold;
-- an `ADDED` requirement of a new specification names no ground (§4).
+- an `ADDED` requirement of a new specification names no ground (§4);
+- *listed, not failed:* a requirement whose `unit` references span more than one test module;
+- a verification kind states no criterion, or names a kind the project's profile gives no tool for (§4.0).
 
 **Where no plans exist** — CI, a fresh clone — the rules that read plans are skipped, and the check says so in one
 line (D-A89-NOPLANS (a)); it finds the plans through the shared ergon root, so a job worktree reads the main
@@ -256,6 +290,8 @@ contract is the grammar and its check, which §4 and §7 give here.
 | **D-A89-SPEC-TRACE** | (a) the way back from a test is computed — `akmon tool spec show --test <file>::<name>` — and an `ADDED` requirement of a new specification names its ground; a test carries no scenario id | ADR 0023/D08, §4, §8 |
 | **D-A89-R789-ACCEPT** | (a) requirements R7–R9 accepted as written; the specification stays `accepted` | spec-notation.spec.md R7–R9 |
 | **D-A89-REQ-FOLDER** | (b) no `docs/requirements/`: a standing requirement is a specification's; one with no test yet stays in its design, waiting for its specification | ADR 0023/D06 |
+| **D-SPEC-VERIFY-KINDS** | (a) the kinds `perf`, `proof`, `ub`, `fault` and `mutation`, each with its criterion; the profile names the tool; scale and risk decide when one is required; `mutation` first, after A91.3 | §4.0, §7, A89.3 |
+| **D-SPEC-TEST-MODULE** | (a) the `unit` tests of one requirement live in one module; the check lists a requirement whose tests span modules and does not fail it; `twin`, `conf` and `live` are not counted | §4, §7, A89.3 |
 | **D-A89-SCALE** | (a) the scale table as written: the signals are the athloses, a public contract, a rule for other work, the owner's decisions and an unchecked assumption — not the size of the diff | ADR 0034/D17, §3.1 |
 
 ## 11. Open
