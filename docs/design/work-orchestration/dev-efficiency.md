@@ -182,12 +182,13 @@ ADR 0004 decision 2 and ADR 0031/D06 get an amendment line pointing to the new b
   runs it against the base in a temporary worktree and leaves the checkout untouched."
 
 *Runtime check line* after the section's existing one: "Runtime check: git.no-stash — whole, every actor
-(`stash list` and `stash show` allowed); detail in [hooks/README.md](../hooks/README.md)." The guard reads a new
+(`stash list` and `stash show` allowed); detail in `[hooks/README.md](../hooks/README.md)`." The guard reads a new
 `git_denied_subcommands` list in `hooks/hook_core.json`, so the verbs are data.
 
 ### 4.3 The test rules (P2, P4)
 
-*New section* in `rules/code.md`, after § Don't duplicate what the code already states:
+*New section* in `rules/code.md`, after § Don't duplicate what the code already states (the quoted links below are
+written from the file that receives them, so they are shown as code here):
 
 "## Tests
 
@@ -203,15 +204,15 @@ ADR 0004 decision 2 and ADR 0031/D06 get an amendment line pointing to the new b
 
 `pipelines/pre-commit.md` step 1, *old:* "A behaviour change must come with a test that covers it." *New:* "While
 editing, run the tests the change touches; run the full suite once, before the commit is offered. A behaviour change
-comes with a test under [rules/code.md § Tests](../rules/code.md#tests)."
+comes with a test under `[rules/code.md § Tests](../rules/code.md#tests)`."
 
 `profiles/python.md` § Tests, *old:* "**A behaviour change ships with a test.** Tests mirror the source layout."
-*New:* "**Tests mirror the source layout;** the test rules are [rules/code.md § Tests](../rules/code.md#tests). A
+*New:* "**Tests mirror the source layout;** the test rules are `[rules/code.md § Tests](../rules/code.md#tests)`. A
 private reach is marked `# private-reach: <reason>` on its line."
 
 `profiles/js.md` § Tests, *old:* "**A behaviour change ships with a test.** Tests sit beside the source or mirror its
 layout, as the project already does." *New:* "**Tests sit beside the source or mirror its layout,** as the project
-already does; the test rules are [rules/code.md § Tests](../rules/code.md#tests). A private reach is marked
+already does; the test rules are `[rules/code.md § Tests](../rules/code.md#tests)`. A private reach is marked
 `// private-reach: <reason>` on its line."
 
 ## 5. What lands elsewhere

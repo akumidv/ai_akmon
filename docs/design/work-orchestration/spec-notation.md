@@ -103,7 +103,11 @@ ADR 0023/D08, with these lines fixed so a program can read them:
   design's *Open*. The answer replaces the marker with the decided text.
 - **The ground** (D-A89-SPEC-TRACE (a)): every `ADDED` requirement of a new specification names the decision
   it comes from — `ADDED (ADR 0034/D17)`, or a decision code where no block holds it. A delta's requirement
-  may name one and need not: a medium change carries at most one decision.
+  may name one and need not: a medium change carries at most one decision. **The ground outlives its marker**
+  (D-A89-LAND-GROUND (a)): landing turns `ADDED (ADR 0034/D17)` into `· ground ADR 0034/D17`, as in
+  `### R4 — <title> · ground ADR 0034/D17 · A89.2`, so the way back from a test (§8) does not end at the landing
+  commit. `ground` is not a marker: a landed specification keeps it, and the ground's stage (§7) reads it as it
+  reads the marker's.
 
 ### 4.0 Verification kinds — how deep a scenario is proved (D-SPEC-VERIFY-KINDS (a))
 
@@ -194,7 +198,8 @@ no marker is left. A delta lands the same way into its specification: its requir
 number order, and the delta file is deleted in the same commit. Git is the archive — no `changes/` or
 `archive/` folder is kept, and the landing commit names the athlos, from which its ergon and its task follow.
 
-1. **Markers resolve.** `ADDED` is dropped. `MODIFIED` — the statement it names is changed at its owner (the
+1. **Markers resolve.** `ADDED` is dropped, and its ground stays as `· ground <decision>` (§4,
+   D-A89-LAND-GROUND (a)). `MODIFIED` — the statement it names is changed at its owner (the
    other specification, design or document) and the marker dropped. `REMOVED` — the requirement leaves the file
    and the behaviour's other mentions are removed. Another specification that a `MODIFIED` named is flagged by
    the check until the modifying one lands (ADR 0010 §4's dependency invalidation).
@@ -234,6 +239,14 @@ the main specification **at the end of the athlos, before the merge request**, n
    receives a delta as if it were the contract.
 5. **Git is the archive.** The landing commit names the athlos; the delta as reviewed is the parent of that
    commit, so no `changes/archive/` folder and no date are kept.
+6. **A requirement shared by several athloses lands with the last of them** (D-A89-MULTI-ATHLOS (a)): `land`
+   resolves a requirement's marker only when every other athlos its scenarios belong to has all its steps done;
+   otherwise it keeps the marker and prints which athlos the requirement waits for. A clash between two
+   athloses' branches is the orchestrator's: it resolves it as it accepts each athlos's result, in the order
+   they are ready.
+7. **A removed requirement takes its steps with it** (D-A89-REMOVED-STEPS (a)): when a `REMOVED` requirement
+   leaves the file, `land --apply` deletes its scenarios' steps from the athlos files through `park`'s writer,
+   so the check stays clean without a manual step; the athlos files are local and not committed.
 
 This replaces "when the last athlos of a specification is done, the architect lands it": with parallel job
 worktrees (ADR 0034) a specification-wide landing leaves every delta open until the slowest athlos ends, and
@@ -286,7 +299,9 @@ A program reads every specification the project's record names and fails when:
 - a delta's specification is missing or not `landed`, an `ADDED` number of a delta repeats one of its
   specification or of another open delta, or a `MODIFIED` or `REMOVED` one names a number its specification
   does not hold;
-- an `ADDED` requirement of a new specification names no ground (§4);
+- an `ADDED` requirement of a new specification names no ground (§4); a project may set `[spec]
+  require_ground = false` while it grounds its older requirements, and then each one without a ground is a
+  warning, never silence (D-A89-REQUIRE-GROUND (a));
 - *listed, not failed:* a requirement whose `unit` references span more than one test module;
 - a verification kind states no criterion, or names a kind the project's profile gives no tool for (§4.0).
 
@@ -383,6 +398,10 @@ contract is the grammar and its check, which §4 and §7 give here.
 | **D-A89-GROUND-STAGE** | (a) a ground on an ADR block that is not accepted fails under an accepted or landed specification | ADR 0023/D08, §7 |
 | **D-A89-FRESH-SESSION** | (a) the accepted specification is committed first; the implement stage starts in a fresh session from the brief | §6.4 |
 | **D-A89-RENAMED** | (a) no `RENAMED` marker: a rename is `MODIFIED` quoting the old title | ADR 0023/D08, §4 |
+| **D-A89-MULTI-ATHLOS** | (a) a requirement tagged with several athloses lands with the last of them; the others keep its marker; clashes between branches are the orchestrator's at acceptance | §6.1 |
+| **D-A89-REMOVED-STEPS** | (a) `land --apply` deletes a removed requirement's steps from the athlos files through `park` | §6.1 |
+| **D-A89-REQUIRE-GROUND** | (a) `[spec] require_ground = false` turns a missing ground into a warning, never into silence | §7 |
+| **D-A89-LAND-GROUND** | (a) landing keeps an `ADDED` requirement's ground as `· ground <decision>`; it is not a marker | ADR 0023/D08, §4, §6 |
 
 ## 11. Open
 
@@ -394,7 +413,8 @@ None.
 additions; ADR 0023/D08 amended. **Built:** A89.1, the check; every specification moved to `docs/specs/` (R7.2).
 **Next:** A89.2 the carriers — the pipeline with §6.3 and §6.4, the roles' stages, `show`, `land <athlos>`, the
 skill and `park`'s gate (R6); A89.3 the default home, the delta file and the trace (R7.1, R7.3, R8, R9); A89.4
-the change between branches — landing order, `pack`, drift and the ground's stage (R10–R13).
+the change between branches — landing order, `pack`, drift, the ground's stage and the ground kept at landing
+(R10–R14).
 
 ## 13. Review of the sources — the practice against this design
 

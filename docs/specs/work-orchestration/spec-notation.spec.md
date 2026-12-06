@@ -115,6 +115,15 @@ stages without restating them, and the tool SHALL show an athlos's state and lan
   `pipelines/spec-flow.md` · THEN stage 3 says the accepted specification is committed first and the
   implementation starts in a fresh session from the brief. Test:
   `unit meta/tests/test_spec_flow.py::test_pipeline_implement_starts_fresh`.
+- **R6.11 — a requirement shared by several athloses lands with the last of them** (D-A89-MULTI-ATHLOS (a),
+  design §6.1). GIVEN `### R1 — … · ADDED · A9.1, A9.2` whose scenario R1.2 is tagged `· A9.2` and still open,
+  A9.1 done · WHEN `land A9.1 --apply` runs · THEN R1 keeps its marker, the stage is not `landed`, and the output
+  names `A9.2` as what R1 waits for; once A9.2 is done, `land A9.2 --apply` resolves it. Test:
+  `unit meta/tests/test_spec_check.py::test_land_shared_requirement_waits`.
+- **R6.12 — a removed requirement's steps leave with it** (D-A89-REMOVED-STEPS (a), design §6.1). GIVEN a
+  delta `REMOVED` R3 tagged `A9.1` and A9.1's file holding the step `R3.1` · WHEN `land A9.1 --apply` runs ·
+  THEN R3 and the step `R3.1` are gone, and the check reports no finding. Test:
+  `unit meta/tests/test_spec_check.py::test_land_removed_drops_steps`.
 - **R6.8 — `akmon init` offers the check** to a consumer: its `[check]` gains the `spec` line, and `[spec] paths`
   its default. Test: `unit meta/tests/test_init.py::test_offers_spec_check`; `conf meta/conformance/scenarios/cli/init-spec-check.toml`.
 
@@ -175,6 +184,10 @@ athloses, and the specification's design — read from the references, none writ
   --test meta/tests/test_x.py::test_a` runs · THEN it prints `x#R2.1`, the requirement's title, `ADR 0034/D17`,
   `A9.1` and the design's path; for a test no scenario names it says so and exits 1. Test:
   `conf meta/conformance/scenarios/tools/spec-show-test.toml`.
+- **R9.3 — the ground rule can wait, never go silent** (D-A89-REQUIRE-GROUND (a), design §7). GIVEN `[spec]
+  require_ground = false` and `### R1 — … · ADDED · A9.1` in a specification · WHEN the check runs · THEN it
+  passes, and prints a warning for R1 naming the form `ADDED (<decision>)`. Test:
+  `unit meta/tests/test_spec_check.py::test_ground_off_warns`.
 
 ### R10 — No merge request before landing; a later change is fixed forward · ADDED (D-A89-LAND-UNIT (a), D-A89-LAND-LAST (a)) · A89.4
 
@@ -239,9 +252,25 @@ that is not accepted, and SHALL NOT fail it under `proposed` (design §7).
   block. Test: `unit meta/tests/test_spec_check.py::test_ground_block_accepted`.
 - **R13.2 — under `proposed` it passes.** Test: `unit meta/tests/test_spec_check.py::test_ground_block_proposed_spec`.
 
+### R14 — A landed requirement keeps its ground · ADDED (D-A89-LAND-GROUND (a)) · A89.4
+
+`akmon tool spec land <athlos>` SHALL turn `ADDED (<decision>)` into `· ground <decision>` and SHALL NOT drop the
+ground; the check SHALL read `ground` as no marker, and `show --test` and the ground's stage (R13) SHALL read it as
+they read the marker's ground (design §4, §6).
+
+- **R14.1 — landing keeps the ground.** GIVEN `### R2 — … · ADDED (ADR 0034/D17) · A9.1` with every step of
+  `A9.1` done · WHEN `land A9.1 --apply` runs · THEN the line reads `### R2 — … · ground ADR 0034/D17 · A9.1`.
+  Test: `unit meta/tests/test_spec_check.py::test_land_keeps_ground`.
+- **R14.2 — a landed specification with a ground passes.** GIVEN `Stage: landed` and a requirement `· ground
+  ADR 0034/D17 · A9.1` · WHEN the check runs · THEN it reports no marker left. Test: `unit
+  meta/tests/test_spec_check.py::test_landed_ground_is_no_marker`.
+- **R14.3 — the way back survives landing.** GIVEN R14.1's landed line and a scenario naming `unit
+  meta/tests/test_x.py::test_a` · WHEN `show --test meta/tests/test_x.py::test_a` runs · THEN it prints
+  `ADR 0034/D17`. Test: `conf meta/conformance/scenarios/tools/spec-show-test-landed.toml`.
+
 | Athlos | Requirements |
 |---|---|
 | A89.1 the check, shipped, with its twin and its registration | R1–R5 |
 | A89.2 the carriers: the pipeline, the roles, the skill, `show`, `land <athlos>`, `park`'s gate (after A89.1) | R6, R8.7 |
 | A89.3 the home, the delta file and the trace: the move to `docs/specs/`, the delta rules, the ground, `show --test` (after A89.1) | R7, R8.1–R8.6, R9 |
-| A89.4 the change between branches: `pack`, the landing order, the drift of landed tests, the ground's stage (after A89.2) | R10–R13 |
+| A89.4 the change between branches: `pack`, the landing order, the drift of landed tests, the ground's stage, the ground kept at landing (after A89.2) | R10–R14 |
