@@ -502,6 +502,7 @@ contract is the grammar and its check, which §4 and §7 give here.
 | **D-A89-REMOVED-STEPS** | (a) `land --apply` deletes a removed requirement's steps from the athlos files through `park` | §6.1 |
 | **D-A89-REQUIRE-GROUND** | (a) `[spec] require_ground = false` turns a missing ground into a warning, never into silence | §7 |
 | **D-A89-REQ-ID** | (a) V4: a requirement and an athlos have a number, a short name and a title, and are cited in one form everywhere, `<number>-<name>`; a requirement's citation is checked against its heading; tools match the number | ADR 0023/D08, §4, §4.3 |
+| **D-A89-LAND-BEFORE-R14** | (a) A89.2 and A89.3 carried without `land`; A89.4 builds R14 first, then lands them, fixed forward | §6.1, §12 |
 | **D-TASK-KEY-REF** | (a) the primary tracker's keys bare, another tracker's behind `<resource>:`; `:` becomes `_` in a name | ADR 0036/D01, §4.3 rule 7 |
 | **D-A89-REQ-ID-ADJUST** | (a) one token `<number>[.<sub>]-<name>`, the number first and whole, in the definition, steps, citations, branches and folders; the name checked in citations and steps, resolved by the longest known name; code, examples and archives out of scope; `spec rename`; branches matched by number | ADR 0023/D08, ADR 0028/D04, §4.3, §5.1 |
 | **D-A89-LAND-GROUND** | (a) landing keeps an `ADDED` requirement's ground as `· ground <decision>`; it is not a marker | ADR 0023/D08, §4, §6 |
@@ -518,6 +519,9 @@ additions; ADR 0023/D08 amended. **Built:** A89.1, the check; every specificatio
 skill and `park`'s gate (R6); A89.3 the default home, the delta file and the trace (R7.1, R7.3, R8, R9); A89.4
 the change between branches — landing order, `pack`, drift, the ground's stage and the ground kept at landing
 (R10–R14).
+
+**Exception, D-A89-LAND-BEFORE-R14 (a):** A89.2 and A89.3 are carried without `land`, because `land` keeps
+the ground only once R14 is built; A89.4 builds R14 first and then lands A89.3 and A89.2, fixed forward.
 
 ## 13. Review of the sources — the practice against this design
 
