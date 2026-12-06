@@ -2754,6 +2754,83 @@ def test_a_carried_path_edited_to_another_content_stays_removable(world, capsys)
     assert f"git worktree remove {world.resolve() / '.worktrees' / f'{ERGON_NAME}.1'}" in listing
 
 
+def _add_harness_worktree(main: Path, name: str, files: dict[str, str]) -> Path:
+    """A worktree the harness made: ``.claude/worktrees/<name>`` on the branch ``worktree-<name>`` (M210)."""
+    folder = main / ".claude" / "worktrees" / name
+    _git(main, "worktree", "add", "-b", f"worktree-{name}", str(folder))
+    _commit_files(folder, files, f"work of {name}")
+    return folder
+
+
+@pytest.fixture
+def harness_world(tmp_path: Path) -> Path:
+    """A main checkout with harness branches whose worktrees are gone, a live harness worktree, and ``feature-x``.
+
+    ``worktree-agent-carried`` is carried by a squash and ``worktree-agent-open`` is not; both worktrees are
+    removed. ``worktree-agent-live`` keeps its worktree; ``feature-x`` is a branch of the owner's own.
+    """
+    main = tmp_path / "harness-world"
+    main.mkdir()
+    (main / "AGENTS.md").write_text("# agents\n", encoding="utf-8")
+    (main / "_aitna").mkdir()
+    (main / "_aitna" / ".akmon.toml").write_text("", encoding="utf-8")
+    (main / ".gitignore").write_text(".worktrees/\n_aitna/\n.claude/\n", encoding="utf-8")
+    _git(main, "init", "-b", "main")
+    _git(main, "add", "AGENTS.md", ".gitignore")
+    _git(main, "commit", "-m", "base")
+    for name, files in (("agent-carried", {"carried.txt": "c"}), ("agent-open", {"open.txt": "o"})):
+        _git(main, "worktree", "remove", str(_add_harness_worktree(main, name, files)))
+    _add_harness_worktree(main, "agent-live", {"live.txt": "l"})
+    _git(main, "branch", "feature-x")
+    _git(main, "merge", "--squash", "worktree-agent-carried")
+    _git(main, "commit", "-m", "carry the harness branch")
+    return main
+
+
+def test_a_harness_branch_with_no_worktree_is_a_backup_row_like_an_athlos_one(harness_world):
+    rows = _world_rows(harness_world)
+    carried, open_ = rows["worktree-agent-carried"], rows["worktree-agent-open"]
+    assert (carried.kind, carried.path, carried.clean, carried.state) == ("branch-only", "", None, STATES["backup"])
+    assert (carried.carried, carried.removable) == (True, True)
+    assert (open_.kind, open_.state, open_.carried, open_.removable) == (
+        "branch-only",
+        STATES["not_carried_backup"],
+        False,
+        False,
+    )
+
+
+def test_a_harness_branch_sheltered_by_a_worktree_is_listed_once_and_other_branches_not_at_all(harness_world):
+    rows = park.list_worktrees(harness_world, TEXTS, _live_context())
+    live = [row for row in rows if row.branch == "worktree-agent-live"]
+    assert [(row.kind, row.state) for row in live] == [("harness", STATES["harness"])]
+    branches = [row.branch for row in rows]
+    assert "feature-x" not in branches
+    assert branches.count("main") == 1
+
+
+def test_select_worktrees_finds_a_harness_backup_branch_by_its_name(harness_world):
+    rows = park.list_worktrees(harness_world, TEXTS, _live_context())
+    assert [row.branch for row in park.select_worktrees(rows, "worktree-agent-carried")] == ["worktree-agent-carried"]
+    assert park.select_worktrees(rows, "feature-x") == []
+
+
+def test_a_carried_harness_branch_target_says_carried_and_the_removal_names_its_branch(harness_world, capsys):
+    code, out = _worktrees_out(harness_world, capsys, "worktree-agent-carried")
+    assert code == 0
+    assert out.rstrip("\n").split("\n")[-1] == "worktree-agent-carried: carried"
+    _, listing = _worktrees_out(harness_world, capsys)
+    assert listing.rstrip("\n").split("\n\n")[-1] == "git branch -D worktree-agent-carried"
+
+
+def test_a_not_carried_harness_branch_target_exits_one(harness_world, capsys):
+    code, out = _worktrees_out(harness_world, capsys, "worktree-agent-open")
+    assert code == 1
+    assert out.rstrip("\n").split("\n")[-1] == "worktree-agent-open: not carried — open.txt"
+    code, out = _worktrees_out(harness_world, capsys, "feature-x")
+    assert (code, out) == (1, "feature-x: no such branch\n")
+
+
 def test_worktrees_outside_a_repository_is_refused_in_one_line(project, capsys):
     assert _run(project, "worktrees") == 1
     assert (

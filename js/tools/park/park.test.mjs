@@ -69,6 +69,7 @@ import {
   renderLease,
   renderNote,
   revertedPaths,
+  selectWorktrees,
   sharedPathWarnings,
   unitState,
   worktreeUnit,
@@ -3034,6 +3035,101 @@ test("a carried path edited to another content stays removable", { skip: !gitAva
   const row = rowOf(main_, athlosBranch(1));
   assert.deepEqual([row.removable, row.reverted], [true, []]);
   assert.ok(worktreesOut(main_).stdout.includes(`git worktree remove ${athlosFolderOf(main_, 1)}`));
+});
+
+/**
+ * A worktree the harness made: `.claude/worktrees/<name>` on the branch `worktree-<name>` (M210).
+ * @param {string} main_
+ * @param {string} name
+ * @param {Record<string, string>} files
+ * @returns {string} the worktree's folder
+ */
+function addHarnessWorktree(main_, name, files) {
+  const folder = path.join(main_, ".claude", "worktrees", name);
+  gitAs(main_, ["worktree", "add", "-b", `worktree-${name}`, folder]);
+  commitFiles(folder, files, `work of ${name}`);
+  return folder;
+}
+
+/**
+ * A main checkout with harness branches whose worktrees are gone, a live harness worktree and `feature-x`:
+ * `worktree-agent-carried` is carried by a squash, `worktree-agent-open` is not, `worktree-agent-live`
+ * keeps its worktree, and `feature-x` is a branch of the owner's own.
+ * @returns {string}
+ */
+function harnessWorld() {
+  const main_ = tempDir("park-harness-world-");
+  fs.writeFileSync(path.join(main_, "AGENTS.md"), "# agents\n");
+  fs.mkdirSync(path.join(main_, "_aitna"));
+  fs.writeFileSync(path.join(main_, "_aitna", ".akmon.toml"), "");
+  fs.writeFileSync(path.join(main_, ".gitignore"), ".worktrees/\n_aitna/\n.claude/\n");
+  gitAs(main_, ["init", "-b", "main"]);
+  gitAs(main_, ["add", "AGENTS.md", ".gitignore"]);
+  gitAs(main_, ["commit", "-m", "base"]);
+  gitAs(main_, ["worktree", "remove", addHarnessWorktree(main_, "agent-carried", { "carried.txt": "c" })]);
+  gitAs(main_, ["worktree", "remove", addHarnessWorktree(main_, "agent-open", { "open.txt": "o" })]);
+  addHarnessWorktree(main_, "agent-live", { "live.txt": "l" });
+  gitAs(main_, ["branch", "feature-x"]);
+  gitAs(main_, ["merge", "--squash", "worktree-agent-carried"]);
+  gitAs(main_, ["commit", "-m", "carry the harness branch"]);
+  return main_;
+}
+
+test("a harness branch with no worktree is a backup row like an athlos one", { skip: !gitAvailable() }, () => {
+  const main_ = harnessWorld();
+  const carried = rowOf(main_, "worktree-agent-carried");
+  assert.deepEqual(
+    [carried.kind, carried.path, carried.clean, carried.state, carried.carried, carried.removable],
+    ["branch-only", "", null, STATES.backup, true, true],
+  );
+  const open = rowOf(main_, "worktree-agent-open");
+  assert.deepEqual(
+    [open.kind, open.state, open.carried, open.removable],
+    ["branch-only", STATES.not_carried_backup, false, false],
+  );
+});
+
+test(
+  "a harness branch sheltered by a worktree is listed once and other branches not at all",
+  { skip: !gitAvailable() },
+  () => {
+    const main_ = harnessWorld();
+    const rows = listWorktrees(main_, TEXTS, context(Date.now() / 1000, "m1"));
+    assert.deepEqual(
+      rows.filter((row) => row.branch === "worktree-agent-live").map((row) => [row.kind, row.state]),
+      [["harness", STATES.harness]],
+    );
+    const branches = rows.map((row) => row.branch);
+    assert.ok(!branches.includes("feature-x"));
+    assert.equal(branches.filter((branch) => branch === "main").length, 1);
+  },
+);
+
+test("selectWorktrees finds a harness backup branch by its name", { skip: !gitAvailable() }, () => {
+  const main_ = harnessWorld();
+  const rows = listWorktrees(main_, TEXTS, context(Date.now() / 1000, "m1"));
+  assert.deepEqual(
+    selectWorktrees(rows, "worktree-agent-carried").map((row) => row.branch),
+    ["worktree-agent-carried"],
+  );
+  assert.deepEqual(selectWorktrees(rows, "feature-x"), []);
+});
+
+test("a carried harness branch target says carried and the removal names its branch", { skip: !gitAvailable() }, () => {
+  const main_ = harnessWorld();
+  const { code, stdout } = worktreesOut(main_, ["worktree-agent-carried"]);
+  assert.equal(code, 0);
+  assert.equal(lastLine(stdout), "worktree-agent-carried: carried");
+  assert.equal(lastLine(worktreesOut(main_).stdout), "git branch -D worktree-agent-carried");
+});
+
+test("a not carried harness branch target exits one", { skip: !gitAvailable() }, () => {
+  const main_ = harnessWorld();
+  const open = worktreesOut(main_, ["worktree-agent-open"]);
+  assert.equal(open.code, 1);
+  assert.equal(lastLine(open.stdout), "worktree-agent-open: not carried — open.txt");
+  const other = worktreesOut(main_, ["feature-x"]);
+  assert.deepEqual([other.code, other.stdout], [1, "feature-x: no such branch\n"]);
 });
 
 const CARRY_BRANCH = "_aitna/C1-x.1";

@@ -76,6 +76,7 @@
     "yes": "yes",
     "no": "no",
     "detached": "(detached)",
+    "harness_branch_prefixes": ["worktree-"],
     "kinds": {
       "main": "main",
       "athlos": "athlos",

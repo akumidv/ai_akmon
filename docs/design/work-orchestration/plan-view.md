@@ -22,7 +22,7 @@ was designed and parked, and nothing of it is built. The two views are one tool.
 | Fact | Reader | Where |
 |---|---|---|
 | ergons, their state, athlos count, branch | `park list` | `tools/park/park.py` — `list_ergons` |
-| worktrees and `_aitna/` branches, with ergon, athlos, clean, ahead, state (ready · carried · backup · working), the squash and the removal commands | `park worktrees` | `list_worktrees`, `format_worktrees` |
+| worktrees and backup branches (`_aitna/` or harness-named), with ergon, athlos, clean, ahead, state (ready · carried · backup · working), the squash and the removal commands | `park worktrees` | `list_worktrees`, `format_worktrees` |
 | the holder of a unit: harness, session, machine, worktree | `read_lease` | the `HOLDER` file |
 | the plan's athlos lines: tasks, after, paths, harness, result | `parse_plan`, `parse_athlos_line` | `PLAN.md` |
 | the backlog rows, their edges (`after`, `blocked (after X)`, `relates`) | the row parser | `tools/tasks/` |

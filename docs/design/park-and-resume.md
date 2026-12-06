@@ -505,8 +505,8 @@ in git (ADR 0028 D10).
   deleted ([A63](../../meta/TASKS.md); `park worktrees` is the list that marks a worktree or a
   backup branch *removable*, and C190 builds it).
   **`park worktrees`** is that list (C190, D-C190-WORKTREES; output and states in
-  [`tools/README.md`](../../tools/README.md)): one row per worktree and per `_aitna/` branch without one,
-  each in one state — *working*, *ready* (the carry printed for the owner), *carried* or *backup* (the
+  [`tools/README.md`](../../tools/README.md)): one row per worktree and per backup branch without one (an `_aitna/` branch or a
+  harness-named one, `worktree-…`, M210; no other branch), each in one state — *working*, *ready* (the carry printed for the owner), *carried* or *backup* (the
   removal printed), *not-carried backup*, *harness*, *main*. `park worktrees <branch>` answers for one
   branch alone and exits 0 only when it is carried, so the agent confirms the owner's carry by code, never
   by the owner's word or by `git log`. The tool prints commands and runs none.

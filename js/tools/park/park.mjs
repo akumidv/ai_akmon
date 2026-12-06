@@ -6,7 +6,7 @@
  * same exit codes; its docstring carries the full account of the ergon, its units (the plan and its
  * athlos), the note's header format and the derived states.
  *
- * The read-only command `worktrees` lists the git worktrees and the `_aitna/` branches with none, and
+ * The read-only command `worktrees` lists the git worktrees and the backup branches with none, and
  * prints the commands that remove the removable ones; it removes nothing itself.
  *
  * The read-only command `local-id` prints the next free local id (`_T<n>`), counted over the live
@@ -90,7 +90,7 @@ import {
  * @property {Record<string, string>} digest
  * @property {{line: string, unreadable: string, athlos_line: string, empty: string, no_match: string, warning_shared_paths: string, warning_athlos_owned_paths: string}} list
  * @property {{none: string, line: string}} active
- * @property {{columns: string[], separator: string, yes: string, no: string, detached: string, kinds: {main: string, athlos: string, harness: string, branch_only: string}, states: {main: string, harness: string, working: string, ready: string, carried: string, backup: string, not_carried_backup: string}, command_worktree: string, command_branch: string, carry_cd: string, carry_squash: string, carry_commit: string, verdict_carried: string, verdict_not_carried: string, verdict_reverted: string, verdict_unreadable: string, verdict_missing: string, verdict_paths: number, verdict_more: string}} worktrees
+ * @property {{columns: string[], separator: string, yes: string, no: string, detached: string, harness_branch_prefixes: string[], kinds: {main: string, athlos: string, harness: string, branch_only: string}, states: {main: string, harness: string, working: string, ready: string, carried: string, backup: string, not_carried_backup: string}, command_worktree: string, command_branch: string, carry_cd: string, carry_squash: string, carry_commit: string, verdict_carried: string, verdict_not_carried: string, verdict_reverted: string, verdict_unreadable: string, verdict_missing: string, verdict_paths: number, verdict_more: string}} worktrees
  * @property {{uncommitted: string, unreadable: string}} takeover
  * @property {{style: string, heading: string, cd: string, add: string, commit: string, placeholder: string, propose: string, reminder: string}} block_commit
  * @property {{title: string, file_header: string, end: string}} export
@@ -3274,13 +3274,18 @@ function _worktreeRow(listing, path, branch, tip, kind) {
 }
 
 /**
- * The `_aitna/` branches with no worktree, as `{branch, tip}`, by branch name.
+ * The backup branches with no worktree, as `{branch, tip}`, by branch name.
+ *
+ * A backup branch is one in the `_aitna/` namespace or one the harness named (a `harnessPrefixes`
+ * prefix, M210); any other branch is the owner's own and is not listed.
  * @param {string} root
  * @param {ReadonlySet<string>} sheltered the branches a worktree has checked out
+ * @param {readonly string[]} harnessPrefixes
  * @returns {{branch: string, tip: string}[]}
  */
-function _branchOnly(root, sheltered) {
-  const out = _git(["for-each-ref", "--format=%(objectname) %(refname)", HEADS + BRANCH_NAMESPACE], root) ?? "";
+function _branchOnly(root, sheltered, harnessPrefixes) {
+  const prefixes = [BRANCH_NAMESPACE, ...harnessPrefixes];
+  const out = _git(["for-each-ref", "--format=%(objectname) %(refname)", HEADS], root) ?? "";
   /** @type {{branch: string, tip: string}[]} */
   const found = [];
   for (const line of out.split("\n")) {
@@ -3288,7 +3293,7 @@ function _branchOnly(root, sheltered) {
     const tip = space < 0 ? line : line.slice(0, space);
     const ref = space < 0 ? "" : line.slice(space + 1);
     const branch = ref.startsWith(HEADS) ? ref.slice(HEADS.length) : ref;
-    if (tip !== "" && branch !== "" && !sheltered.has(branch)) {
+    if (tip !== "" && prefixes.some((prefix) => branch.startsWith(prefix)) && !sheltered.has(branch)) {
       found.push({ branch, tip });
     }
   }
@@ -3296,12 +3301,13 @@ function _branchOnly(root, sheltered) {
 }
 
 /**
- * Every worktree of the repository and every `_aitna/` branch that has none, as rows; reads only.
+ * Every worktree of the repository and every backup branch that has none, as rows; reads only.
  *
  * The owner's checkout is git's first entry and comes first; a linked worktree is an *athlos* when its
  * branch is in the `_aitna/<id>-<name>.<n>` namespace and a *harness* one otherwise; a branch whose
- * worktree is gone is a backup. Each row carries a state; one is removable only when it is a carried
- * athlos worktree or a carried backup branch whose carry is not reverted (never one a live lease holds).
+ * worktree is gone is a backup, whether it is an `_aitna/` branch or one the harness named. Each row
+ * carries a state; one is removable only when it is a carried athlos worktree or a carried backup
+ * branch whose carry is not reverted (never one a live lease holds).
  * @param {string} root
  * @param {ParkData} texts
  * @param {LeaseContext} context
@@ -3342,7 +3348,7 @@ export function listWorktrees(root, texts, context) {
     .sort((one, other) => _compareCodePoints(one.shown, other.shown));
   rows.unshift(_worktreeRow(listing, main.path, main.branch, main.head, kinds.main));
   const sheltered = new Set(entries.map((entry) => entry.branch).filter((branch) => branch !== ""));
-  for (const { branch, tip } of _branchOnly(root, sheltered)) {
+  for (const { branch, tip } of _branchOnly(root, sheltered, texts.worktrees.harness_branch_prefixes)) {
     rows.push(_worktreeRow(listing, "", branch, tip, kinds.branch_only));
   }
   return rows;

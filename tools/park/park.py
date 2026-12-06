@@ -2211,25 +2211,31 @@ def _worktree_row(listing: _Listing, path: str, branch: str, tip: str, kind: str
     )
 
 
-def _branch_only(root: Path, sheltered: frozenset[str]) -> list[tuple[str, str]]:
-    """The ``_aitna/`` branches with no worktree, as (branch, tip), by branch name."""
-    out = _git(["for-each-ref", "--format=%(objectname) %(refname)", _HEADS + _BRANCH_NAMESPACE], root) or ""
+def _branch_only(root: Path, sheltered: frozenset[str], harness_prefixes: Sequence[str]) -> list[tuple[str, str]]:
+    """The backup branches with no worktree, as (branch, tip), by branch name.
+
+    A backup branch is one in the ``_aitna/`` namespace or one the harness named (a ``harness_prefixes``
+    prefix, M210); any other branch is the owner's own and is not listed.
+    """
+    prefixes = (_BRANCH_NAMESPACE, *harness_prefixes)
+    out = _git(["for-each-ref", "--format=%(objectname) %(refname)", _HEADS], root) or ""
     found: list[tuple[str, str]] = []
     for line in out.split("\n"):
         tip, _, ref = line.partition(" ")
         branch = ref.removeprefix(_HEADS)
-        if tip and branch and branch not in sheltered:
+        if tip and branch.startswith(prefixes) and branch not in sheltered:
             found.append((branch, tip))
     return sorted(found)
 
 
 def list_worktrees(root: Path, texts: Mapping, context: LeaseContext) -> list[WorktreeRow]:
-    """Every worktree of the repository and every ``_aitna/`` branch that has none, as rows; reads only.
+    """Every worktree of the repository and every backup branch that has none, as rows; reads only.
 
     The owner's checkout is git's first entry and comes first; a linked worktree is an *athlos* when its
     branch is in the ``_aitna/<id>-<name>.<n>`` namespace and a *harness* one otherwise; a branch whose
-    worktree is gone is a backup. Each row carries a state; one is removable only when it is a carried
-    athlos worktree or a carried backup branch whose carry is not reverted (never one a live lease holds).
+    worktree is gone is a backup, whether it is an ``_aitna/`` branch or one the harness named. Each row
+    carries a state; one is removable only when it is a carried athlos worktree or a carried backup branch
+    whose carry is not reverted (never one a live lease holds).
 
     Raises:
         ParkError: ``root`` is not in a git repository, or the repository has no checkout of its own.
@@ -2250,7 +2256,7 @@ def list_worktrees(root: Path, texts: Mapping, context: LeaseContext) -> list[Wo
         rows.append(_worktree_row(listing, entry.path, entry.branch, entry.head, kind))
     rows[1:] = sorted(rows[1:], key=lambda row: row.shown)
     sheltered = frozenset(entry.branch for entry in entries if entry.branch)
-    for branch, tip in _branch_only(root, sheltered):
+    for branch, tip in _branch_only(root, sheltered, texts["worktrees"]["harness_branch_prefixes"]):
         rows.append(_worktree_row(listing, "", branch, tip, kinds["branch_only"]))
     return rows
 
