@@ -1064,6 +1064,7 @@ def _setup_checks(attach: _Attach, record: Path, choice: str | None, *, ask: boo
     _clear_empty_checks(record, choice, log)
     if re.search(r"^\[check\]", record.read_text(encoding="utf-8"), re.MULTILINE):
         log("[check] already names this project's checks — left untouched")
+        _offer_spec_check_step(attach, record)
         return
     tools = _detect_tools(root, sync_mod)
     names = ", ".join(name for name, _ in tools)
@@ -1098,7 +1099,7 @@ def _setup_checks(attach: _Attach, record: Path, choice: str | None, *, ask: boo
         step = _extend_with_akmon_rules(root, attach.rules_path, sync_mod, log)
         commands = {"ruff": f"{prefix}ruff check {{files}}"}
         next_steps.extend(item for item in (step, _ruff_step(root)) if item)
-    _record_checks(commands, record)
+    commands = _record_with_spec_check(commands, attach, prefix, record)
     log(f"akmon check will run: {', '.join(commands)} (recorded as [check])")
 
 
@@ -1135,8 +1136,63 @@ def _without_empty_checks(text: str) -> str | None:
     return "\n".join(lines[:start] + lines[end:])
 
 
-def _record_checks(commands: Mapping[str, str], record: Path) -> None:
-    """Append the ``[check]`` table naming ``commands`` to the record — empty when there are none."""
+def _record_with_spec_check(commands: Mapping[str, str], attach: _Attach, prefix: str, record: Path) -> dict[str, str]:
+    """Record ``commands`` as ``[check]``, adding the specification check when the project has specifications.
+
+    The check runs as ``akmon tool spec check`` in package mode and by path in a mounted tree, where
+    no ``akmon`` command is installed. Returns the commands as recorded, so the caller can say what
+    ``akmon check`` will run.
+    """
+    spec_paths = _spec_paths_in(attach.root)
+    recorded = dict(commands)
+    if spec_paths:
+        recorded["spec"] = _spec_check_command(attach, prefix)
+    _record_checks(recorded, record, spec_paths)
+    return recorded
+
+
+def _spec_check_command(attach: _Attach, prefix: str) -> str:
+    """The command that runs the specification check: the tool verb in package mode, the file's path in a mount."""
+    if attach.package_mode:
+        return f"{prefix}akmon tool spec check"
+    return f"python3 {attach.aitna}/akmon/tools/spec.py check"
+
+
+def _offer_spec_check_step(attach: _Attach, record: Path) -> None:
+    """Say how to add the specification check to a ``[check]`` the owner already has, which init never rewrites.
+
+    Nothing is said when the project has no specification or its ``[check]`` already names a ``spec`` command.
+    """
+    reader = cli._embedded_common_module(_tree.embedded_tree_root(), "record")  # the one record reader
+    try:
+        checks = reader.read_akmon_toml_strict(record).get("check", {})
+    except reader.RecordError:
+        return
+    if not _spec_paths_in(attach.root) or (isinstance(checks, dict) and "spec" in checks):
+        return
+    command = _spec_check_command(attach, _run_prefix(attach.root))
+    attach.next_steps.append(
+        f'the project has specifications: add `spec = "{command}"` under `[check]` in {record.name}'
+        " so `akmon check` reads them"
+    )
+
+
+def _spec_paths_in(root: Path) -> list[str]:
+    """The specification check's default ``[spec] paths`` when ``root`` holds a file they match, else ``[]``.
+
+    The default is the tool's own (``tools/spec.json``), so it is stated once. A project with no
+    specification is offered nothing: the check would have nothing to read (R6.8).
+    """
+    paths = list(_jsondata().read(_tree.embedded_tree_root() / "tools" / "spec.json")["default_paths"])
+    return paths if any(next(root.glob(pattern), None) for pattern in paths) else []
+
+
+def _record_checks(commands: Mapping[str, str], record: Path, spec_paths: Sequence[str] = ()) -> None:
+    """Append the ``[check]`` table naming ``commands`` to the record — empty when there are none.
+
+    ``spec_paths`` also writes the ``[spec]`` table with its ``paths``, unless the record has one:
+    a realign never changes the owner's choice.
+    """
     lines = [
         "",
         "[check]",
@@ -1144,6 +1200,10 @@ def _record_checks(commands: Mapping[str, str], record: Path) -> None:
         *(f'{name} = "{command}"' for name, command in commands.items()),
     ]
     text = record.read_text(encoding="utf-8")
+    if spec_paths and not re.search(r"^\[spec\]", text, re.MULTILINE):
+        paths = ", ".join(f'"{path}"' for path in spec_paths)
+        comment = "# Where the specifications are; `akmon tool spec check` reads them."
+        lines += ["", "[spec]", comment, f"paths = [{paths}]"]
     record.write_text(f"{text.rstrip()}\n" + "\n".join(lines) + "\n", encoding="utf-8")
 
 

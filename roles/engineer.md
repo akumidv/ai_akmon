@@ -51,6 +51,10 @@ What the role contributes around the pipeline: it **enters** with a task (goal +
 it implements) and **leaves** with committed, tested, owner-verified code and the task
 closed (see Inputs / outputs and Done).
 
+**In the specification cycle** ([spec-flow](../pipelines/spec-flow.md)) the engineer takes the
+[implement](../pipelines/spec-flow.md#stage-3-implement) stage: the athlos's steps are scenario ids; how the
+stage starts is stated there.
+
 **Default tier routing** (MODEL.md § Capability tiers): mechanical sub-steps delegate to
 `worker` (`mech-edit`, `implement-under-spec`, `test-scaffold`, `validate-loop`); the Verify
 gate may take `reasoner` review plus a `second-opinion` advisory. Integration and the

@@ -21,6 +21,10 @@
     "paths": "error: [spec] paths in the record must be a list of glob strings, got {{value}}",
     "test_root": "error: [test] root in the record must be a string, got {{value}}",
     "glob": "error: [spec] paths holds an unusable glob {{pattern}}: {{why}}",
+    "land_nothing": "error: nothing to land for {{athlos}}: no requirement tagged {{athlos}} keeps a marker and no {{delta}} exists beside a specification: it is landed already, or the id is wrong",
+    "land_orphan": "error: {{delta}} is the delta of {{specification}}, which the record's [spec] paths do not find: land it beside its specification or correct the delta's name",
+    "land_blocked": "error: {{athlos}} is not ready to land: {{reasons}}",
+    "show_unknown": "error: no steps found for athlos {{athlos}} under {{root}}: name an open athlos of a plan that has its ATHLOS.md",
     "glob_why": {
       "empty": "it is empty",
       "absolute": "it is absolute, and every path is written from the project root",
@@ -29,6 +33,64 @@
     "require_ground": "error: [spec] require_ground in the record must be true or false, got {{value}}",
     "test_ref": "error: --test {{test}}: {{why}}",
     "test_outside": "error: --test {{test}}: the file lies outside the project root {{root}}; write its path from that root"
+  },
+  "show": {
+    "state": {
+      "done": "done",
+      "failing": "failing",
+      "open": "open"
+    },
+    "line": "{{step}}: {{state}}",
+    "line_reason": "{{step}}: {{state}} — {{reason}}",
+    "summary": "{{athlos}}: {{done}} done, {{failing}} failing, {{open}} open",
+    "reasons": {
+      "no_scenario": "no scenario of {{athlos}} has this id: write the id of one, or the step as free text that does not start with R and a digit",
+      "ambiguous": "two specifications tag {{athlos}}: write {{choices}}",
+      "no_test": "the scenario names no test reference",
+      "unaccepted": "{{spec}} is {{stage}}, not accepted"
+    },
+    "scenario": "{{subject}}#{{id}} — {{title}}",
+    "requirement": "  requirement: R{{number}} — {{title}}",
+    "ground": "  ground: {{ground}}",
+    "athloses": "  athloses: {{athloses}}",
+    "design": "  design: {{design}}",
+    "specification": "  specification: {{path}}:{{line}}",
+    "none": "none",
+    "not_found": "no scenario names {{test}} in {{paths}}"
+  },
+  "ready": {
+    "unaccepted": "{{spec}} is {{stage}}, not accepted: accept it before the athlos is held"
+  },
+  "land": {
+    "preview": "land {{athlos}}: preview, nothing is written; add --apply to write it",
+    "applied": "land {{athlos}}: written, nothing is committed",
+    "action": {
+      "marker_dropped": "marker dropped",
+      "removed": "requirement and its scenarios removed",
+      "merged_added": "taken in from {{delta}} in number order, marker dropped",
+      "merged_modified": "replaces R{{number}} from {{delta}}, marker dropped",
+      "merged_removed": "removed as {{delta}} says, with its scenarios"
+    },
+    "line": "{{spec}} R{{number}}: {{marker}} — {{action}}",
+    "delta_deleted": "{{delta}}: deleted, its requirements are in {{spec}}",
+    "table": "{{spec}}: the summary table follows the tags",
+    "waits": "{{spec}} R{{number}}: {{marker}} — kept: R{{number}} waits for {{athloses}}, the last athlos lands it",
+    "step_dropped": "{{file}}: step {{step}} is dropped, its requirement left the specification",
+    "stage_landed": "{{spec}}: Stage {{stage}} → landed, no marker is left",
+    "stage_stays": "{{spec}}: stays {{stage}}, markers left: {{left}}",
+    "follow_statement": "follow: change this at its owner — {{statement}} (from {{spec}} R{{number}})",
+    "follow_design": "follow: rewrite the current truth of {{design}} from the landed requirements, empty its Open and point its resume at built",
+    "follow_documents": "follow: update the user documents the landed behaviour changes — the README, tools/README.md, a shipped pipeline or profile — from the landed text",
+    "commit_add": "commit: git add -A -- {{paths}}",
+    "commit_message": "commit: git commit -m \"{{athlos}}: land {{specs}}\"",
+    "blocked": "blocked: {{athlos}} is not ready to land: {{reasons}}",
+    "reason": {
+      "unaccepted": "{{spec}} is {{stage}}: land it only once it is accepted",
+      "steps": "steps not done: {{steps}}",
+      "unknown": "no steps are read for it",
+      "collision": "{{delta}} adds R{{number}}, which {{spec}} holds: renumber it to the next free number, R{{free}}",
+      "missing": "{{delta}} changes R{{number}}, which {{spec}} does not hold: name a number it holds"
+    }
   },
   "rules": {
     "stage-missing": {
@@ -221,15 +283,5 @@
       "message": "{{specs}} specifications, {{requirements}} requirements and {{scenarios}} scenarios read",
       "fix": "keep every requirement with a scenario and every scenario with a test reference"
     }
-  },
-  "show": {
-    "scenario": "{{subject}}#{{id}} — {{title}}",
-    "requirement": "  requirement: R{{number}} — {{title}}",
-    "ground": "  ground: {{ground}}",
-    "athloses": "  athloses: {{athloses}}",
-    "design": "  design: {{design}}",
-    "specification": "  specification: {{path}}:{{line}}",
-    "none": "none",
-    "not_found": "no scenario names {{test}} in {{paths}}"
   }
 }

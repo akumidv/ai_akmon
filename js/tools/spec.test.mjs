@@ -13,14 +13,20 @@ import { fileURLToPath } from "node:url";
 import { exitCode, render } from "../common/findings.mjs";
 import { readAkmonTomlStrict } from "../common/record.mjs";
 import { tempDir } from "../common/temp_dir.test.mjs";
+import * as leaf from "./spec_parse.mjs";
+import * as tool from "./spec.mjs";
 import {
+  applyLanding,
   check,
   main,
   markerIsValid,
   parseAthlosGroups,
   parseSpec,
+  planLanding,
   scenarioAthloses,
   scenarioId,
+  show,
+  showLines,
   showTest,
   specTexts,
 } from "./spec.mjs";
@@ -829,7 +835,12 @@ test("main_usage_errors", () => {
   assert.deepEqual(run(["show"]), {
     code: 2,
     stdout: "",
-    stderr: "spec.mjs show: error: the following arguments are required: --test\n",
+    stderr: "spec.mjs show: error: one of the arguments athlos --test is required\n",
+  });
+  assert.deepEqual(run(["show", "A9.1", "--test", GOOD_TEST]), {
+    code: 2,
+    stdout: "",
+    stderr: "spec.mjs show: error: argument --test: not allowed with argument athlos\n",
   });
   assert.equal(run(["--help"]).code, 0);
 });
@@ -844,4 +855,447 @@ test("unusable_globs_are_refused", () => {
     assert.equal(found.code, 2, glob);
     assert.ok(found.stdout.includes(why), found.stdout);
   }
+});
+
+// show (A89.2, R6.5) -------------------------------------------------------------------
+
+test("show_states", () => {
+  const body =
+    DEFAULT_BODY +
+    "- **R1.2 — second.** GIVEN a · WHEN b · THEN c. Test: `unit tests/test_x.py::test_missing`.\n" +
+    `- **R1.3 — third.** GIVEN a · WHEN b · THEN c. Test: \`unit ${GOOD_TEST}\`.\n`;
+  const root = project({
+    specs: { "a.spec.md": specText(body) },
+    steps: { "A9.1": ["- [x] R1.1", "- [x] R1.2", "- [ ] R1.3", "- [ ] write it"] },
+  });
+  const states = show(root, TEXTS, "A9.1");
+  assert.deepEqual(
+    states.map((item) => [item.step, item.state]),
+    [
+      ["R1.1", "done"],
+      ["R1.2", "failing"],
+      ["R1.3", "open"],
+      ["write it", "open"],
+    ],
+  );
+  assert.ok(states[1].reason.includes("test_missing"));
+  assert.equal(showLines(states, "A9.1", TEXTS).at(-1), "A9.1: 1 done, 1 failing, 2 open");
+});
+
+test("show_unknown_athlos", () => {
+  const root = project({ steps: { "A9.1": ["- [ ] R1.1"] } });
+  const refused = run(["show", "A9.7", "--root", root]);
+  assert.equal(refused.code, 2);
+  assert.ok(refused.stdout.includes("A9.7"));
+});
+
+// land (A89.2, R6.6 and R8.7) ----------------------------------------------------------
+
+const LAND_SPEC = `# Specification — a land test
+
+> **Stage: accepted.** Design: [the design](../design/x.md).
+
+### R1 — One · ADDED (D-X (a)) · A9.1
+
+The check SHALL do one.
+
+- **R1.1 — first.** GIVEN a · WHEN b · THEN c. Test: \`unit ${GOOD_TEST}\`.
+
+### R2 — Two · MODIFIED (other.spec R5: the old sentence) · A9.2
+
+The check SHALL do two.
+
+- **R2.1 — second.** GIVEN a · WHEN b · THEN c. Test: \`unit ${GOOD_TEST}\`.
+
+### R3 — Three · REMOVED (the old rule) · A9.1
+
+The check SHALL NOT do three.
+
+- **R3.1 — third.** GIVEN a · WHEN b · THEN c. Test: \`unit ${GOOD_TEST}\`.
+
+| Athlos | Requirements |
+|---|---|
+| A9.1 the first athlos | R1, R3 |
+| A9.2 the second athlos | R2 |
+`;
+
+/**
+ * A project whose specifications live in `specs/`, with an ergon of the athloses A9.1 and A9.2.
+ * @param {{done?: string[], files?: Record<string, string>, athloses?: string[]}} [options]
+ * @returns {string}
+ */
+function landProject({ done = ["A9.1", "A9.2"], files = {}, athloses = ["A9.1", "A9.2"] } = {}) {
+  const root = tempDir("akmon-spec-land-");
+  write(root, RECORD, '[spec]\npaths = ["specs/**/*.spec.md"]\n');
+  write(root, "specs/x.spec.md", LAND_SPEC);
+  write(root, TEST_FILE, "def test_a():\n    pass\n");
+  const ergon = "_aitna/.ergon/A9-demo";
+  write(root, `${ergon}/PLAN.md`, planText(athloses));
+  write(root, `${ergon}/1/ATHLOS.md`, athlosText(["- [x] R1.1", done.includes("A9.1") ? "- [x] R3.1" : "- [ ] R3.1"]));
+  write(root, `${ergon}/2/ATHLOS.md`, athlosText([done.includes("A9.2") ? "- [x] R2.1" : "- [ ] R2.1"]));
+  for (const [name, text] of Object.entries(files)) {
+    write(root, name, text);
+  }
+  return root;
+}
+
+test("land_preview_and_apply", () => {
+  const root = landProject();
+  const file = path.join(root, "specs/x.spec.md");
+  const before = fs.readFileSync(file, "utf8");
+  const preview = run(["land", "A9.1", "--root", root]);
+  assert.equal(preview.code, 0);
+  assert.ok(preview.stdout.includes("R1") && preview.stdout.includes("R3"));
+  assert.ok(!preview.stdout.includes("R2: "), "the markers tagged A9.2 are not resolved");
+  assert.ok(preview.stdout.includes("design/x.md"));
+  assert.equal(fs.readFileSync(file, "utf8"), before, "a preview writes nothing");
+
+  const applied = run(["land", "A9.1", "--apply", "--root", root]);
+  assert.equal(applied.code, 0);
+  assert.ok(applied.stdout.includes("git commit") && applied.stdout.includes("A9.1"));
+  const text = fs.readFileSync(file, "utf8");
+  assert.ok(text.includes("### R1 — One · A9.1") && !text.includes("ADDED"));
+  assert.ok(!text.split("| Athlos")[0].includes("R3"), "the removed requirement and its scenario leave the file");
+  assert.ok(text.includes("MODIFIED (other.spec R5: the old sentence)"), "the other athlos's marker stays");
+  assert.ok(text.includes("Stage: accepted"), "the stage stays while a marker is left");
+
+  assert.deepEqual(errors(check(root, TEXTS)), [], "the whole check is clean after a landing, the removed steps gone");
+
+  assert.equal(run(["land", "A9.2", "--apply", "--root", root]).code, 0);
+  assert.ok(fs.readFileSync(file, "utf8").includes("Stage: landed"), "the last marker sets landed");
+  assert.deepEqual(errors(check(root, TEXTS)), []);
+});
+
+test("land_refuses_an_athlos_that_is_not_done", () => {
+  const root = landProject({ done: ["A9.2"] });
+  planLanding(root, TEXTS, "A9.1"); // previewing is allowed
+  assert.throws(() => applyLanding(root, TEXTS, "A9.1"), /R3\.1/u);
+});
+
+const DELTA = `# Delta — a land test
+
+> **Stage: accepted.** Delta of: [x](x.spec.md).
+
+### R4 — Four · ADDED · A9.3
+
+The check SHALL do four.
+
+- **R4.1 — fourth.** GIVEN a · WHEN b · THEN c. Test: \`unit ${GOOD_TEST}\`.
+
+| Athlos | Requirements |
+|---|---|
+| A9.3 the delta athlos | R4 |
+`;
+
+test("land_merges_delta", () => {
+  let landed = LAND_SPEC.replace("accepted", "landed");
+  for (const marker of [
+    " ADDED (D-X (a)) ·",
+    " MODIFIED (other.spec R5: the old sentence) ·",
+    " REMOVED (the old rule) ·",
+  ]) {
+    landed = landed.replace(marker, "");
+  }
+  const root = landProject({
+    athloses: ["A9.1", "A9.2", "A9.3"],
+    files: {
+      "specs/x.spec.md": landed,
+      "specs/x.A9.3.delta.spec.md": DELTA,
+      "_aitna/.ergon/A9-demo/3/ATHLOS.md": athlosText(["- [x] R4.1"]),
+    },
+  });
+  applyLanding(root, TEXTS, "A9.3");
+  const merged = parseSpec("x.spec.md", fs.readFileSync(path.join(root, "specs/x.spec.md"), "utf8"));
+  assert.deepEqual(
+    merged.requirements.map((item) => item.number),
+    [1, 2, 3, 4],
+  );
+  assert.equal(merged.requirements[3].marker, "");
+  assert.equal(merged.stage, "landed");
+  assert.ok(!fs.existsSync(path.join(root, "specs/x.A9.3.delta.spec.md")), "the delta file is deleted");
+  assert.deepEqual(new Set(merged.table.map((row) => row.athlos)), new Set(["A9.1", "A9.2", "A9.3"]));
+});
+
+const ERGON = "_aitna/.ergon/A9-demo";
+
+/**
+ * @param {string} root
+ * @param {number} number
+ * @returns {string[]}
+ */
+function stepsOf(root, number) {
+  const file = path.join(root, ERGON, String(number), "ATHLOS.md");
+  return fs
+    .readFileSync(file, "utf8")
+    .split("\n")
+    .filter((line) => line.startsWith("- ["));
+}
+
+/** @param {string} root */
+function tableOf(root) {
+  return fs
+    .readFileSync(path.join(root, "specs/x.spec.md"), "utf8")
+    .split("\n")
+    .filter((line) => line.startsWith("| A9."));
+}
+
+/** @returns {string} the land specification with every marker resolved and the stage landed */
+function landedSpec() {
+  let landed = LAND_SPEC.replace("accepted", "landed");
+  for (const marker of [
+    " ADDED (D-X (a)) ·",
+    " MODIFIED (other.spec R5: the old sentence) ·",
+    " REMOVED (the old rule) ·",
+  ]) {
+    landed = landed.replace(marker, "");
+  }
+  return landed;
+}
+
+test("land_rewrites_only_the_rows_that_differ", () => {
+  let extra = "";
+  for (const n of [4, 5, 6]) {
+    extra += `### R${n} — N${n} · A9.3\n\nThe check SHALL do ${n}.\n\n`;
+    extra += `- **R${n}.1 — s.** GIVEN a · WHEN b · THEN c. Test: \`unit ${GOOD_TEST}\`.\n\n`;
+  }
+  const text =
+    LAND_SPEC.replace("| Athlos | Requirements |", `${extra}| Athlos | Requirements |`).replace(/\n+$/u, "\n") +
+    "| A9.3 the third  athlos | R4, R5, R6 |\n";
+  const root = landProject({ files: { "specs/x.spec.md": text } });
+  const before = tableOf(root);
+  applyLanding(root, TEXTS, "A9.1");
+  const after = tableOf(root);
+  assert.equal(after[0], "| A9.1 the first athlos | R1 |", "the row whose requirements changed is rewritten");
+  assert.deepEqual(after.slice(1), before.slice(1), "every other row is byte-identical");
+});
+
+test("land_appends_a_row_for_a_new_athlos_and_keeps_the_others", () => {
+  const landed = landedSpec().replace("| A9.1 the first athlos | R1, R3 |", "| A9.1  the first athlos | R1, R3 |");
+  const root = landProject({
+    athloses: ["A9.1", "A9.2", "A9.3"],
+    files: {
+      "specs/x.spec.md": landed,
+      "specs/x.A9.3.delta.spec.md": DELTA,
+      [`${ERGON}/3/ATHLOS.md`]: athlosText(["- [x] R4.1"]),
+    },
+  });
+  applyLanding(root, TEXTS, "A9.3");
+  const rows = tableOf(root);
+  assert.equal(rows[0], "| A9.1  the first athlos | R1, R3 |", "an untouched row keeps its bytes");
+  assert.equal(rows.at(-1), "| A9.3 the delta athlos | R4 |", "a new athlos gets a row");
+});
+
+const SHARED_SPEC = `# Specification — a shared requirement
+
+> **Stage: accepted.** Design: [the design](../design/x.md).
+
+### R1 — One · ADDED · A9.1, A9.2
+
+The check SHALL do one.
+
+- **R1.1 — first.** GIVEN a · WHEN b · THEN c. Test: \`unit ${GOOD_TEST}\`.
+- **R1.2 — second.** GIVEN a · WHEN b · THEN c. Test: \`unit ${GOOD_TEST}\`. · A9.2
+
+| Athlos | Requirements |
+|---|---|
+| A9.1 the first athlos | R1 |
+| A9.2 the second athlos | R1 |
+`;
+
+test("land_shared_requirement_waits", () => {
+  const root = landProject({
+    files: {
+      "specs/x.spec.md": SHARED_SPEC,
+      [`${ERGON}/1/ATHLOS.md`]: athlosText(["- [x] R1.1"]),
+      [`${ERGON}/2/ATHLOS.md`]: athlosText(["- [ ] R1.2"]),
+    },
+  });
+  const first = run(["land", "A9.1", "--apply", "--root", root]);
+  assert.equal(first.code, 0);
+  assert.ok(first.stdout.includes("R1 waits for A9.2"));
+  const file = path.join(root, "specs/x.spec.md");
+  let text = fs.readFileSync(file, "utf8");
+  assert.ok(text.includes("### R1 — One · ADDED · A9.1, A9.2"), "the marker stays");
+  assert.ok(text.includes("Stage: accepted"), "the stage is not landed");
+
+  write(root, `${ERGON}/2/ATHLOS.md`, athlosText(["- [x] R1.2"]));
+  assert.equal(run(["land", "A9.2", "--apply", "--root", root]).code, 0);
+  text = fs.readFileSync(file, "utf8");
+  assert.ok(text.includes("### R1 — One · A9.1, A9.2") && !text.includes("ADDED"), "the last athlos resolves it");
+  assert.ok(text.includes("Stage: landed"));
+});
+
+test("land_counts_the_athlos_of_a_scenario_tag", () => {
+  const root = landProject({
+    files: {
+      "specs/x.spec.md": SHARED_SPEC.replace("ADDED · A9.1, A9.2", "ADDED · A9.1"),
+      [`${ERGON}/1/ATHLOS.md`]: athlosText(["- [x] R1.1"]),
+      [`${ERGON}/2/ATHLOS.md`]: athlosText(["- [ ] R1.2"]),
+    },
+  });
+  const first = run(["land", "A9.1", "--apply", "--root", root]);
+  assert.equal(first.code, 0);
+  assert.ok(first.stdout.includes("R1 waits for A9.2"));
+  const file = path.join(root, "specs/x.spec.md");
+  assert.ok(fs.readFileSync(file, "utf8").includes("### R1 — One · ADDED · A9.1"), "the marker stays");
+
+  write(root, `${ERGON}/2/ATHLOS.md`, athlosText(["- [x] R1.2"]));
+  const second = run(["land", "A9.2", "--apply", "--root", root]);
+  assert.equal(second.code, 0);
+  assert.ok(!second.stdout.includes("nothing to land"));
+  const text = fs.readFileSync(file, "utf8");
+  assert.ok(text.includes("### R1 — One · A9.1") && !text.includes("ADDED"), "the scenario's athlos resolves it");
+  assert.ok(text.includes("Stage: landed"));
+});
+
+const DELTA_REMOVING = `# Delta — a removal
+
+> **Stage: accepted.** Delta of: [x](x.spec.md).
+
+### R3 — Three · REMOVED (the old rule) · A9.3
+
+The check SHALL NOT do three.
+
+- **R3.1 — the absence.** GIVEN a · WHEN b · THEN c. Test: \`unit ${GOOD_TEST}\`.
+
+| Athlos | Requirements |
+|---|---|
+| A9.3 the delta athlos | R3 |
+`;
+
+/** @returns {string} a project that lands the removing delta as A9.3 */
+function removingProject() {
+  return landProject({
+    athloses: ["A9.1", "A9.2", "A9.3"],
+    files: {
+      "specs/x.spec.md": landedSpec(),
+      "specs/x.A9.3.delta.spec.md": DELTA_REMOVING,
+      [`${ERGON}/3/ATHLOS.md`]: athlosText(["- [x] R3.1", "- [x] write the doc"]),
+    },
+  });
+}
+
+test("land_removed_drops_steps", () => {
+  const root = removingProject();
+  applyLanding(root, TEXTS, "A9.3");
+  const merged = parseSpec("x.spec.md", fs.readFileSync(path.join(root, "specs/x.spec.md"), "utf8"));
+  assert.deepEqual(
+    merged.requirements.map((item) => item.number),
+    [1, 2],
+  );
+  assert.deepEqual(stepsOf(root, 3), ["- [x] write the doc"], "its step R3.1 is gone, the free-text step stays");
+  assert.deepEqual(stepsOf(root, 1), ["- [x] R1.1"], "the step of the old R3 in A9.1's file goes with it");
+  assert.deepEqual(errors(check(root, TEXTS)), []);
+});
+
+test("land_removes_only_the_dropped_step_lines", () => {
+  const root = landProject();
+  const file = path.join(root, ERGON, "1/ATHLOS.md");
+  const original = `${athlosText(["- [x] R1.1", "- [x] R3.1"])}\n## Notes\n\nA note that is not a step: R3.1 stays here.\n`;
+  fs.writeFileSync(file, original);
+  applyLanding(root, TEXTS, "A9.1");
+  assert.equal(fs.readFileSync(file, "utf8"), original.replace("- [x] R3.1\n", ""));
+});
+
+test("land_writes_through_one_atomic_write", () => {
+  const root = removingProject();
+  const file = path.join(root, "specs/x.spec.md");
+  const before = fs.readFileSync(file, "utf8");
+  /** @type {string[][]} */
+  const writes = [];
+  assert.throws(
+    () =>
+      applyLanding(root, TEXTS, "A9.3", {
+        writeFiles: (/** @type {readonly (readonly [string, string])[]} */ files) => {
+          writes.push(files.map(([name]) => path.basename(name)));
+          throw new Error("disk full");
+        },
+      }),
+    /disk full/u,
+  );
+  assert.deepEqual(writes[0], ["x.spec.md", "ATHLOS.md", "ATHLOS.md"]);
+  assert.equal(fs.readFileSync(file, "utf8"), before, "a failed write leaves the file");
+  assert.ok(fs.existsSync(path.join(root, "specs/x.A9.3.delta.spec.md")), "the delta stays when the write failed");
+});
+
+test("land_keeps_a_heading_that_is_not_a_requirement", () => {
+  const notes = "### Notes\n\nA note that outlives R3.\n\n";
+  const text = LAND_SPEC.replace("| Athlos | Requirements |", `${notes}| Athlos | Requirements |`);
+  const root = landProject({ files: { "specs/x.spec.md": text } });
+  applyLanding(root, TEXTS, "A9.1");
+  const after = fs.readFileSync(path.join(root, "specs/x.spec.md"), "utf8");
+  assert.ok(after.includes("A note that outlives R3.") && after.includes("### Notes"));
+});
+
+test("land_delta_modified_and_removed", () => {
+  const delta = `# Delta — change and remove
+
+> **Stage: accepted.** Delta of: [x](x.spec.md).
+
+### R2 — Two changed · MODIFIED (other.spec R5: the old sentence) · A9.3
+
+The check SHALL do two differently.
+
+- **R2.1 — second.** GIVEN a · WHEN b · THEN c. Test: \`unit ${GOOD_TEST}\`.
+
+### R3 — Three · REMOVED (the old rule) · A9.3
+
+The check SHALL NOT do three.
+
+- **R3.1 — the absence.** GIVEN a · WHEN b · THEN c. Test: \`unit ${GOOD_TEST}\`.
+
+| Athlos | Requirements |
+|---|---|
+| A9.3 the delta athlos | R2, R3 |
+`;
+  const root = landProject({
+    athloses: ["A9.1", "A9.2", "A9.3"],
+    files: {
+      "specs/x.spec.md": landedSpec(),
+      "specs/x.A9.3.delta.spec.md": delta,
+      [`${ERGON}/2/ATHLOS.md`]: athlosText(["- [x] a free step"]),
+      [`${ERGON}/3/ATHLOS.md`]: athlosText(["- [x] R2.1", "- [x] R3.1"]),
+    },
+  });
+  const done = run(["land", "A9.3", "--apply", "--root", root]);
+  assert.equal(done.code, 0);
+  assert.ok(done.stdout.includes("R2: MODIFIED") && done.stdout.includes("R3: REMOVED"));
+  assert.ok(done.stdout.includes("change this at its owner — other.spec R5: the old sentence"));
+  assert.ok(done.stdout.includes("change this at its owner — the old rule"));
+  const merged = fs.readFileSync(path.join(root, "specs/x.spec.md"), "utf8");
+  assert.ok(merged.includes("The check SHALL do two differently.") && !merged.includes("The check SHALL do two.\n"));
+  assert.ok(!merged.includes("### R3"));
+  assert.ok(!fs.existsSync(path.join(root, "specs/x.A9.3.delta.spec.md")));
+  assert.deepEqual(errors(check(root, TEXTS)), []);
+});
+
+test("land_modified_in_the_same_specification_has_no_follow_line", () => {
+  const text = LAND_SPEC.replace("(other.spec R5: the old sentence)", "(x.spec R2: the old sentence)");
+  const root = landProject({ files: { "specs/x.spec.md": text } });
+  const same = planLanding(root, TEXTS, "A9.2");
+  assert.deepEqual(
+    same.lines.filter((line) => line.includes("change this at its owner")),
+    [],
+  );
+  const other = planLanding(landProject(), TEXTS, "A9.2");
+  assert.equal(other.lines.filter((line) => line.includes("change this at its owner")).length, 1);
+});
+
+test("park_imports_the_leaf_and_spec_re_exports_it", () => {
+  for (const name of ["parseSpec", "specFiles", "unacceptedSpecs", "SpecError", "specTexts", "scenarioId"]) {
+    assert.equal(/** @type {any} */ (tool)[name], /** @type {any} */ (leaf)[name], `spec re-exports ${name}`);
+  }
+  const imports = (/** @type {string} */ file) =>
+    [
+      ...fs
+        .readFileSync(path.join(AKMON, "js", "tools", file), "utf8")
+        .matchAll(/^\s*\} from "([^"]+)";|^import .* from "([^"]+)";/gmu),
+    ].map((match) => match[1] ?? match[2]);
+  assert.ok(imports("park/park.mjs").includes("../spec_parse.mjs"), "park reads the specification through the leaf");
+  assert.ok(!imports("park/park.mjs").includes("../spec.mjs"), "park does not import the tool: no import cycle");
+  assert.deepEqual(
+    imports("spec_parse.mjs").filter((specifier) => /park|spec\.mjs/u.test(specifier)),
+    [],
+    "the leaf imports neither park nor the tool",
+  );
 });

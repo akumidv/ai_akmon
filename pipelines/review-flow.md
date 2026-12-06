@@ -15,6 +15,10 @@ against requirements/vision/environment; a hunt for problems, bottlenecks, or mi
 A request to *decide how it should be* goes to design-flow; a request to *build a decided
 thing* goes to code-flow.
 
+Over a specification, review-flow is the [review stage](spec-flow.md#stage-2-review) of the
+[spec-flow](spec-flow.md) cycle; over a built athlos it is the [verify stage](spec-flow.md#stage-4-verify),
+where the yardstick is the athlos's scenarios.
+
 ## Steps
 
 1. **Frame** — fix the **subject** (product / component / element) and the **level**, and name

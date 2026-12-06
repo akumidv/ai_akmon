@@ -1,0 +1,106 @@
+id = "tools/spec-land-preview"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:spec"]
+
+# `land A9.1` previews the resolution of the markers tagged A9.1 only, the design and documents to follow, and writes nothing.
+
+
+[fixture]
+attach = "none"
+git = false
+
+[fixture.files]
+"_aitna/.akmon.toml" = """
+[spec]
+paths = ["specs/*.spec.md"]
+"""
+"tests/test_x.py" = "def test_a():\n    pass\n"
+"_aitna/.ergon/A9-demo/PLAN.md" = """
+---
+id: A9
+name: demo
+title: demo
+tasks: A9
+---
+# Plan
+
+## Athlos
+
+- A9.1 · the first athlos · tasks A9 · result: done
+- A9.2 · the second athlos · tasks A9 · result: done
+- A9.3 · the delta athlos · tasks A9 · result: done
+"""
+"_aitna/.ergon/A9-demo/1/ATHLOS.md" = """
+---
+id: A9
+name: demo
+next: x
+---
+
+## Steps
+
+- [x] R1.1
+- [x] R3.1
+"""
+"_aitna/.ergon/A9-demo/2/ATHLOS.md" = """
+---
+id: A9
+name: demo
+next: x
+---
+
+## Steps
+
+- [ ] R2.1
+"""
+"_aitna/.ergon/A9-demo/3/ATHLOS.md" = """
+---
+id: A9
+name: demo
+next: x
+---
+
+## Steps
+
+- [x] R4.1
+"""
+"specs/a.spec.md" = """
+# Specification — a fixture
+
+> **Stage: accepted.** Design: [the design](../docs/design/a.md).
+
+### R1 — One · ADDED (D-X (a)) · A9.1
+
+The check SHALL do one.
+
+- **R1.1 — first.** GIVEN a · WHEN b · THEN c. Test: `unit tests/test_x.py::test_a`.
+
+### R2 — Two · MODIFIED (other.spec R5: the old sentence) · A9.2
+
+The check SHALL do two.
+
+- **R2.1 — second.** GIVEN a · WHEN b · THEN c. Test: `unit tests/test_x.py::test_a`.
+
+### R3 — Three · REMOVED (the old rule) · A9.1
+
+The check SHALL NOT do three.
+
+- **R3.1 — third.** GIVEN a · WHEN b · THEN c. Test: `unit tests/test_x.py::test_a`.
+
+| Athlos | Requirements |
+|---|---|
+| A9.1 the first athlos | R1, R3 |
+| A9.2 the second athlos | R2 |
+"""
+
+[run]
+tool = "spec"
+argv = ["land", "A9.1", "--root", "."]
+
+[expected]
+exit = 0
+stderr = ""
+stdout = "land A9.1: preview, nothing is written; add --apply to write it\nspecs/a.spec.md R1: ADDED (D-X (a)) — marker dropped\nspecs/a.spec.md R3: REMOVED (the old rule) — requirement and its scenarios removed\nspecs/a.spec.md: the summary table follows the tags\nspecs/a.spec.md: stays accepted, markers left: R2\n_aitna/.ergon/A9-demo/1/ATHLOS.md: step R3.1 is dropped, its requirement left the specification\nfollow: change this at its owner — the old rule (from specs/a.spec.md R3)\nfollow: rewrite the current truth of docs/design/a.md from the landed requirements, empty its Open and point its resume at built\nfollow: update the user documents the landed behaviour changes — the README, tools/README.md, a shipped pipeline or profile — from the landed text\n"
+[expected.files]
+"specs/a.spec.md" = "# Specification — a fixture\n\n> **Stage: accepted.** Design: [the design](../docs/design/a.md).\n\n### R1 — One · ADDED (D-X (a)) · A9.1\n\nThe check SHALL do one.\n\n- **R1.1 — first.** GIVEN a · WHEN b · THEN c. Test: `unit tests/test_x.py::test_a`.\n\n### R2 — Two · MODIFIED (other.spec R5: the old sentence) · A9.2\n\nThe check SHALL do two.\n\n- **R2.1 — second.** GIVEN a · WHEN b · THEN c. Test: `unit tests/test_x.py::test_a`.\n\n### R3 — Three · REMOVED (the old rule) · A9.1\n\nThe check SHALL NOT do three.\n\n- **R3.1 — third.** GIVEN a · WHEN b · THEN c. Test: `unit tests/test_x.py::test_a`.\n\n| Athlos | Requirements |\n|---|---|\n| A9.1 the first athlos | R1, R3 |\n| A9.2 the second athlos | R2 |\n"

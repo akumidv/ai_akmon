@@ -1,0 +1,115 @@
+id = "tools/spec-land-delta"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:spec"]
+
+# `land A9.3 --apply` merges the delta of A9.3 into the landed specification in number order, resolves its marker, follows the table, deletes the delta file and prints the commit to make.
+
+
+[fixture]
+attach = "none"
+git = false
+
+[fixture.files]
+"_aitna/.akmon.toml" = """
+[spec]
+paths = ["specs/*.spec.md"]
+"""
+"tests/test_x.py" = "def test_a():\n    pass\n"
+"_aitna/.ergon/A9-demo/PLAN.md" = """
+---
+id: A9
+name: demo
+title: demo
+tasks: A9
+---
+# Plan
+
+## Athlos
+
+- A9.1 · the first athlos · tasks A9 · result: done
+- A9.2 · the second athlos · tasks A9 · result: done
+- A9.3 · the delta athlos · tasks A9 · result: done
+"""
+"_aitna/.ergon/A9-demo/1/ATHLOS.md" = """
+---
+id: A9
+name: demo
+next: x
+---
+
+## Steps
+
+- [x] R1.1
+- [x] R3.1
+"""
+"_aitna/.ergon/A9-demo/2/ATHLOS.md" = """
+---
+id: A9
+name: demo
+next: x
+---
+
+## Steps
+
+- [ ] R2.1
+"""
+"_aitna/.ergon/A9-demo/3/ATHLOS.md" = """
+---
+id: A9
+name: demo
+next: x
+---
+
+## Steps
+
+- [x] R3.1
+"""
+"specs/b.spec.md" = """
+# Specification — a landed fixture
+
+> **Stage: landed.** Design: none.
+
+### R1 — One · A9.0
+
+The check SHALL do one.
+
+- **R1.1 — first.** GIVEN a · WHEN b · THEN c. Test: `unit tests/test_x.py::test_a`.
+
+### R2 — Two · A9.0
+
+The check SHALL do two.
+
+- **R2.1 — second.** GIVEN a · WHEN b · THEN c. Test: `unit tests/test_x.py::test_a`.
+
+| Athlos | Requirements |
+|---|---|
+| A9.0 the first athlos | R1, R2 |
+"""
+"specs/b.A9.3.delta.spec.md" = """
+# Delta — a fixture
+
+> **Stage: accepted.** Delta of: [b](b.spec.md).
+
+### R3 — Three · ADDED · A9.3
+
+The check SHALL do three.
+
+- **R3.1 — third.** GIVEN a · WHEN b · THEN c. Test: `unit tests/test_x.py::test_a`.
+
+| Athlos | Requirements |
+|---|---|
+| A9.3 the delta athlos | R3 |
+"""
+
+[run]
+tool = "spec"
+argv = ["land", "A9.3", "--apply", "--root", "."]
+
+[expected]
+exit = 0
+stderr = ""
+stdout = "land A9.3: written, nothing is committed\nspecs/b.spec.md R3: ADDED — taken in from b.A9.3.delta.spec.md in number order, marker dropped\nspecs/b.spec.md: the summary table follows the tags\nspecs/b.A9.3.delta.spec.md: deleted, its requirements are in specs/b.spec.md\nfollow: rewrite the current truth of the design of this specification from the landed requirements, empty its Open and point its resume at built\nfollow: update the user documents the landed behaviour changes — the README, tools/README.md, a shipped pipeline or profile — from the landed text\ncommit: git add -A -- specs/b.spec.md specs/b.A9.3.delta.spec.md\ncommit: git commit -m \"A9.3: land b\"\n"
+file_absent = ["specs/b.A9.3.delta.spec.md"]
+[expected.files]
+"specs/b.spec.md" = "# Specification — a landed fixture\n\n> **Stage: landed.** Design: none.\n\n### R1 — One · A9.0\n\nThe check SHALL do one.\n\n- **R1.1 — first.** GIVEN a · WHEN b · THEN c. Test: `unit tests/test_x.py::test_a`.\n\n### R2 — Two · A9.0\n\nThe check SHALL do two.\n\n- **R2.1 — second.** GIVEN a · WHEN b · THEN c. Test: `unit tests/test_x.py::test_a`.\n\n### R3 — Three · A9.3\n\nThe check SHALL do three.\n\n- **R3.1 — third.** GIVEN a · WHEN b · THEN c. Test: `unit tests/test_x.py::test_a`.\n\n| Athlos | Requirements |\n|---|---|\n| A9.0 the first athlos | R1, R2 |\n| A9.3 the delta athlos | R3 |\n"

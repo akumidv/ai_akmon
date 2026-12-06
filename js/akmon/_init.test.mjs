@@ -666,6 +666,41 @@ test("the packageManager field picks the prefix over a lockfile", async () => {
   assert.ok(record.includes('command = "pnpm exec eslint {files}"'));
 });
 
+test("init offers the specification check: a [check] line and the default [spec] paths (R6.8)", async () => {
+  const specPaths = JSON.parse(fs.readFileSync(posix.join(TREE, "tools", "spec.json"), "utf8")).default_paths;
+  const sample = specPaths[0].replace("**", "area").replace("*.spec.md", "x.spec.md");
+  const withSpec = await attached({ "eslint.config.js": "", [sample]: "# Specification\n" });
+  assert.ok(withSpec.record.includes('spec = "npx --no-install akmon tool spec check"\n'), withSpec.record);
+  assert.ok(
+    withSpec.record.endsWith(
+      `[spec]\n# Where the specifications are; \`akmon tool spec check\` reads them.\npaths = [${specPaths.map((/** @type {string} */ path) => JSON.stringify(path)).join(", ")}]\n`,
+    ),
+  );
+  assert.ok(withSpec.result.stdout.includes("akmon check will run: eslint, spec (recorded as [check])\n"));
+
+  const without = await attached({ "eslint.config.js": "" });
+  assert.ok(!without.record.includes("spec ="));
+  assert.ok(!without.record.includes("[spec]"));
+});
+
+test("an existing [check] is left alone, and init says how to add the spec command when specifications exist", async () => {
+  const specPaths = JSON.parse(fs.readFileSync(posix.join(TREE, "tools", "spec.json"), "utf8")).default_paths;
+  const sample = specPaths[0].replace("**", "area").replace("*.spec.md", "x.spec.md");
+  const first = await attached({ "eslint.config.js": "" });
+  const record = posix.join(first.root, "_aitna", ".akmon.toml");
+  const before = fs.readFileSync(record, "utf8");
+  const step = 'add `spec = "npx --no-install akmon tool spec check"` under `[check]` in .akmon.toml';
+  assert.ok(!first.result.stdout.includes(step), "no specifications, no step");
+  fs.mkdirSync(posix.join(first.root, posix.dirname(sample)), { recursive: true });
+  fs.writeFileSync(posix.join(first.root, sample), "# Specification\n");
+  const again = await run(["--yes", "--project-root", first.root]);
+  assert.ok(again.stdout.includes(step), again.stdout);
+  assert.equal(fs.readFileSync(record, "utf8"), before, "the owner's table is untouched");
+  const named = await attached({ "eslint.config.js": "", [sample]: "# Specification\n" });
+  const rerun = await run(["--yes", "--project-root", named.root]);
+  assert.ok(!rerun.stdout.includes("add `spec ="), "a [check] that names the spec command needs no step");
+});
+
 test("the choice flow: own by default with a linter, none for --checks none, own with nothing found names a step, own with tsc records it", async () => {
   const found = await attached({ "eslint.config.js": "" });
   assert.ok(found.record.includes("eslint = "));

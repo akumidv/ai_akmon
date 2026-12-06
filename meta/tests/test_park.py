@@ -1155,6 +1155,98 @@ def test_hold_and_release_act_on_a_athlos_by_number(project, capsys):
     assert not (_ergon(project, ERGON_NAME) / "HOLDER").exists()  # the athlos's lease is not the plan's
 
 
+SPEC_OF_C186_1 = """# Specification — a hold test
+
+> **Stage: {stage}.** Design: none.
+
+### R1 — One · ADDED · C186.1
+
+The tool SHALL do one.
+
+- **R1.1 — first.** GIVEN a · WHEN b · THEN c. Test: `unit tests/test_x.py::test_a`.
+
+| Athlos | Requirements |
+|---|---|
+| C186.1 the athlos | R1 |
+"""
+
+
+def _spec_project(project: Path, stage: str) -> None:
+    """The plan ergon with athlos 1 on disk, and a specification of ``stage`` tagging C186.1 under ``specs/``."""
+    (project / "_aitna" / ".akmon.toml").write_text('[spec]\npaths = ["specs/*.spec.md"]\n', encoding="utf-8")
+    (project / "specs").mkdir()
+    (project / "specs" / "a.spec.md").write_text(SPEC_OF_C186_1.format(stage=stage), encoding="utf-8")
+    ergon = _plan_ergon(project)
+    _make_athlos(ergon, 1, "Lease module", steps=("R1.1",))
+
+
+def test_hold_needs_accepted_spec(project, capsys):
+    """A89.2 R6.7: an athlos whose specification is not accepted is refused in one line naming the specification."""
+    _spec_project(project, "proposed")
+    assert _run(project, "hold", ERGON_ID, "--number", "1", *_session("s1")) == 1
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1 and err.startswith("error: ")
+    assert "specs/a.spec.md" in err and "proposed" in err
+    assert not (_ergon(project, ERGON_NAME) / "1" / "HOLDER").exists()
+    (project / "specs" / "a.spec.md").write_text(SPEC_OF_C186_1.format(stage="accepted"), encoding="utf-8")
+    assert _run(project, "hold", ERGON_ID, "--number", "1", *_session("s1")) == 0
+
+
+def test_hold_needs_the_athlos_it_comes_after_done(project, capsys):
+    """R6.7: an athlos that comes after another is refused until that one is done."""
+    ergon = _plan_ergon(project)
+    _make_athlos(ergon, 1, "Lease module")
+    _make_athlos(ergon, 2, "Athlos file")
+    assert _run(project, "hold", ERGON_ID, "--number", "2", *_session("s1")) == 1
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1 and "C186.1" in err
+    _make_athlos(ergon, 1, "Lease module", done=True)
+    assert _run(project, "hold", ERGON_ID, "--number", "2", *_session("s1")) == 0
+
+
+def _lease_on_athlos(project: Path, number: int, session: str, *, age_hours: float = 0) -> None:
+    lease = park.Lease(_holder(session), time.time() - age_hours * HOURS)
+    (_ergon(project, ERGON_NAME) / str(number) / "HOLDER").write_text(park.render_lease(lease), encoding="utf-8")
+
+
+def test_the_ready_gate_runs_on_a_fresh_hold_only(project, capsys):
+    """A resume by the live holder and a takeover pass the gate; another session meets the lease, not the gate."""
+    ergon = _plan_ergon(project)
+    _make_athlos(ergon, 1, "Lease module")
+    _make_athlos(ergon, 2, "Athlos file")  # comes after C186.1, which is not done
+    _lease_on_athlos(project, 2, "s1")
+    assert _run(project, "hold", ERGON_ID, "--number", "2", *_session("s1")) == 0, "a resume passes"
+    capsys.readouterr()
+    assert _run(project, "hold", ERGON_ID, "--number", "2", *_session("s2")) == 1
+    err = capsys.readouterr().err
+    assert "held by" in err and "not ready" not in err, "a live holder is the refusal, not the gate"
+    _lease_on_athlos(project, 2, "s1", age_hours=STALE_HOURS + 1)
+    assert _run(project, "hold", ERGON_ID, "--number", "2", *_session("s2"), "--takeover") == 0, "a takeover passes"
+    (_ergon(project, ERGON_NAME) / "2" / "HOLDER").unlink()
+    assert _run(project, "hold", ERGON_ID, "--number", "2", *_session("s3")) == 1, "a fresh hold is gated"
+    assert "not ready" in capsys.readouterr().err
+
+
+def test_a_takeover_of_an_athlos_with_no_lease_meets_the_ready_gate(project, capsys):
+    """R6.7: a takeover skips the gate only where there is a lease to take over; a free athlos is a fresh hold."""
+    ergon = _plan_ergon(project)
+    _make_athlos(ergon, 1, "Lease module")
+    _make_athlos(ergon, 2, "Athlos file")  # comes after C186.1, which is not done
+    assert not (_ergon(project, ERGON_NAME) / "2" / "HOLDER").exists()
+    assert _run(project, "hold", ERGON_ID, "--number", "2", *_session("s1"), "--takeover") == 1
+    assert "not ready" in capsys.readouterr().err
+    assert not (_ergon(project, ERGON_NAME) / "2" / "HOLDER").exists(), "nothing was taken"
+
+
+def test_hold_needs_declared_paths(project, capsys):
+    """R6.7: an athlos whose plan line declares no paths is refused."""
+    ergon = _plan_ergon(project, PLAN.replace("- C186.4\n", "- C186.4 · No paths · tasks C186 · result: x\n"))
+    _make_athlos(ergon, 4, "No paths")
+    assert _run(project, "hold", ERGON_ID, "--number", "4", *_session("s1")) == 1
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1 and "paths" in err and "C186.4" in err
+
+
 def test_write_into_a_unit_another_session_holds_is_refused_and_the_note_is_untouched(project, capsys):
     _write(project)
     before = (_ergon(project) / "PARK.md").read_bytes()

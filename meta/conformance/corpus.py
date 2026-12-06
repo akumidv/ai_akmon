@@ -407,6 +407,7 @@ SNAPSHOT_FILES = (
     "tools/release/release.json",
     "tools/release/release_check.py",
     "tools/spec.py",
+    "tools/spec_parse.py",
     "tools/spec.json",
     "tools/task.py",
     "tools/task.json",

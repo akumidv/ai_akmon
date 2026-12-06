@@ -1538,3 +1538,87 @@ def test_a_node_record_is_refused_naming_the_cli_of_its_mode(tmp_path, capsys, m
 )
 def test_npx_spec_names_a_github_repository_by_its_shorthand(repo, spec):
     assert _init.npx_spec(repo, "v1.0.0") == spec
+
+
+# R6.8 (A89.2) — init offers the specification check -------------------------------------
+
+
+def _setup_record(
+    root: Path, choice: str | None = None, mode: str = "package", record_text: str = 'mount = "package"\n'
+) -> tuple[dict, list]:
+    """Run ``_setup_checks`` for ``root`` with nobody asked and return the record it wrote."""
+    record = root / "_aitna" / ".akmon.toml"
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text(record_text, encoding="utf-8")
+    attach = _init._Attach(root, "_aitna", mode, previous=None)
+    _init._setup_checks(attach, record, choice, ask=False, log=lambda message: None)
+    return tomllib.loads(record.read_text(encoding="utf-8")), attach.next_steps
+
+
+def _spec_default_paths() -> list[str]:
+    tools = _AKMON / "tools" / "spec.json"
+    return json.loads(tools.read_text(encoding="utf-8"))["default_paths"]
+
+
+def _own_ruff_project(root: Path, *, with_spec: bool) -> None:
+    (root / "pyproject.toml").write_text('[project]\nname = "p"\n\n[tool.ruff]\nline-length = 100\n', encoding="utf-8")
+    (root / "uv.lock").write_text("", encoding="utf-8")
+    if with_spec:
+        sample = Path(_spec_default_paths()[0].replace("**", "area").replace("*.spec.md", "x.spec.md"))
+        (root / sample).parent.mkdir(parents=True, exist_ok=True)
+        (root / sample).write_text("# Specification\n", encoding="utf-8")
+
+
+def test_offers_spec_check(tmp_path):
+    _own_ruff_project(tmp_path, with_spec=True)
+    record, _ = _setup_record(tmp_path)
+    assert record["check"]["spec"] == "uv run akmon tool spec check"
+    assert record["spec"]["paths"] == _spec_default_paths()
+
+
+def test_offers_no_spec_check_without_specifications(tmp_path):
+    _own_ruff_project(tmp_path, with_spec=False)
+    record, _ = _setup_record(tmp_path)
+    assert "spec" not in record["check"]
+    assert "spec" not in record
+
+
+def test_offers_spec_check_by_path_in_a_mounted_tree(tmp_path):
+    _own_ruff_project(tmp_path, with_spec=True)
+    record, _ = _setup_record(tmp_path, mode="submodule")
+    assert record["check"]["spec"] == "python3 _aitna/akmon/tools/spec.py check"
+
+
+def test_spec_check_leaves_the_owners_spec_table(tmp_path):
+    _own_ruff_project(tmp_path, with_spec=True)
+    record, _ = _setup_record(tmp_path, record_text='mount = "package"\n\n[spec]\npaths = ["specs/**/*.spec.md"]\n')
+    assert record["check"]["spec"] == "uv run akmon tool spec check"
+    assert record["spec"]["paths"] == ["specs/**/*.spec.md"]
+
+
+def test_no_checks_chosen_offers_no_spec_check(tmp_path):
+    _own_ruff_project(tmp_path, with_spec=True)
+    record, _ = _setup_record(tmp_path, choice="none")
+    assert record["check"] == {}
+
+
+def test_existing_check_gets_a_next_step_for_the_spec_command(tmp_path):
+    """A `[check]` the owner has is left alone; with specifications present, init says how to add the check."""
+    _own_ruff_project(tmp_path, with_spec=True)
+    text = 'mount = "package"\n\n[check]\nruff = "uv run ruff check {files}"\n'
+    record, steps = _setup_record(tmp_path, record_text=text)
+    assert record["check"] == {"ruff": "uv run ruff check {files}"}, "the owner's table is untouched"
+    assert any('spec = "uv run akmon tool spec check"' in step and "[check]" in step for step in steps)
+    _, mounted = _setup_record(tmp_path, mode="submodule", record_text=text)
+    assert any('spec = "python3 _aitna/akmon/tools/spec.py check"' in step for step in mounted)
+
+
+def test_existing_check_with_the_spec_command_or_no_specifications_adds_no_step(tmp_path):
+    _own_ruff_project(tmp_path, with_spec=True)
+    named = 'mount = "package"\n\n[check]\nspec = "x"\n'
+    assert not [step for step in _setup_record(tmp_path, record_text=named)[1] if "spec = " in step]
+    other = tmp_path / "other"
+    other.mkdir()
+    _own_ruff_project(other, with_spec=False)
+    text = 'mount = "package"\n\n[check]\nruff = "r"\n'
+    assert not [step for step in _setup_record(other, record_text=text)[1] if "spec = " in step]

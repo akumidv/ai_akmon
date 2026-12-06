@@ -18,6 +18,12 @@ list live in [_common](../guardrails/_common.md) § Analysis before mutation. Ba
 documentation conventions say **where** accepted work is recorded; they do not authorize
 recording it before agreement.
 
+A design whose behaviour a test can state also has a specification: design-flow is the
+[specify stage](spec-flow.md#stage-1-specify) of the [spec-flow](spec-flow.md) cycle, and its scale decides
+whether a change takes it. A hypothesis tried before the design is the
+[explore stage](spec-flow.md#stage-0-explore); landing the result after the build is the
+[land stage](spec-flow.md#stage-5-land), the architect's too.
+
 ## Steps (a loop, not a line — expect several passes)
 
 1. **Frame** — state the problem, the constraints, and what "good" looks like (the

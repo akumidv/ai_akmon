@@ -1463,6 +1463,129 @@ test("a hold on an athlos that does not exist is refused", () => {
 });
 
 // --------------------------------------------------------------------------------------
+// the ready rule of `hold` (A89.2, R6.7)
+// --------------------------------------------------------------------------------------
+
+/**
+ * A project with the ergon C1-demo (PLAN_TEXT plus a pathless C1.4) and the athlos folders of `numbers`.
+ * @param {number[]} numbers
+ * @param {{done?: number[], spec?: string}} [options] the athloses that carry the done mark; a specification text tagging C1.1
+ * @returns {string} the project root
+ */
+function readyProject(numbers, { done = [], spec } = {}) {
+  const root = project();
+  const ergon = path.join(root, "_aitna", ".ergon", "C1-demo");
+  fs.mkdirSync(ergon, { recursive: true });
+  fs.writeFileSync(path.join(ergon, "PLAN.md"), `${PLAN_TEXT}- C1.4 · No paths · tasks C1 · result: x\n`);
+  for (const number of numbers) {
+    const header = parkFields({ id: "C1", name: "demo", nextAction: "x", athlos: `C1.${number}` });
+    writeAthlosDoc(path.join(ergon, String(number)), { header, steps: [], done: done.includes(number) }, TEXTS);
+  }
+  if (spec !== undefined) {
+    fs.writeFileSync(path.join(root, "_aitna", ".akmon.toml"), '[spec]\npaths = ["specs/*.spec.md"]\n');
+    fs.mkdirSync(path.join(root, "specs"));
+    fs.writeFileSync(path.join(root, "specs", "a.spec.md"), spec);
+  }
+  return root;
+}
+
+/** @param {string} stage */
+const specOfC11 = (stage) => `# Specification — a hold test
+
+> **Stage: ${stage}.** Design: none.
+
+### R1 — One · ADDED · C1.1
+
+The tool SHALL do one.
+
+- **R1.1 — first.** GIVEN a · WHEN b · THEN c. Test: \`unit tests/test_x.py::test_a\`.
+
+| Athlos | Requirements |
+|---|---|
+| C1.1 the athlos | R1 |
+`;
+
+test("hold_needs_accepted_spec", () => {
+  const root = readyProject([1], { spec: specOfC11("proposed") });
+  const refused = run(["hold", "C1", "--number", "1", ...CLAUDE, "--root", root]);
+  assert.equal(refused.code, 1);
+  assert.equal(refused.stderr.split("\n").length, 2, "one line");
+  assert.ok(
+    refused.stderr.startsWith("error: ") &&
+      refused.stderr.includes("specs/a.spec.md") &&
+      refused.stderr.includes("proposed"),
+  );
+  fs.writeFileSync(path.join(root, "specs", "a.spec.md"), specOfC11("accepted"));
+  assert.equal(run(["hold", "C1", "--number", "1", ...CLAUDE, "--root", root]).code, 0);
+});
+
+test("hold_needs_the_athlos_it_comes_after_done", () => {
+  const root = readyProject([1, 2]);
+  const refused = run(["hold", "C1", "--number", "2", ...CLAUDE, "--root", root]);
+  assert.equal(refused.code, 1);
+  assert.ok(refused.stderr.includes("C1.1"));
+  const ready = readyProject([1, 2], { done: [1] });
+  assert.equal(run(["hold", "C1", "--number", "2", ...CLAUDE, "--root", ready]).code, 0);
+});
+
+test("the_ready_gate_runs_on_a_fresh_hold_only", () => {
+  const root = readyProject([1, 2]); // C1.2 comes after C1.1, which is not done
+  const holderFile = path.join(root, "_aitna", ".ergon", "C1-demo", "2", "HOLDER");
+  /** @param {string} sessionId @param {number} ageHours */
+  const lease = (sessionId, ageHours) =>
+    fs.writeFileSync(
+      holderFile,
+      renderLease({
+        holder: { harness: "claude", sessionId, machine: MACHINE[1], worktree: "/w" },
+        written: Date.now() / 1000 - ageHours * 3600,
+      }),
+    );
+  const hold = (/** @type {string} */ session, /** @type {string[]} */ extra = []) =>
+    run([
+      "hold",
+      "C1",
+      "--number",
+      "2",
+      "--harness",
+      "claude",
+      "--session-id",
+      session,
+      ...MACHINE,
+      ...extra,
+      "--root",
+      root,
+    ]);
+  lease("s1", 0);
+  assert.equal(hold("s1").code, 0, "a resume passes");
+  const other = hold("s2");
+  assert.equal(other.code, 1);
+  assert.ok(other.stderr.includes("held by") && !other.stderr.includes("not ready"), "the lease is the refusal");
+  lease("s1", STALE_HOURS + 1);
+  assert.equal(hold("s2", ["--takeover"]).code, 0, "a takeover passes");
+  fs.unlinkSync(holderFile);
+  const fresh = hold("s3");
+  assert.equal(fresh.code, 1, "a fresh hold is gated");
+  assert.ok(fresh.stderr.includes("not ready"));
+});
+
+test("a_takeover_of_an_athlos_with_no_lease_meets_the_ready_gate", () => {
+  const root = readyProject([1, 2]); // C1.2 comes after C1.1, which is not done
+  const holderFile = path.join(root, "_aitna", ".ergon", "C1-demo", "2", "HOLDER");
+  assert.ok(!fs.existsSync(holderFile));
+  const refused = run(["hold", "C1", "--number", "2", ...CLAUDE, "--takeover", "--root", root]);
+  assert.equal(refused.code, 1);
+  assert.ok(refused.stderr.includes("not ready"));
+  assert.ok(!fs.existsSync(holderFile), "nothing was taken");
+});
+
+test("hold_needs_declared_paths", () => {
+  const root = readyProject([4]);
+  const refused = run(["hold", "C1", "--number", "4", ...CLAUDE, "--root", root]);
+  assert.equal(refused.code, 1);
+  assert.ok(refused.stderr.includes("paths") && refused.stderr.includes("C1.4"));
+});
+
+// --------------------------------------------------------------------------------------
 // the plan and its athlos
 // --------------------------------------------------------------------------------------
 

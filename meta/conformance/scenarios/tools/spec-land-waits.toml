@@ -1,0 +1,80 @@
+id = "tools/spec-land-waits"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:spec"]
+
+# `land A9.1 --apply` keeps the marker of a requirement that A9.2 shares and has not finished, and names A9.2 as what it waits for (R6.11).
+
+
+[fixture]
+attach = "none"
+git = false
+
+[fixture.files]
+"_aitna/.akmon.toml" = """
+[spec]
+paths = ["specs/*.spec.md"]
+"""
+"tests/test_x.py" = "def test_a():\n    pass\n"
+"_aitna/.ergon/A9-demo/PLAN.md" = """
+---
+id: A9
+name: demo
+title: demo
+tasks: A9
+---
+# Plan
+
+## Athlos
+
+- A9.1 · the first athlos · tasks A9 · result: done
+- A9.2 · the second athlos · tasks A9 · result: done
+"""
+"_aitna/.ergon/A9-demo/1/ATHLOS.md" = """
+---
+id: A9
+name: demo
+next: x
+---
+
+## Steps
+
+- [x] R1.1
+"""
+"_aitna/.ergon/A9-demo/2/ATHLOS.md" = """
+---
+id: A9
+name: demo
+next: x
+---
+
+## Steps
+
+- [ ] R1.2
+"""
+"specs/a.spec.md" = """
+# Specification — a fixture
+
+> **Stage: accepted.** Design: [the design](../docs/design/a.md).
+
+### R1 — One · ADDED · A9.1, A9.2
+
+The check SHALL do one.
+
+- **R1.1 — first.** GIVEN a · WHEN b · THEN c. Test: `unit tests/test_x.py::test_a`.
+- **R1.2 — second.** GIVEN a · WHEN b · THEN c. Test: `unit tests/test_x.py::test_a`. · A9.2
+
+| Athlos | Requirements |
+|---|---|
+| A9.1 the first athlos | R1 |
+| A9.2 the second athlos | R1 |
+"""
+
+[run]
+tool = "spec"
+argv = ["land", "A9.1", "--apply", "--root", "."]
+
+[expected]
+exit = 0
+stderr = ""
+stdout = "land A9.1: written, nothing is committed\nspecs/a.spec.md R1: ADDED — kept: R1 waits for A9.2, the last athlos lands it\nspecs/a.spec.md: stays accepted, markers left: R1\nfollow: rewrite the current truth of docs/design/a.md from the landed requirements, empty its Open and point its resume at built\nfollow: update the user documents the landed behaviour changes — the README, tools/README.md, a shipped pipeline or profile — from the landed text\ncommit: git add -A -- specs/a.spec.md\ncommit: git commit -m \"A9.1: land a\"\n"

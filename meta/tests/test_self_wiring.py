@@ -118,7 +118,9 @@ def test_the_dev_layer_imports_exactly_what_the_archetype_map_prescribes():
     assert declared, "AGENTS.md declares no archetype"
     suggested = _archetype_rows("Archetype").get(f"`{declared.group(1)}`", set())
     assert expected <= imports
-    assert imports - expected <= suggested, f"opt-in imports the archetype does not suggest: {imports - expected - suggested}"
+    assert imports - expected <= suggested, (
+        f"opt-in imports the archetype does not suggest: {imports - expected - suggested}"
+    )
 
 
 def test_the_dev_layer_imports_its_rules_instead_of_restating_them():

@@ -13,6 +13,11 @@ Every executable change: production code, tests, build config, or development to
 that needs a *design decision* goes back to design-flow first — code-flow implements, it
 does not decide architecture or process contracts.
 
+A change that has a specification is the [implement stage](spec-flow.md#stage-3-implement) of the
+[spec-flow](spec-flow.md) cycle: the athlos's steps are the scenario ids, and how the stage starts is
+[there](spec-flow.md#stage-3-implement). Which changes take a specification at all is the
+[scale](spec-flow.md#scale--which-stages-a-change-takes); a change the scale leaves without one starts at Take.
+
 ## Steps
 
 1. **Take** — pick a task from `_aitna/TASKS.md`; confirm its goal, applicable accepted

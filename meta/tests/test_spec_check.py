@@ -7,8 +7,10 @@ files and, where the rule reads plans, an ergon) and runs the check on it.
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import re
+import subprocess
 import sys
 from collections.abc import Iterable
 from pathlib import Path
@@ -30,7 +32,7 @@ def _load():
 
 
 spec_tool = _load()
-TEXTS = spec_tool._texts()
+TEXTS = spec_tool.spec_texts()
 
 RECORD = "_aitna/.akmon.toml"
 MEASUREMENTS = "_aitna/MEASUREMENTS.md"
@@ -714,3 +716,436 @@ def test_unusable_globs_are_refused(tmp_path: Path, capsys: pytest.CaptureFixtur
     root = _project(tmp_path, files={RECORD: f"[spec]\npaths = [{glob}]\n"})
     assert spec_tool.main(["check", "--root", str(root)]) == 2
     assert why in capsys.readouterr().out
+
+
+# show (A89.2, R6.5) ----------------------------------------------------------------------
+
+
+def test_show_states(tmp_path: Path) -> None:
+    """Checked with its test is done, checked without it is failing with the reason, unchecked is open."""
+    body = DEFAULT_BODY + (
+        "- **R1.2 — second.** GIVEN a · WHEN b · THEN c. Test: `unit tests/test_x.py::test_missing`.\n"
+        f"- **R1.3 — third.** GIVEN a · WHEN b · THEN c. Test: `unit {GOOD_TEST}`.\n"
+    )
+    steps = {"A9.1": ("- [x] R1.1", "- [x] R1.2", "- [ ] R1.3", "- [ ] write it")}
+    root = _project(tmp_path, specs={"a.spec.md": _spec_text(body)}, steps=steps)
+    states = spec_tool.show(root, TEXTS, "A9.1")
+    assert [(item.step, item.state) for item in states] == [
+        ("R1.1", "done"),
+        ("R1.2", "failing"),
+        ("R1.3", "open"),
+        ("write it", "open"),
+    ]
+    assert "test_missing" in states[1].reason
+    assert spec_tool.show_lines(states, "A9.1", TEXTS)[-1] == "A9.1: 1 done, 1 failing, 2 open"
+
+
+def test_show_unknown_athlos(tmp_path: Path) -> None:
+    root = _project(tmp_path, steps={"A9.1": ("- [ ] R1.1",)})
+    with pytest.raises(spec_tool.SpecError, match=r"A9\.7"):
+        spec_tool.show(root, TEXTS, "A9.7")
+
+
+# land (A89.2, R6.6 and R8.7) ---------------------------------------------------------------------
+
+LAND_SPEC = """# Specification — a land test
+
+> **Stage: accepted.** Design: [the design](../design/x.md).
+
+### R1 — One · ADDED (D-X (a)) · A9.1
+
+The check SHALL do one.
+
+- **R1.1 — first.** GIVEN a · WHEN b · THEN c. Test: `unit tests/test_x.py::test_a`.
+
+### R2 — Two · MODIFIED (other.spec R5: the old sentence) · A9.2
+
+The check SHALL do two.
+
+- **R2.1 — second.** GIVEN a · WHEN b · THEN c. Test: `unit tests/test_x.py::test_a`.
+
+### R3 — Three · REMOVED (the old rule) · A9.1
+
+The check SHALL NOT do three.
+
+- **R3.1 — third.** GIVEN a · WHEN b · THEN c. Test: `unit tests/test_x.py::test_a`.
+
+| Athlos | Requirements |
+|---|---|
+| A9.1 the first athlos | R1, R3 |
+| A9.2 the second athlos | R2 |
+"""
+
+
+def _land_project(root: Path, files: dict[str, str] | None = None, *, done: tuple[str, ...] = ("A9.1", "A9.2")) -> Path:
+    """A project whose specifications live in ``specs/``, an ergon with the athloses ``A9.1`` and ``A9.2``, and git."""
+    _write(root, RECORD, '[spec]\npaths = ["specs/**/*.spec.md"]\n')
+    _write(root, "specs/x.spec.md", LAND_SPEC)
+    _write(root, TEST_FILE, "def test_a():\n    pass\n")
+    ergon = "_aitna/.ergon/A9-demo"
+    _write(root, f"{ergon}/PLAN.md", _plan_text(("A9.1", "A9.2")))
+    first = ("- [x] R1.1", "- [x] R3.1") if "A9.1" in done else ("- [x] R1.1", "- [ ] R3.1")
+    second = ("- [x] R2.1",) if "A9.2" in done else ("- [ ] R2.1",)
+    _write(root, f"{ergon}/1/ATHLOS.md", _athlos_text(first))
+    _write(root, f"{ergon}/2/ATHLOS.md", _athlos_text(second))
+    for name, text in (files or {}).items():
+        _write(root, name, text)
+    for command in (
+        ["init", "-q"],
+        ["add", "-A"],
+        ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base"],
+    ):
+        subprocess.run(["git", *command], cwd=root, check=True, capture_output=True)
+    return root
+
+
+def _commits(root: Path) -> str:
+    return subprocess.run(
+        ["git", "rev-list", "--count", "HEAD"], cwd=root, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+def test_land_preview_and_apply(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _land_project(tmp_path)
+    before = (root / "specs/x.spec.md").read_text(encoding="utf-8")
+    assert spec_tool.main(["land", "A9.1", "--root", str(root)]) == 0
+    preview = capsys.readouterr().out
+    assert "R1" in preview and "R3" in preview, "the markers tagged A9.1 are previewed"
+    assert "R2: " not in preview, "the markers tagged A9.2 are not resolved"
+    assert "markers left: R2" in preview, "the stage stays while A9.2's marker is left"
+    assert "design/x.md" in preview, "the design to follow is named"
+    assert (root / "specs/x.spec.md").read_text(encoding="utf-8") == before, "a preview writes nothing"
+
+    assert spec_tool.main(["land", "A9.1", "--apply", "--root", str(root)]) == 0
+    applied = capsys.readouterr().out
+    assert "git commit" in applied and "A9.1" in applied, "it prints the commit to make"
+    text = (root / "specs/x.spec.md").read_text(encoding="utf-8")
+    assert "### R1 — One · A9.1" in text and "ADDED" not in text
+    assert "R3" not in text.split("| Athlos")[0], "the removed requirement and its scenario leave the file"
+    assert "MODIFIED (other.spec R5: the old sentence)" in text, "the other athlos's marker stays"
+    assert "Stage: accepted" in text, "the stage stays while a marker is left"
+    assert _commits(root) == "1", "landing commits nothing"
+    assert _errors(_check(root)) == [], "the whole check is clean after a landing, the removed requirement's steps gone"
+
+    assert spec_tool.main(["land", "A9.2", "--apply", "--root", str(root)]) == 0
+    assert "Stage: landed" in (root / "specs/x.spec.md").read_text(encoding="utf-8"), "the last marker sets landed"
+    assert _errors(_check(root)) == []
+    assert _commits(root) == "1"
+
+
+def test_land_refuses_an_athlos_that_is_not_done(tmp_path: Path) -> None:
+    root = _land_project(tmp_path, done=("A9.2",))
+    spec_tool.plan_landing(root, TEXTS, "A9.1")  # previewing is allowed
+    with pytest.raises(spec_tool.SpecError, match=r"R3\.1"):
+        spec_tool.apply_landing(root, TEXTS, "A9.1")
+
+
+DELTA = """# Delta — a land test
+
+> **Stage: accepted.** Delta of: [x](x.spec.md).
+
+### R4 — Four · ADDED · A9.3
+
+The check SHALL do four.
+
+- **R4.1 — fourth.** GIVEN a · WHEN b · THEN c. Test: `unit tests/test_x.py::test_a`.
+
+| Athlos | Requirements |
+|---|---|
+| A9.3 the delta athlos | R4 |
+"""
+
+
+def test_land_merges_delta(tmp_path: Path) -> None:
+    landed = LAND_SPEC.replace("accepted", "landed")
+    for marker in (" ADDED (D-X (a)) ·", " MODIFIED (other.spec R5: the old sentence) ·", " REMOVED (the old rule) ·"):
+        landed = landed.replace(marker, "")
+    root = _land_project(tmp_path)
+    _write(root, "specs/x.spec.md", landed)
+    _write(root, "specs/x.A9.3.delta.spec.md", DELTA)
+    ergon = "_aitna/.ergon/A9-demo"
+    _write(root, f"{ergon}/PLAN.md", _plan_text(("A9.1", "A9.2", "A9.3")))
+    _write(root, f"{ergon}/3/ATHLOS.md", _athlos_text(("- [x] R4.1",)))
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "delta"],
+        cwd=root,
+        check=True,
+        capture_output=True,
+    )
+    spec_tool.apply_landing(root, TEXTS, "A9.3")
+    merged = spec_tool.parse_spec("x.spec.md", (root / "specs/x.spec.md").read_text(encoding="utf-8"))
+    assert [item.number for item in merged.requirements] == [1, 2, 3, 4], "R4 takes its place in number order"
+    assert merged.requirements[3].marker == "", "its marker is resolved"
+    assert merged.stage == "landed"
+    assert not (root / "specs/x.A9.3.delta.spec.md").exists(), "the delta file is deleted"
+    assert _commits(root) == "2", "nothing is committed"
+    assert {row.athlos for row in merged.table} == {"A9.1", "A9.2", "A9.3"}, "the table follows the tags"
+
+
+def _steps_of(root: Path, number: int) -> list[str]:
+    path = root / "_aitna/.ergon/A9-demo" / str(number) / "ATHLOS.md"
+    return [line for line in path.read_text(encoding="utf-8").split("\n") if line.startswith("- [")]
+
+
+def _table_of(root: Path) -> list[str]:
+    text = (root / "specs/x.spec.md").read_text(encoding="utf-8")
+    return [line for line in text.split("\n") if line.startswith("| A9.")]
+
+
+def test_land_rewrites_only_the_rows_that_differ(tmp_path: Path) -> None:
+    """A row whose requirements already equal the derived ones stays byte-identical, however it is written."""
+    extra = "".join(
+        f"### R{n} — N{n} · A9.3\n\nThe check SHALL do {n}.\n\n"
+        f"- **R{n}.1 — s.** GIVEN a · WHEN b · THEN c. Test: `unit {GOOD_TEST}`.\n\n"
+        for n in (4, 5, 6)
+    )
+    text = LAND_SPEC.replace("| Athlos | Requirements |", extra + "| Athlos | Requirements |")
+    text = text.rstrip("\n") + "\n| A9.3 the third  athlos | R4, R5, R6 |\n"
+    root = _land_project(tmp_path, {"specs/x.spec.md": text})
+    before = _table_of(root)
+    spec_tool.apply_landing(root, TEXTS, "A9.1")
+    after = _table_of(root)
+    assert after[0] == "| A9.1 the first athlos | R1 |", "the row whose requirements changed is rewritten"
+    assert after[1:] == before[1:], "every other row is byte-identical"
+
+
+def test_land_appends_a_row_for_a_new_athlos_and_keeps_the_others(tmp_path: Path) -> None:
+    landed = LAND_SPEC.replace("accepted", "landed")
+    for marker in (" ADDED (D-X (a)) ·", " MODIFIED (other.spec R5: the old sentence) ·", " REMOVED (the old rule) ·"):
+        landed = landed.replace(marker, "")
+    landed = landed.replace("| A9.1 the first athlos | R1, R3 |", "| A9.1  the first athlos | R1, R3 |")
+    root = _land_project(tmp_path, {"specs/x.spec.md": landed, "specs/x.A9.3.delta.spec.md": DELTA})
+    ergon = "_aitna/.ergon/A9-demo"
+    _write(root, f"{ergon}/PLAN.md", _plan_text(("A9.1", "A9.2", "A9.3")))
+    _write(root, f"{ergon}/3/ATHLOS.md", _athlos_text(("- [x] R4.1",)))
+    spec_tool.apply_landing(root, TEXTS, "A9.3")
+    rows = _table_of(root)
+    assert rows[0] == "| A9.1  the first athlos | R1, R3 |", "an untouched row keeps its bytes"
+    assert rows[-1] == "| A9.3 the delta athlos | R4 |", "a new athlos gets a row"
+
+
+SHARED_SPEC = """# Specification — a shared requirement
+
+> **Stage: accepted.** Design: [the design](../design/x.md).
+
+### R1 — One · ADDED · A9.1, A9.2
+
+The check SHALL do one.
+
+- **R1.1 — first.** GIVEN a · WHEN b · THEN c. Test: `unit tests/test_x.py::test_a`.
+- **R1.2 — second.** GIVEN a · WHEN b · THEN c. Test: `unit tests/test_x.py::test_a`. · A9.2
+
+| Athlos | Requirements |
+|---|---|
+| A9.1 the first athlos | R1 |
+| A9.2 the second athlos | R1 |
+"""
+
+
+def test_land_shared_requirement_waits(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """R6.11: a requirement several athloses share lands with the last of them."""
+    root = _land_project(tmp_path, {"specs/x.spec.md": SHARED_SPEC})
+    ergon = "_aitna/.ergon/A9-demo"
+    _write(root, f"{ergon}/1/ATHLOS.md", _athlos_text(("- [x] R1.1",)))
+    _write(root, f"{ergon}/2/ATHLOS.md", _athlos_text(("- [ ] R1.2",)))
+    assert spec_tool.main(["land", "A9.1", "--apply", "--root", str(root)]) == 0
+    out = capsys.readouterr().out
+    assert "R1 waits for A9.2" in out
+    text = (root / "specs/x.spec.md").read_text(encoding="utf-8")
+    assert "### R1 — One · ADDED · A9.1, A9.2" in text, "the marker stays"
+    assert "Stage: accepted" in text, "the stage is not landed"
+
+    _write(root, f"{ergon}/2/ATHLOS.md", _athlos_text(("- [x] R1.2",)))
+    assert spec_tool.main(["land", "A9.2", "--apply", "--root", str(root)]) == 0
+    text = (root / "specs/x.spec.md").read_text(encoding="utf-8")
+    assert "### R1 — One · A9.1, A9.2" in text and "ADDED" not in text, "the last athlos resolves it"
+    assert "Stage: landed" in text
+
+
+def test_land_counts_the_athlos_of_a_scenario_tag(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """R6.11: a requirement is an athlos's own through its scenarios' tags too, not only through its heading."""
+    tagged = SHARED_SPEC.replace("ADDED · A9.1, A9.2", "ADDED · A9.1")
+    root = _land_project(tmp_path, {"specs/x.spec.md": tagged})
+    ergon = "_aitna/.ergon/A9-demo"
+    _write(root, f"{ergon}/1/ATHLOS.md", _athlos_text(("- [x] R1.1",)))
+    _write(root, f"{ergon}/2/ATHLOS.md", _athlos_text(("- [ ] R1.2",)))
+    assert spec_tool.main(["land", "A9.1", "--apply", "--root", str(root)]) == 0
+    assert "R1 waits for A9.2" in capsys.readouterr().out
+    file = root / "specs/x.spec.md"
+    assert "### R1 — One · ADDED · A9.1" in file.read_text(encoding="utf-8"), "the marker stays"
+
+    _write(root, f"{ergon}/2/ATHLOS.md", _athlos_text(("- [x] R1.2",)))
+    assert spec_tool.main(["land", "A9.2", "--apply", "--root", str(root)]) == 0
+    out = capsys.readouterr().out
+    assert "nothing to land" not in out
+    text = file.read_text(encoding="utf-8")
+    assert "### R1 — One · A9.1" in text and "ADDED" not in text, "the scenario's athlos resolves the marker"
+    assert "Stage: landed" in text
+
+
+DELTA_REMOVING = """# Delta — a removal
+
+> **Stage: accepted.** Delta of: [x](x.spec.md).
+
+### R3 — Three · REMOVED (the old rule) · A9.3
+
+The check SHALL NOT do three.
+
+- **R3.1 — the absence.** GIVEN a · WHEN b · THEN c. Test: `unit tests/test_x.py::test_a`.
+
+| Athlos | Requirements |
+|---|---|
+| A9.3 the delta athlos | R3 |
+"""
+
+
+def _landed_spec() -> str:
+    landed = LAND_SPEC.replace("accepted", "landed")
+    for marker in (" ADDED (D-X (a)) ·", " MODIFIED (other.spec R5: the old sentence) ·", " REMOVED (the old rule) ·"):
+        landed = landed.replace(marker, "")
+    return landed
+
+
+def test_land_removed_drops_steps(tmp_path: Path) -> None:
+    """R6.12: a removed requirement leaves with its steps, and the check reports nothing."""
+    root = _land_project(tmp_path, {"specs/x.spec.md": _landed_spec(), "specs/x.A9.3.delta.spec.md": DELTA_REMOVING})
+    ergon = "_aitna/.ergon/A9-demo"
+    _write(root, f"{ergon}/PLAN.md", _plan_text(("A9.1", "A9.2", "A9.3")))
+    _write(root, f"{ergon}/3/ATHLOS.md", _athlos_text(("- [x] R3.1", "- [x] write the doc")))
+    spec_tool.apply_landing(root, TEXTS, "A9.3")
+    merged = spec_tool.parse_spec("x.spec.md", (root / "specs/x.spec.md").read_text(encoding="utf-8"))
+    assert [item.number for item in merged.requirements] == [1, 2], "R3 is gone"
+    assert _steps_of(root, 3) == ["- [x] write the doc"], "its step R3.1 is gone, the free-text step stays"
+    assert _steps_of(root, 1) == ["- [x] R1.1"], "the step of the old R3 in A9.1's file goes with it"
+    assert _errors(_check(root)) == []
+
+
+def test_land_removes_only_the_dropped_step_lines(tmp_path: Path) -> None:
+    """R6.12: the athlos file keeps every byte but the dropped step lines, a section of its own included."""
+    root = _land_project(tmp_path)
+    path = root / "_aitna/.ergon/A9-demo/1/ATHLOS.md"
+    original = (
+        _athlos_text(("- [x] R1.1", "- [x] R3.1")) + "\n## Notes\n\nA note that is not a step: R3.1 stays here.\n"
+    )
+    path.write_text(original, encoding="utf-8")
+    spec_tool.apply_landing(root, TEXTS, "A9.1")
+    assert path.read_text(encoding="utf-8") == original.replace("- [x] R3.1\n", "", 1)
+
+
+def test_land_writes_through_one_atomic_write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The specifications and athlos files go through park's ``write_files``; the deltas leave only after it."""
+    root = _land_project(tmp_path, {"specs/x.spec.md": _landed_spec(), "specs/x.A9.3.delta.spec.md": DELTA_REMOVING})
+    ergon = "_aitna/.ergon/A9-demo"
+    _write(root, f"{ergon}/PLAN.md", _plan_text(("A9.1", "A9.2", "A9.3")))
+    _write(root, f"{ergon}/3/ATHLOS.md", _athlos_text(("- [x] R3.1",)))
+    before = (root / "specs/x.spec.md").read_text(encoding="utf-8")
+    written: list[list[Path]] = []
+
+    def refuse(files: list[tuple[Path, str]]) -> None:
+        written.append([path for path, _ in files])
+        raise OSError("disk full")
+
+    monkeypatch.setattr(spec_tool.park, "write_files", refuse)
+    with pytest.raises(OSError, match="disk full"):
+        spec_tool.apply_landing(root, TEXTS, "A9.3")
+    assert [path.name for path in written[0]] == ["x.spec.md", "ATHLOS.md", "ATHLOS.md"]
+    assert (root / "specs/x.spec.md").read_text(encoding="utf-8") == before, "a failed write leaves the file"
+    assert (root / "specs/x.A9.3.delta.spec.md").exists(), "the delta stays when the write failed"
+
+
+def test_land_keeps_a_heading_that_is_not_a_requirement(tmp_path: Path) -> None:
+    """A requirement block closes on any heading, so a removed block does not take the section after it."""
+    notes = "### Notes\n\nA note that outlives R3.\n\n"
+    text = LAND_SPEC.replace("| Athlos | Requirements |", notes + "| Athlos | Requirements |")
+    root = _land_project(tmp_path, {"specs/x.spec.md": text})
+    spec_tool.apply_landing(root, TEXTS, "A9.1")
+    after = (root / "specs/x.spec.md").read_text(encoding="utf-8")
+    assert "A note that outlives R3." in after and "### Notes" in after
+
+
+def test_land_delta_modified_and_removed(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """A delta's MODIFIED replaces the requirement in its place and its REMOVED deletes it, with the follow lines."""
+    delta = """# Delta — change and remove
+
+> **Stage: accepted.** Delta of: [x](x.spec.md).
+
+### R2 — Two changed · MODIFIED (other.spec R5: the old sentence) · A9.3
+
+The check SHALL do two differently.
+
+- **R2.1 — second.** GIVEN a · WHEN b · THEN c. Test: `unit tests/test_x.py::test_a`.
+
+### R3 — Three · REMOVED (the old rule) · A9.3
+
+The check SHALL NOT do three.
+
+- **R3.1 — the absence.** GIVEN a · WHEN b · THEN c. Test: `unit tests/test_x.py::test_a`.
+
+| Athlos | Requirements |
+|---|---|
+| A9.3 the delta athlos | R2, R3 |
+"""
+    root = _land_project(tmp_path, {"specs/x.spec.md": _landed_spec(), "specs/x.A9.3.delta.spec.md": delta})
+    ergon = "_aitna/.ergon/A9-demo"
+    _write(root, f"{ergon}/PLAN.md", _plan_text(("A9.1", "A9.2", "A9.3")))
+    _write(root, f"{ergon}/2/ATHLOS.md", _athlos_text(("- [x] a free step",)))  # R2 passes to A9.3
+    _write(root, f"{ergon}/3/ATHLOS.md", _athlos_text(("- [x] R2.1", "- [x] R3.1")))
+    assert spec_tool.main(["land", "A9.3", "--apply", "--root", str(root)]) == 0
+    out = capsys.readouterr().out
+    assert "R2: MODIFIED" in out and "R3: REMOVED" in out
+    assert "change this at its owner — other.spec R5: the old sentence" in out
+    assert "change this at its owner — the old rule" in out
+    merged = (root / "specs/x.spec.md").read_text(encoding="utf-8")
+    assert "The check SHALL do two differently." in merged and "The check SHALL do two.\n" not in merged
+    assert "### R3" not in merged
+    assert not (root / "specs/x.A9.3.delta.spec.md").exists()
+    assert _errors(_check(root)) == []
+
+
+def test_land_modified_in_the_same_specification_has_no_follow_line(tmp_path: Path) -> None:
+    """A MODIFIED whose statement is this specification's own is changed in the file: nothing to change elsewhere."""
+    text = LAND_SPEC.replace("(other.spec R5: the old sentence)", "(x.spec R2: the old sentence)")
+    root = _land_project(tmp_path, {"specs/x.spec.md": text})
+    landing = spec_tool.plan_landing(root, TEXTS, "A9.2")
+    assert not [line for line in landing.lines if "change this at its owner" in line]
+    other = spec_tool.plan_landing(_land_project(tmp_path / "other"), TEXTS, "A9.2")
+    assert [line for line in other.lines if "change this at its owner" in line], "another specification's is named"
+
+
+# the leaf module (A89.2 fixes: no import cycle between park and spec) -------------------------
+
+
+def test_park_imports_the_leaf_and_spec_re_exports_it() -> None:
+    """``park`` reaches the specification reader through ``spec_parse``; ``spec`` re-exports it, one parser."""
+    probe = (
+        "import sys; sys.path.insert(0, 'tools/park'); import park; "
+        "print('spec' in sys.modules, 'spec_parse' in sys.modules)"
+    )
+    out = subprocess.run([sys.executable, "-c", probe], cwd=_AKMON, check=True, capture_output=True, text=True)
+    assert out.stdout.split() == ["False", "True"], "park loads the leaf and not the tool"
+    leaf = sys.modules["spec_parse"]
+    for name in ("parse_spec", "tagged_athloses", "read_config", "spec_files", "unaccepted_specs", "SpecError"):
+        assert getattr(spec_tool, name) is getattr(leaf, name), f"spec re-exports {name}, it does not redefine it"
+    assert spec_tool.spec_texts is leaf.spec_texts
+
+
+def test_park_has_no_lazy_import_and_no_path_edit_per_call() -> None:
+    tree = ast.parse((_AKMON / "tools" / "park" / "park.py").read_text(encoding="utf-8"))
+    for function in (node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)):
+        for node in ast.walk(function):
+            assert not isinstance(node, ast.Import | ast.ImportFrom), f"{function.name} imports inside the call"
+            edits = isinstance(node, ast.Call) and ast.unparse(node.func) == "sys.path.insert"
+            assert not edits, f"{function.name} edits sys.path per call"
+
+
+def test_main_usage_errors(capsys: pytest.CaptureFixture[str]) -> None:
+    """``show`` takes an athlos or ``--test``: exactly one of them (the JavaScript twin's usage lines match)."""
+    for argv, said in (
+        (["show"], "one of the arguments athlos --test is required"),
+        (["show", "A9.1", "--test", GOOD_TEST], "argument --test: not allowed with argument athlos"),
+    ):
+        with pytest.raises(SystemExit) as stopped:
+            spec_tool.main(argv)
+        assert stopped.value.code == 2  # argparse's usage exit
+        assert f"show: error: {said}" in capsys.readouterr().err

@@ -63,6 +63,10 @@ current code/docs, and **leaves** with a locked, linked design + ADR(s) + update
 requirement(s) + an implementation task (see Inputs / outputs and Done). The design-concept
 discipline the pipeline produces is spelled out below.
 
+**In the specification cycle** ([spec-flow](../pipelines/spec-flow.md)) the architect takes
+[explore](../pipelines/spec-flow.md#stage-0-explore) and [specify](../pipelines/spec-flow.md#stage-1-specify),
+and [lands](../pipelines/spec-flow.md#stage-5-land) each athlos once it is built and reviewed.
+
 **Default tier routing** (MODEL.md § Capability tiers): survey fan-out delegates to `worker`
 (`explore-search`); option drafting on load-bearing forks goes to `reasoner` (`design-fork`),
 and a decomposition/zone plan to `reasoner` (`plan-draft`); the Align gate may take a

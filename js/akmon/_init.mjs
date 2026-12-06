@@ -82,7 +82,13 @@ import {
   truthy,
   writeText,
 } from "../common/pyvalue.mjs";
-import { readAkmonToml, recordedEcosystem, recordedMount } from "../common/record.mjs";
+import {
+  RecordError,
+  readAkmonToml,
+  readAkmonTomlStrict,
+  recordedEcosystem,
+  recordedMount,
+} from "../common/record.mjs";
 import { shlexJoin } from "../common/shlex.mjs";
 import { compareVersions, isFinal, splitVersion, switchTag } from "../common/versions.mjs";
 import {
@@ -98,6 +104,7 @@ import {
   upsertTomlKey,
 } from "../bin/sync.mjs";
 import { CLI_PATH, isRunningTree, runMountedScript, skewNotice } from "./_mount.mjs";
+import { specFiles, specTexts } from "../tools/spec.mjs";
 import { embeddedTreeRoot } from "./_tree.mjs";
 
 /**
@@ -1466,6 +1473,7 @@ function _checkEntries(data, attach, choice, tools) {
 /** The comment line every `[check]` table `init` writes opens with, in both implementations. */
 const _CHECK_COMMENT =
   "# What `akmon check` runs: the project's own commands, `{files}` becoming the files a run covers.";
+const _SPEC_COMMENT = "# Where the specifications are; `akmon tool spec check` reads them.";
 
 /**
  * `text`, the record, with its `[check]` table cut out when that table is exactly the ruff default
@@ -1530,10 +1538,56 @@ function _withoutCheckTable(text, matches) {
  * `_record_checks`).
  * @param {string[]} lines the table's entries
  * @param {string} record the record's path
+ * @param {string[]} [specPaths] also write the `[spec]` table with these `paths`, unless the record has one
  */
-function _recordChecks(lines, record) {
+function _recordChecks(lines, record, specPaths = []) {
   const table = ["", "[check]", _CHECK_COMMENT, ...lines];
+  if (specPaths.length > 0 && !/^\[spec\]/m.test(readText(record))) {
+    const paths = specPaths.map((path) => JSON.stringify(path)).join(", ");
+    table.push("", "[spec]", _SPEC_COMMENT, `paths = [${paths}]`);
+  }
   writeText(record, `${readText(record).replace(/\s+$/, "")}\n${table.join("\n")}\n`);
+}
+
+/**
+ * The specification check's default `[spec] paths` when `root` holds a file they match, else `[]`
+ * (the Python `_spec_paths_in`): the default is the tool's own (`tools/spec.json`), so it is stated
+ * once, and a project with no specification is offered nothing (R6.8).
+ * @param {string} root the project root
+ * @returns {string[]}
+ */
+function _specPathsIn(root) {
+  const texts = specTexts();
+  const paths = [...texts.default_paths];
+  return specFiles(root, { paths, testRoot: "", requireGround: true }, texts).length > 0 ? paths : [];
+}
+
+/**
+ * Say how to add the specification check to a `[check]` the owner already has, which init never rewrites (the
+ * Python `_offer_spec_check_step`). Nothing is said when the project has no specification, its `[check]` already
+ * names a `spec` command, or the record does not parse.
+ * @param {Attach} attach
+ * @param {string} record the record's path
+ */
+function _offerSpecCheckStep(attach, record) {
+  /** @type {Record<string, unknown>} */
+  let checks;
+  try {
+    const table = readAkmonTomlStrict(record)["check"];
+    checks = table !== null && typeof table === "object" ? /** @type {Record<string, unknown>} */ (table) : {};
+  } catch (exc) {
+    if (exc instanceof RecordError) {
+      return;
+    }
+    throw exc;
+  }
+  if (_specPathsIn(attach.root).length === 0 || Object.hasOwn(checks, "spec")) {
+    return;
+  }
+  const command = `${attach.manager.check_run}akmon tool spec check`;
+  attach.nextSteps.push(
+    `the project has specifications: add \`spec = ${JSON.stringify(command)}\` under \`[check]\` in ${posix.basename(record)} so \`akmon check\` reads them`,
+  );
 }
 
 /**
@@ -1571,6 +1625,7 @@ function _setupChecks(data, attach, record, choice, { ask }) {
   }
   if (/^\[check\]/m.test(readText(record))) {
     _log("[check] already names this project's checks — left untouched");
+    _offerSpecCheckStep(attach, record);
     return;
   }
   const tools = detectNodeTools(root);
@@ -1585,11 +1640,15 @@ function _setupChecks(data, attach, record, choice, { ask }) {
     nextSteps.push(`no linter configuration was found: name the project's checks under \`[check]\` in ${recordName}`);
   } else {
     const entries = _checkEntries(data, attach, chosen, tools);
-    _recordChecks(
-      entries.map((tool) => _checkLine(tool.name, manager.check_run + tool.command, tool.patterns)),
-      record,
-    );
-    _log(`akmon check will run: ${entries.map((tool) => tool.name).join(", ")} (recorded as [check])`);
+    const names = entries.map((tool) => tool.name);
+    const lines = entries.map((tool) => _checkLine(tool.name, manager.check_run + tool.command, tool.patterns));
+    const specPaths = _specPathsIn(root);
+    if (specPaths.length > 0) {
+      names.push("spec");
+      lines.push(`spec = ${JSON.stringify(`${manager.check_run}akmon tool spec check`)}`);
+    }
+    _recordChecks(lines, record, specPaths);
+    _log(`akmon check will run: ${names.join(", ")} (recorded as [check])`);
   }
   const scripts = _manifest(root).scripts;
   const present = ["lint", "typecheck"].filter(

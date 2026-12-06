@@ -1,0 +1,41 @@
+id = "tools/spec-show-unknown-athlos"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:spec"]
+
+# `show` of an athlos no open ergon holds steps for refuses in one line and exits 2, naming the athlos.
+
+[fixture]
+attach = "none"
+git = false
+
+[fixture.files]
+"_aitna/.akmon.toml" = """
+[spec]
+paths = ["specs/*.spec.md"]
+"""
+"specs/a.spec.md" = """
+# Specification — a fixture
+
+> **Stage: accepted.** Design: none.
+
+### R1 — One · ADDED · A9.1
+
+The check SHALL do one.
+
+- **R1.1 — first.** Test: `unit tests/test_x.py::test_a`.
+
+| Athlos | Requirements |
+|---|---|
+| A9.1 the athlos | R1 |
+"""
+"tests/test_x.py" = "def test_a():\n    pass\n"
+
+[run]
+tool = "spec"
+argv = ["show", "A9.7", "--root", "."]
+
+[expected]
+exit = 2
+stderr = ""
+stdout = "error: no steps found for athlos A9.7 under _aitna/.ergon: name an open athlos of a plan that has its ATHLOS.md\n"

@@ -1,0 +1,74 @@
+id = "tools/spec-show"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:spec"]
+
+# `show A9.1` prints the state of each step of the athlos, derived and never stored: a checked step whose
+# test exists is `done`, a checked step whose test is missing is `failing` with the reason, an unchecked step
+# is `open`, and a free-text step is `done` or `open` by its check mark. Both implementations print the same
+# lines and the one summary line, and exit 0.
+
+[fixture]
+attach = "none"
+git = false
+
+[fixture.files]
+"_aitna/.akmon.toml" = """
+[spec]
+paths = ["specs/*.spec.md"]
+"""
+"specs/a.spec.md" = """
+# Specification — a fixture
+
+> **Stage: accepted.** Design: none.
+
+### R1 — One · ADDED · A9.1
+
+The check SHALL do one.
+
+- **R1.1 — first.** Test: `unit tests/test_x.py::test_a`.
+- **R1.2 — second.** Test: `unit tests/test_x.py::test_missing`.
+- **R1.3 — third.** Test: `unit tests/test_x.py::test_a`.
+
+| Athlos | Requirements |
+|---|---|
+| A9.1 the athlos | R1 |
+"""
+"tests/test_x.py" = "def test_a():\n    pass\n"
+"_aitna/.ergon/A9-demo/PLAN.md" = """
+---
+id: A9
+name: demo
+title: demo
+tasks: A9
+---
+# Plan
+
+## Athlos
+
+- A9.1 · the athlos · tasks A9 · result: done
+"""
+"_aitna/.ergon/A9-demo/1/ATHLOS.md" = """
+---
+id: A9
+name: demo
+next: x
+---
+
+## Steps
+
+- [x] R1.1
+- [x] R1.2
+- [ ] R1.3
+- [x] register the tool
+- [ ] write the code
+"""
+
+[run]
+tool = "spec"
+argv = ["show", "A9.1", "--root", "."]
+
+[expected]
+exit = 0
+stderr = ""
+stdout = "R1.1: done\nR1.2: failing — scenario R1.2 needs its test and unit tests/test_x.py::test_missing is missing: test_x.py does not define test_missing\nR1.3: open\nregister the tool: done\nwrite the code: open\nA9.1: 2 done, 1 failing, 2 open\n"

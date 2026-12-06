@@ -62,7 +62,7 @@ import subprocess
 import sys
 import time
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -71,9 +71,14 @@ from typing import Any, NamedTuple
 # The tree root, so the shared ``common`` package resolves from the mounted tree and from a
 # materialized copy alike (the way ``tasks/archive.py`` reaches it).
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+# The tools folder, for ``spec_parse``: the specification reader the hold gate asks, a leaf that imports no ``park``.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import spec_parse
 
 from common import jsondata, work_style
 from common.project_root import ergon_root, git_common_root, local_root, resolve_project_root
+from common.record import RecordError
 
 _SECONDS_PER_DAY = 86400
 _SECONDS_PER_HOUR = 3600
@@ -1318,14 +1323,43 @@ def parse_athlos_doc(text: str, source: str, texts: Mapping) -> AthlosDoc:
     steps: list[tuple[str, bool]] = []
     done = False
     for line in body.split("\n"):
-        stripped = line.strip()
-        if stripped.startswith(_STEP_DONE):
-            steps.append((stripped[len(_STEP_DONE) :], True))
-        elif stripped.startswith(_STEP_UNDONE):
-            steps.append((stripped[len(_STEP_UNDONE) :], False))
-        elif stripped == _DONE_MARKER:
+        step = _step_of_line(line)
+        if step is not None:
+            steps.append(step)
+        elif line.strip() == _DONE_MARKER:
             done = True
     return AthlosDoc(header=header, steps=tuple(steps), done=done)
+
+
+def _step_of_line(line: str) -> tuple[str, bool] | None:
+    """``(text, is_done)`` of a step line, or ``None`` when the line is not one."""
+    stripped = line.strip()
+    if stripped.startswith(_STEP_DONE):
+        return stripped[len(_STEP_DONE) :], True
+    if stripped.startswith(_STEP_UNDONE):
+        return stripped[len(_STEP_UNDONE) :], False
+    return None
+
+
+def athlos_text_without_steps(text: str, gone: Collection[int], source: str, texts: Mapping) -> str:
+    """``text`` of an ``ATHLOS.md`` without the lines of the steps at the positions ``gone``, every other byte kept.
+
+    A position counts the steps as ``parse_athlos_doc`` reads them, so it matches ``AthlosDoc.steps``.
+
+    Raises:
+        ParkError: the file has no header.
+    """
+    header_lines, _body = _split_note(text, source, texts)
+    lines = text.split("\n")
+    position = 0
+    kept: list[str] = []
+    for number, line in enumerate(lines):
+        if number > len(header_lines) + 1 and _step_of_line(line) is not None:
+            position += 1
+            if position - 1 in gone:
+                continue
+        kept.append(line)
+    return "\n".join(kept)
 
 
 def read_athlos_doc(path: Path, texts: Mapping) -> AthlosDoc | None:
@@ -2886,9 +2920,68 @@ def _cmd_list(args: argparse.Namespace, run: _Run) -> int:
     return 0
 
 
+def _spec_reasons(project_root: Path, athlos_id: str, texts: Mapping) -> list[str]:
+    """Why the specifications that tag an athlos keep it from being held: those not accepted, one sentence each.
+
+    The specification reader is the leaf ``spec_parse``, which imports no ``park``: the specification tool,
+    which reads plans through this module, re-exports it.
+
+    Raises:
+        ParkError: the record or its ``[spec]`` values cannot be read.
+    """
+    try:
+        return spec_parse.unaccepted_specs(project_root, spec_parse.spec_texts(), athlos_id)
+    except (spec_parse.SpecError, RecordError) as exc:
+        raise _error(texts, "ready_spec_unreadable", reason=exc) from exc
+
+
+def _athlos_is_done(ergon: Path, line: AthlosLine, texts: Mapping) -> bool:
+    folder = athlos_folder(ergon, line.number)
+    doc = read_athlos_doc(athlos_file_of(folder), texts) if folder is not None else None
+    return doc is not None and doc.done
+
+
+def refuse_unready_athlos(ergon: Path, number: int, project_root: Path, texts: Mapping) -> None:
+    """Refuse an athlos of the plan that is not ready to hold (R6.7); ``hold`` asks it on a fresh hold only.
+
+    Not ready is: its paths undeclared, an athlos it comes after not done, or a specification that tags it not
+    accepted (sessions-and-checkpoints design, section 3.7). An athlos the plan does not list is held as before.
+
+    Raises:
+        ParkError: one line naming every reason.
+    """
+    plan = read_plan(ergon, texts)
+    line = next((item for item in plan.athlos if item.number == number), None) if plan else None
+    if plan is None or line is None:
+        return
+    reasons: list[str] = []
+    if not line.paths:
+        reasons.append(texts["errors"]["ready_paths"])
+    ids = {item.id: item for item in plan.athlos}
+    waiting = [after for after in line.after if after in ids and not _athlos_is_done(ergon, ids[after], texts)]
+    if waiting:
+        reasons.append(jsondata.fill(texts["errors"]["ready_after"], {"after": ", ".join(waiting)}))
+    reasons.extend(_spec_reasons(project_root, line.id, texts))
+    if reasons:
+        raise _error(texts, "not_ready", athlos=line.id, reasons="; ".join(reasons))
+
+
+def _is_fresh_hold(unit: Path, run: _Run) -> bool:
+    """Whether taking the lease of ``unit`` starts work on it: no live holder, so not a resume or a refused hold."""
+    lease = read_lease(unit, run.texts)
+    return lease is None or lease_is_stale(lease, run.lease)
+
+
+def _takes_over_a_lease(args: argparse.Namespace, unit: Path, run: _Run) -> bool:
+    """Whether the hold is a takeover of a lease that exists (live or stale): the work it replaces was started."""
+    return args.takeover and read_lease(unit, run.texts) is not None
+
+
 def _cmd_hold(args: argparse.Namespace, run: _Run) -> int:
     ergon = find_ergon(run.root, args.id.strip(), run.texts)
     unit = _unit_of(ergon, args.number, run.texts)
+    if args.number is not None and _is_fresh_hold(unit, run) and not _takes_over_a_lease(args, unit, run):
+        refuse_unready_athlos(ergon, args.number, run.root, run.texts)
     holder = _holder_of(args, run)
     if args.takeover:
         _print_replaced_paths(unit, holder, run)

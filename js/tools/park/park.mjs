@@ -53,7 +53,9 @@ import { fileURLToPath } from "node:url";
 import { embeddedTreeRoot } from "../../akmon/_tree.mjs";
 import { ergonRoot, gitCommonRoot, isRelativeTo, localRoot, resolveProjectRoot } from "../../common/project_root.mjs";
 import { fill, read } from "../../common/jsondata.mjs";
+import { RecordError } from "../../common/record.mjs";
 import { readData as readWorkStyleData, resolve as resolveWorkStyle } from "../../common/work_style.mjs";
+import { SpecError, specTexts, unacceptedSpecs } from "../spec_parse.mjs";
 import {
   decodeUtf8,
   encodeUtf8,
@@ -1914,16 +1916,56 @@ export function parseAthlosDoc(text, source, texts) {
   const steps = [];
   let done = false;
   for (const line of rest.split("\n")) {
-    const stripped = pyStrip(line);
-    if (stripped.startsWith(STEP_DONE)) {
-      steps.push([stripped.slice(STEP_DONE.length), true]);
-    } else if (stripped.startsWith(STEP_UNDONE)) {
-      steps.push([stripped.slice(STEP_UNDONE.length), false]);
-    } else if (stripped === DONE_MARKER) {
+    const step = _stepOfLine(line);
+    if (step !== null) {
+      steps.push(step);
+    } else if (pyStrip(line) === DONE_MARKER) {
       done = true;
     }
   }
   return { header, steps, done };
+}
+
+/**
+ * @param {string} line
+ * @returns {[string, boolean] | null} `[text, isDone]` of a step line, or `null` when the line is not one
+ */
+function _stepOfLine(line) {
+  const stripped = pyStrip(line);
+  if (stripped.startsWith(STEP_DONE)) {
+    return [stripped.slice(STEP_DONE.length), true];
+  }
+  if (stripped.startsWith(STEP_UNDONE)) {
+    return [stripped.slice(STEP_UNDONE.length), false];
+  }
+  return null;
+}
+
+/**
+ * The text of an `ATHLOS.md` without the lines of the steps at the positions `gone`, every other byte kept.
+ * A position counts the steps as `parseAthlosDoc` reads them, so it matches `AthlosDoc.steps`.
+ * @param {string} text
+ * @param {ReadonlySet<number>} gone
+ * @param {string} source
+ * @param {ParkData} texts
+ * @returns {string}
+ * @throws {ParkError} the file has no header
+ */
+export function athlosTextWithoutSteps(text, gone, source, texts) {
+  const { header } = _splitNote(text, source, texts);
+  let position = 0;
+  /** @type {string[]} */
+  const kept = [];
+  for (const [number, line] of text.split("\n").entries()) {
+    if (number > header.length + 1 && _stepOfLine(line) !== null) {
+      position += 1;
+      if (gone.has(position - 1)) {
+        continue;
+      }
+    }
+    kept.push(line);
+  }
+  return kept.join("\n");
 }
 
 /**
@@ -4502,6 +4544,95 @@ function _cmdList(args, run) {
 }
 
 /**
+ * Why the specifications that tag an athlos keep it from being held: those not accepted, one sentence each.
+ * @param {string} projectRoot
+ * @param {string} athlosId
+ * @param {ParkData} texts
+ * @returns {string[]}
+ * @throws {ParkError} the record or its `[spec]` values cannot be read
+ */
+function _specReasons(projectRoot, athlosId, texts) {
+  try {
+    return unacceptedSpecs(projectRoot, specTexts(), athlosId);
+  } catch (exc) {
+    if (exc instanceof SpecError || exc instanceof RecordError) {
+      throw _error(texts, "ready_spec_unreadable", { reason: exc.message });
+    }
+    throw exc;
+  }
+}
+
+/**
+ * @param {string} ergon
+ * @param {AthlosLine} line
+ * @param {ParkData} texts
+ * @returns {boolean}
+ */
+function _athlosIsDone(ergon, line, texts) {
+  const folder = athlosFolder(ergon, line.number);
+  const doc = folder === null ? null : readAthlosDoc(athlosFileOf(folder), texts);
+  return doc !== null && doc.done;
+}
+
+/**
+ * Refuse an athlos of the plan that is not ready to hold (R6.7).
+ *
+ * Not ready is: its paths undeclared, an athlos it comes after not done, or a specification that tags it not
+ * accepted (sessions-and-checkpoints design, section 3.7). An athlos the plan does not list is held as before.
+ * @param {string} ergon
+ * @param {number} number
+ * @param {string} projectRoot
+ * @param {ParkData} texts
+ * @throws {ParkError} one line naming every reason
+ */
+export function refuseUnreadyAthlos(ergon, number, projectRoot, texts) {
+  const plan = readPlan(ergon, texts);
+  const line = plan?.athlos.find((item) => item.number === number);
+  if (plan === null || line === undefined) {
+    return;
+  }
+  /** @type {string[]} */
+  const reasons = [];
+  if (line.paths.length === 0) {
+    reasons.push(texts.errors.ready_paths);
+  }
+  const ids = new Map(plan.athlos.map((item) => [item.id, item]));
+  const waiting = line.after.filter((after) => {
+    const item = ids.get(after);
+    return item !== undefined && !_athlosIsDone(ergon, item, texts);
+  });
+  if (waiting.length > 0) {
+    reasons.push(fill(texts.errors.ready_after, { after: waiting.join(", ") }));
+  }
+  reasons.push(..._specReasons(projectRoot, line.id, texts));
+  if (reasons.length > 0) {
+    throw _error(texts, "not_ready", { athlos: line.id, reasons: reasons.join("; ") });
+  }
+}
+
+/**
+ * Whether taking the lease of `unit` starts work on it: no live holder, so not a resume or a refused hold.
+ * @param {string} unit
+ * @param {Run} run
+ * @returns {boolean}
+ */
+function _isFreshHold(unit, run) {
+  const lease = readLease(unit, run.texts);
+  return lease === null || leaseIsStale(lease, run.lease);
+}
+
+/**
+ * Whether the hold is a takeover of a lease that exists (live or stale): the work it replaces was started.
+ * @param {boolean} takeover
+ * @param {string} unit
+ * @param {Run} run
+ * @returns {boolean}
+ */
+function _takesOverALease(takeover, unit, run) {
+  return takeover && readLease(unit, run.texts) !== null;
+}
+
+/**
  * @param {ParsedArgs} args
  * @param {Run} run
  * @returns {number}
@@ -4509,8 +4640,12 @@ function _cmdList(args, run) {
 function _cmdHold(args, run) {
   const ergon = findErgon(run.root, pyStrip(args.id), run.texts);
   const unit = _unitOf(ergon, _numberOf(args, "number"), run.texts);
-  const holder = _holderOf(args, run);
+  const number = _numberOf(args, "number");
   const takeover = _switchOf(args, "takeover");
+  if (number !== null && _isFreshHold(unit, run) && !_takesOverALease(takeover, unit, run)) {
+    refuseUnreadyAthlos(ergon, number, run.root, run.texts);
+  }
+  const holder = _holderOf(args, run);
   if (takeover) {
     _printReplacedPaths(unit, holder, run);
   }
