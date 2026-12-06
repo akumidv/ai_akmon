@@ -31,6 +31,8 @@ import { codePointCompare } from "../common/sort.mjs";
  * @property {Record<string, any>} show
  * @property {Record<string, any>} land
  * @property {Record<string, any>} ready
+ * @property {Record<string, any>} pack
+ * @property {string} drift_no_athlos
  * @property {Record<string, {severity: string, message: string, fix: string}>} rules
  */
 
@@ -43,7 +45,7 @@ export const REQUIREMENT_BODY = /^ — (.+)$/su;
 const SCENARIO_HEAD = /^- \*\*R(\p{Nd}+)\.(\p{Nd}+)(?![\p{L}\p{N}_])/u;
 const SCENARIO_TITLE = /^- \*\*R\p{Nd}+\.\p{Nd}+\s*—\s*([^\n]*?)\.?\*\*/u;
 export const DESIGN_LINK = /Design:\s*\[[^\]]*\]\(([^)\s]+)\)/u;
-const DELTA_NAME = /^([^\n]+)\.((?:[A-Z]\p{Nd}+|_T\p{Nd}+)(?:\.\p{Nd}+)?)\.delta\.spec\.md$/u;
+const DELTA_NAME = /^([^\n]+)\.((?:[A-Z]\p{Nd}+|_T\p{Nd}+)\.\p{Nd}+)\.delta\.spec\.md$/u;
 export const DELTA_SUFFIX = ".delta.spec.md";
 const STAGE_LINE = /^>\s*\*\*Stage:\s*([^.*]*?)\s*\.?\*\*/u;
 export const TABLE_HEADER = /^\|\s*Athlos\s*\|/u;
@@ -55,6 +57,7 @@ const ATHLOS_PIECE = new RegExp(String.raw`^(${ATHLOS_ID})(?:\s*[–-]\s*(${ATHL
 const ATHLOS_SPLIT = /\s*,\s*|\s+and\s+/u;
 export const ATHLOS_PARTS = /^((?:[A-Z]\p{Nd}+|_T\p{Nd}+))\.(\p{Nd}+)$/u;
 export const MARKER = /^(ADDED|MODIFIED|REMOVED)(?: \((.+)\))?$/su;
+const GROUND_PART = /^ground (.+)$/su;
 const TEST_TAIL = new RegExp(String.raw`(?<![${WORD}])Tests?:\s*(.*)$`, "su");
 const TAIL_TAG = /\s·\s+([^·`]+)$/u;
 const BACKTICKED = /`([^`]+)`/gu;
@@ -95,6 +98,8 @@ export function specTexts() {
  * @property {boolean} malformed the line does not read `### R<n> — <title> ...`
  * @property {string} title the first ` · ` part of the heading body
  * @property {boolean} athlosError the athlos part does not parse
+ * @property {string} ground the decision it comes from: an `ADDED (<decision>)` marker's, or the `· ground <decision>`
+ *   a landed requirement keeps (D-A89-LAND-GROUND); `ground` is no marker
  */
 
 /**
@@ -129,7 +134,7 @@ export function specTexts() {
 
 /**
  * What the record says the check needs: the specification globs, the `[test] root` and the ground rule.
- * @typedef {{readonly paths: readonly string[], readonly testRoot: string, readonly requireGround: boolean}} SpecConfig
+ * @typedef {{readonly paths: readonly string[], readonly testRoot: string, readonly requireGround: boolean, readonly defaultBranch?: string}} SpecConfig
  */
 
 /**
@@ -316,6 +321,10 @@ export function markerIsValid(marker) {
 }
 
 /**
+ * The `### R<n>` line at `line` (`rest` is what follows its number) as a requirement.
+ *
+ * A `ground <decision>` part, which landing leaves where `ADDED (<decision>)` stood, is the ground and no marker,
+ * wherever it stands among the parts after the title.
  * @param {number} number
  * @param {number} line
  * @param {string} text
@@ -333,13 +342,15 @@ export function parseRequirement(number, line, text, rest) {
     groups: [],
     malformed: false,
     athlosError: false,
+    ground: "",
   };
   const body = REQUIREMENT_BODY.exec(rest);
   if (body === null) {
     return { ...base, malformed: true };
   }
-  const parts = splitTopLevel(body[1]);
-  const title = parts[0];
+  const [title, ...after] = splitTopLevel(body[1]);
+  const grounds = after.map((part) => GROUND_PART.exec(part)).filter((found) => found !== null);
+  const parts = [title, ...after.filter((part) => !GROUND_PART.test(part))];
   let marker = "";
   let athlosText = "";
   if (parts.length === 2 && _athlosGroups(parts[1]) !== null) {
@@ -356,6 +367,7 @@ export function parseRequirement(number, line, text, rest) {
     title,
     groups: groups ?? [],
     athlosError: athlosText !== "" && groups === null,
+    ground: markerGround(marker) || (grounds.length > 0 ? grounds[0][1] : ""),
   };
 }
 
@@ -625,7 +637,7 @@ function _get(table, key, fallback) {
 }
 
 /**
- * `[spec] paths`, `[spec] require_ground` and `[test] root` of the record, read strictly.
+ * `[spec] paths`, `require_ground`, `[test] root` and `[git] default_branch` of the record, read strictly.
  * @param {string} projectRoot
  * @param {SpecTexts} texts
  * @returns {SpecConfig}
@@ -650,7 +662,19 @@ export function readConfig(projectRoot, texts) {
   if (typeof requireGround !== "boolean") {
     throw new SpecError(fill(texts.errors.require_ground, { value: pyRepr(requireGround) }));
   }
-  return { paths, testRoot: testRoot.replace(/^\/+|\/+$/gu, ""), requireGround };
+  const gitTable = _get(record, "git", {});
+  const defaultBranch = isDict(gitTable)
+    ? _get(/** @type {Record<string, unknown>} */ (gitTable), "default_branch", "")
+    : null;
+  if (typeof defaultBranch !== "string") {
+    throw new SpecError(fill(texts.errors.default_branch, { value: pyRepr(defaultBranch) }));
+  }
+  return {
+    paths,
+    testRoot: testRoot.replace(/^\/+|\/+$/gu, ""),
+    requireGround,
+    defaultBranch: pyStrip(defaultBranch),
+  };
 }
 
 /**

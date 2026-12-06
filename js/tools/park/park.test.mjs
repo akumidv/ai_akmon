@@ -1519,6 +1519,24 @@ test("hold_needs_accepted_spec", () => {
   assert.equal(run(["hold", "C1", "--number", "1", ...CLAUDE, "--root", root]).code, 0);
 });
 
+test("hold_refuses_an_athlos_whose_delta_is_proposed", () => {
+  const landed = specOfC11("landed").replace(" · ADDED · C1.1", " · C1.9").replace("C1.1 the", "C1.9 the");
+  const root = readyProject([1], { spec: landed });
+  const delta = specOfC11("proposed")
+    .replace("R1 —", "R2 —")
+    .replace("R1.1", "R2.1")
+    .replace("| R1 |", "| R2 |")
+    .replace("Design: none.", "Delta of: [a](a.spec.md).");
+  const file = path.join(root, "specs", "a.C1.1.delta.spec.md");
+  fs.writeFileSync(file, delta);
+  const refused = run(["hold", "C1", "--number", "1", ...CLAUDE, "--root", root]);
+  assert.equal(refused.code, 1);
+  assert.equal(refused.stderr.split("\n").length, 2, "one line");
+  assert.ok(refused.stderr.includes("a.C1.1.delta.spec.md") && refused.stderr.includes("proposed"));
+  fs.writeFileSync(file, delta.replace("proposed", "accepted"));
+  assert.equal(run(["hold", "C1", "--number", "1", ...CLAUDE, "--root", root]).code, 0);
+});
+
 test("hold_needs_the_athlos_it_comes_after_done", () => {
   const root = readyProject([1, 2]);
   const refused = run(["hold", "C1", "--number", "2", ...CLAUDE, "--root", root]);

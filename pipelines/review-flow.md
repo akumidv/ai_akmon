@@ -18,6 +18,8 @@ thing* goes to code-flow.
 Over a specification, review-flow is the [review stage](spec-flow.md#stage-2-review) of the
 [spec-flow](spec-flow.md) cycle; over a built athlos it is the [verify stage](spec-flow.md#stage-4-verify),
 where the yardstick is the athlos's scenarios.
+Before an athlos's branch is carried or a pull request is opened, `akmon tool spec pack <athlos>` is the entry
+of that review: it reads what the branch changed against the target (see [tools/README.md](../tools/README.md)).
 
 ## Steps
 

@@ -1,0 +1,39 @@
+id = "tools/spec-show-test-landed"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:spec"]
+
+# R14.3: the way back from a test survives landing: a requirement landed as `· ground <decision>` still prints its
+# ground in `show --test`. Both implementations print alike.
+
+[fixture]
+attach = "none"
+git = false
+
+[fixture.files]
+"_aitna/.akmon.toml" = ""
+"meta/tests/test_x.py" = "def test_a():\n    pass\n"
+"docs/specs/x.spec.md" = """
+# Specification — x
+
+> **Stage: landed.** Design: [x](../design/x.md).
+
+### R2 — Two · ground ADR 0034/D17 · A9.1
+
+The check SHALL do two.
+
+- **R2.1 — the way back.** GIVEN a · WHEN b · THEN c. Test: `unit meta/tests/test_x.py::test_a`.
+
+| Athlos | Requirements |
+|---|---|
+| A9.1 the athlos | R2 |
+"""
+
+[run]
+tool = "spec"
+argv = ["show", "--root", ".", "--test", "meta/tests/test_x.py::test_a"]
+
+[expected]
+exit = 0
+stderr = ""
+stdout = "x#R2.1 — the way back\n  requirement: R2 — Two\n  ground: ADR 0034/D17\n  athloses: A9.1\n  design: docs/design/x.md\n  specification: docs/specs/x.spec.md:9\n"

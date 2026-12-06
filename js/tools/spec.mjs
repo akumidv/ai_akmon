@@ -14,6 +14,7 @@
  *   follow symlinks); a glob that is empty, absolute or holds `..` is refused by both with the one shared text.
  */
 
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { posix } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -95,6 +96,16 @@ const STEP = new RegExp(String.raw`^(?:([${WORD}.-]+)#)?(R\p{Nd}+(?:\.\p{Nd}+)?)
 const OTHER_SPEC = new RegExp(String.raw`([${WORD}./-]+\.spec)(?:\.md)?(?:#|\s+)R(\p{Nd}+)`, "gu");
 const PLACEHOLDER_ID = "M<n>";
 const NO_HINT = "<the path from the project root>";
+const ADR_BLOCK = /ADR[ -]?(\p{Nd}+)\/D(\p{Nd}+)/gu;
+const ADR_STATUS = /(?:^|(?<=\n))- \*\*Status:\*\*[ \t]*([^\n]*(?:\n[ \t]+\S[^\n]*)*)/u;
+const STATUS_FOR = /^Accepted\s+for\s+(.*)$/su;
+const STATUS_ACCEPTED = new RegExp(String.raw`^Accepted(?![${WORD}])`, "u");
+const STATUS_RANGE = /D?(\p{Nd}+)\s*[\u2013-]\s*D?(\p{Nd}+)/gu;
+const STATUS_BLOCK = new RegExp(String.raw`(?<![${WORD}])D(\p{Nd}+)(?![${WORD}])`, "gu");
+const ADR_DIR = "docs/adr";
+const TASK_ID = /^([A-Z]|_T)(\p{Nd}+)$/u;
+const LOOSE_ID = /^(?:[A-Z]\p{Nd}+|_T\p{Nd}+)$/u;
+const EXAMPLE_ATHLOS = "A90.1";
 const RANGE_RUN = 3; // a run of this many consecutive requirements is written as a range
 
 /** A test reference's path breaks the project-root rule; `rule` names the finding, `values` fill it. */
@@ -666,11 +677,31 @@ function _requirementText(numbers) {
  * @returns {number}
  */
 function _compareAthloses(left, right) {
-  const one = ATHLOS_PARTS.exec(left);
-  const other = ATHLOS_PARTS.exec(right);
-  const keyOne = one ? [one[1], pyInt(one[2])] : [left, 0];
-  const keyOther = other ? [other[1], pyInt(other[2])] : [right, 0];
-  return codePointCompare(String(keyOne[0]), String(keyOther[0])) || Number(keyOne[1]) - Number(keyOther[1]);
+  return _compareKeys(_athlosKey(left), _athlosKey(right));
+}
+
+/**
+ * The sort key of an athlos id: its task's letter, the task's number and the athlos's number, as numbers
+ * (`A9.1` before `A9.10` before `A10.1`); a string that is no athlos id sorts by itself.
+ * @param {string} athlos
+ * @returns {[string, number, number]}
+ */
+function _athlosKey(athlos) {
+  const match = ATHLOS_PARTS.exec(athlos);
+  const task = match === null ? null : TASK_ID.exec(match[1]);
+  if (match === null || task === null) {
+    return [athlos, 0, 0];
+  }
+  return [task[1], pyInt(task[2]), pyInt(match[2])];
+}
+
+/**
+ * @param {readonly [string, number, number]} one
+ * @param {readonly [string, number, number]} other
+ * @returns {number}
+ */
+function _compareKeys(one, other) {
+  return codePointCompare(one[0], other[0]) || one[1] - other[1] || one[2] - other[2];
 }
 
 /**
@@ -911,13 +942,108 @@ function _checkDeltaNumbers(run, spec, base) {
 }
 
 /**
+ * Whether an ADR's `Status` text accepts decision block `D<block>`.
+ *
+ * `Accepted` (alone, or followed by anything but `for`) accepts every block; `Accepted for **D01–D19**` accepts the
+ * blocks its first sentence lists, singly or as a range; any other status accepts none.
+ * @param {string} status
+ * @param {number} block
+ * @returns {boolean}
+ */
+function _statusAccepts(status, block) {
+  const text = status.trim().split(/\s+/u).join(" ");
+  const listed = STATUS_FOR.exec(text);
+  if (listed === null) {
+    return STATUS_ACCEPTED.test(text);
+  }
+  const sentence = listed[1].split(/\.\s|\.$/u)[0];
+  const ranges = [...sentence.matchAll(STATUS_RANGE)].map((found) => [pyInt(found[1]), pyInt(found[2])]);
+  const singles = [...sentence.matchAll(STATUS_BLOCK)].map((found) => pyInt(found[1]));
+  return singles.includes(block) || ranges.some(([low, high]) => low <= block && block <= high);
+}
+
+/**
+ * `[why, file]` when ADR `adr` does not accept `D<block>`, `["", file]` when it does.
+ * @param {Run} run
+ * @param {string} adr
+ * @param {number} block
+ * @returns {[string, string]}
+ */
+function _adrRefusal(run, adr, block) {
+  const folder = pyPath(run.root, ADR_DIR);
+  const prefix = `${adr}-`;
+  const names = fs
+    .readdirSync(folder)
+    .filter((name) => name.startsWith(prefix) && name.endsWith(".md") && name.length >= prefix.length + 3)
+    .sort(codePointCompare);
+  if (names.length === 0) {
+    return [`no ${ADR_DIR}/${adr}-*.md file holds it`, `${ADR_DIR}/${adr}-<name>.md`];
+  }
+  const shown = `${ADR_DIR}/${names[0]}`;
+  const held = ADR_STATUS.exec(readText(pyPath(folder, names[0])));
+  if (held === null) {
+    return [`${shown} states no Status`, shown];
+  }
+  return _statusAccepts(held[1], block) ? ["", shown] : [`the Status of ${shown} does not accept it`, shown];
+}
+
+/**
+ * An `accepted` or `landed` specification never runs ahead of the ADR block it rests on (R13).
+ *
+ * A project with no `docs/adr` folder has no ADR to read, and a `proposed` specification may wait for one.
+ * @param {Run} run
+ * @param {Spec} spec
+ */
+function _checkGroundStage(run, spec) {
+  if (!["accepted", "landed"].includes(spec.stage) || !isDir(pyPath(run.root, ADR_DIR))) {
+    return;
+  }
+  for (const requirement of spec.requirements) {
+    for (const found of requirement.ground.matchAll(ADR_BLOCK)) {
+      const adr = found[1].padStart(4, "0");
+      const block = pyInt(found[2]);
+      const [why, shown] = _adrRefusal(run, adr, block);
+      if (why) {
+        run.report.add("ground-block", spec.path, requirement.line, {
+          number: requirement.number,
+          block: `ADR ${adr}/D${String(block).padStart(2, "0")}`,
+          why,
+          adr: shown,
+          stage: spec.stage,
+          where: _where(spec),
+        });
+      }
+    }
+  }
+}
+
+/**
+ * The delta file name to write instead of `name`: its subject and an athlos id, such as `x.A9.1.delta.spec.md`.
+ *
+ * A name that carries an ergon or task id alone (`x.A9.delta.spec.md`) keeps it and gains the athlos number.
+ * @param {string} name
+ * @returns {string}
+ */
+function _deltaNameExample(name) {
+  const stem = name.endsWith(DELTA_SUFFIX) ? name.slice(0, -DELTA_SUFFIX.length) : name;
+  const dot = stem.lastIndexOf(".");
+  const subject = dot < 0 ? "" : stem.slice(0, dot);
+  const last = dot < 0 ? stem : stem.slice(dot + 1);
+  if (!subject) {
+    return `${last}.${EXAMPLE_ATHLOS}${DELTA_SUFFIX}`;
+  }
+  return `${subject}.${LOOSE_ID.test(last) ? `${last}.1` : EXAMPLE_ATHLOS}${DELTA_SUFFIX}`;
+}
+
+/**
  * The rules of a delta file (R8): its specification beside it and landed, its numbers, its own stage.
  * @param {Run} run
  * @param {Spec} spec
  */
 function _checkDelta(run, spec) {
   if (!spec.delta) {
-    run.report.add("delta-name", spec.path, 0, { name: posix.basename(spec.path) });
+    const name = posix.basename(spec.path);
+    run.report.add("delta-name", spec.path, 0, { name, example: _deltaNameExample(name) });
     return;
   }
   if (spec.stage === "landed") {
@@ -1325,7 +1451,10 @@ function _joined(segments) {
 }
 
 /**
- * The lines of a requirement block with its heading cut to `### R<n> — <title> · <athloses>`.
+ * The lines of a requirement block with its heading cut to `### R<n> — <title> · ground <decision> · <athloses>`.
+ *
+ * The ground stays (D-A89-LAND-GROUND (a), R14): `ADDED (<decision>)` becomes `ground <decision>`; a line with no
+ * ground has none to keep.
  * @param {readonly string[]} lines
  * @returns {string[]}
  */
@@ -1339,8 +1468,9 @@ function _landedHead(lines) {
   if (!requirement.marker) {
     return [...lines];
   }
+  const ground = requirement.ground ? ` · ground ${requirement.ground}` : "";
   const athloses = requirement.athlosText ? ` · ${requirement.athlosText}` : "";
-  return [`### R${requirement.number} — ${splitTopLevel(body[1])[0]}${athloses}`, ...lines.slice(1)];
+  return [`### R${requirement.number} — ${splitTopLevel(body[1])[0]}${ground}${athloses}`, ...lines.slice(1)];
 }
 
 /**
@@ -1565,13 +1695,7 @@ class SpecLanding {
    * @returns {string[]}
    */
   _waitsFor(requirement) {
-    const others = new Set(
-      this.spec.scenarios
-        .filter((scenario) => scenario.requirement === requirement.number)
-        .flatMap((scenario) => scenarioAthloses(this.spec, scenario)),
-    );
-    others.delete(this.athlos);
-    return [...others].sort(_compareAthloses).filter((athlos) => !this.finished(athlos));
+    return _waitingAthloses(this.spec, requirement, this.athlos, this.finished);
   }
 
   /**
@@ -1971,6 +2095,941 @@ export function commitLines(landing, texts) {
 }
 
 // --------------------------------------------------------------------------------------
+// git: the base of the drift check and the pack of an athlos
+// --------------------------------------------------------------------------------------
+
+const GIT_MILLISECONDS = 60_000;
+const BRANCH_ATHLOS = /^_aitna\/((?:[A-Z]\p{Nd}+|_T\p{Nd}+))-.+\.(\p{Nd}+)$/su;
+const REMOTE = "origin";
+const REMOTE_MILLISECONDS = 10_000;
+const REMOTE_HEAD = /^ref: refs\/heads\/(\S+)\s+HEAD$/mu;
+const LOCAL_TARGETS = ["develop", "main", "master"];
+const QUOTE_OF_SPEC = new RegExp(String.raw`^([${WORD}./-]+\.spec)(?:\.md)? R(\p{Nd}+): (.+)$`, "su");
+const PYTHON_DEFINITION = /^(\s*)(?:async\s+def|def|class)\s+([\p{L}_][\p{L}\p{N}_]*)/u;
+
+/**
+ * One git command in `root`; its exit status is the caller's to read.
+ * @param {string} root
+ * @param {SpecTexts} texts
+ * @param {string[]} args
+ * @returns {{status: number, stdout: string, stderr: string}}
+ * @throws {SpecError} git is absent or does not answer in time
+ */
+function _gitRun(root, texts, args) {
+  const done = spawnSync("git", args, {
+    cwd: root,
+    encoding: "utf8",
+    timeout: GIT_MILLISECONDS,
+    maxBuffer: 1 << 28,
+  });
+  if (done.error !== undefined || done.status === null) {
+    const why = done.error === undefined ? "no exit status" : done.error.message;
+    throw new SpecError(fill(texts.errors.git, { args: args.join(" "), why }));
+  }
+  return { status: done.status, stdout: done.stdout.replace(/\r\n?/gu, "\n"), stderr: done.stderr };
+}
+
+/**
+ * The output of one git command in `root`.
+ * @param {string} root
+ * @param {SpecTexts} texts
+ * @param {...string} args
+ * @returns {string}
+ * @throws {SpecError} git fails, its own first line of complaint named
+ */
+function _git(root, texts, ...args) {
+  const done = _gitRun(root, texts, args);
+  if (done.status !== 0) {
+    const lines = done.stderr.trim().split("\n");
+    const why = lines[0] || `exit status ${done.status}`;
+    throw new SpecError(fill(texts.errors.git, { args: args.join(" "), why }));
+  }
+  return done.stdout;
+}
+
+/**
+ * The text of `path` (from `root`) at `revision`, or `null` when the revision holds no such file.
+ * @param {string} root
+ * @param {SpecTexts} texts
+ * @param {string} revision
+ * @param {string} path
+ * @returns {string | null}
+ */
+function _textAt(root, texts, revision, path) {
+  const done = _gitRun(root, texts, ["show", `${revision}:./${path}`]);
+  return done.status === 0 ? done.stdout : null;
+}
+
+/**
+ * The branch the remote's HEAD names, or `null` when the remote does not answer or names none.
+ *
+ * It asks `origin` with no prompt and a short timeout; a missing remote, no network and a slow answer are the
+ * expected ways it does not answer, so none of them throws.
+ * @param {string} root
+ * @returns {string | null}
+ */
+function _remoteHead(root) {
+  const done = spawnSync("git", ["ls-remote", "--symref", REMOTE, "HEAD"], {
+    cwd: root,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: REMOTE_MILLISECONDS,
+    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+  });
+  if (done.error !== undefined || done.status !== 0) {
+    return null;
+  }
+  return REMOTE_HEAD.exec(done.stdout.replace(/\r\n?/gu, "\n"))?.[1] ?? null;
+}
+
+/**
+ * The ref of the branch `name` here, local or remote-tracking; `null` when neither is a commit.
+ * @param {string} root
+ * @param {SpecTexts} texts
+ * @param {string} name
+ * @returns {string | null}
+ */
+function _resolved(root, texts, name) {
+  for (const ref of [name, `${REMOTE}/${name}`]) {
+    if (_gitRun(root, texts, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).status === 0) {
+      return ref;
+    }
+  }
+  return null;
+}
+
+/**
+ * Where a default branch is looked up with no remote answer: the local `origin/HEAD`, then the usual names.
+ * @param {string} root
+ * @param {SpecTexts} texts
+ * @returns {string[]}
+ */
+function _localCandidates(root, texts) {
+  const done = _gitRun(root, texts, ["symbolic-ref", "--quiet", "--short", `refs/remotes/${REMOTE}/HEAD`]);
+  const prefix = `${REMOTE}/`;
+  const text = done.status === 0 ? done.stdout.trim() : "";
+  const named = text.startsWith(prefix) ? text.slice(prefix.length) : text;
+  return [named, ...LOCAL_TARGETS].filter(Boolean);
+}
+
+/**
+ * The target branch (D-A89-4-TARGET): the one named, else the remote's default branch.
+ *
+ * `target` is the `--target` option or the record's `[git] default_branch`, the entry point's choice. With
+ * neither, `git ls-remote --symref origin HEAD` names the branch; when the remote does not answer, the first of
+ * the local `origin/HEAD`, `develop`, `main` and `master` that exists is taken.
+ * @param {string} root
+ * @param {SpecTexts} texts
+ * @param {string | null} target
+ * @returns {string}
+ * @throws {SpecError} no such branch is a commit of this repository
+ */
+function _targetRef(root, texts, target) {
+  let names;
+  if (target) {
+    names = [target];
+  } else {
+    const remote = _remoteHead(root);
+    names = remote ? [remote] : _localCandidates(root, texts);
+  }
+  for (const name of names) {
+    const ref = _resolved(root, texts, name);
+    if (ref !== null) {
+      return ref;
+    }
+  }
+  throw new SpecError(fill(texts.errors.no_target, { names: names.join(", ") }));
+}
+
+/**
+ * @param {string} root
+ * @param {SpecTexts} texts
+ * @param {string} revision
+ * @returns {string}
+ */
+function _short(root, texts, revision) {
+  return _git(root, texts, "rev-parse", "--short", revision).trim();
+}
+
+/**
+ * What a drift check compares against: the git revision and the athlos the checked-out branch belongs to
+ * (`""` when the branch name is no job branch's, `_aitna/<ergon>-<name>.<n>`).
+ * @typedef {{readonly ref: string, readonly athlos: string}} Base
+ */
+
+/**
+ * The base of `spec check --base`: `ref`, or the merge base with the target branch when `ref` is empty.
+ * @param {string} projectRoot
+ * @param {SpecTexts} texts
+ * @param {string} ref
+ * @param {string | null} [target]
+ * @returns {Base}
+ * @throws {SpecError} git cannot read the repository, `ref` is no commit, or no target branch exists
+ */
+export function readBase(projectRoot, texts, ref, target = null) {
+  let resolved = ref;
+  if (ref) {
+    _git(projectRoot, texts, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`);
+  } else {
+    resolved = _git(projectRoot, texts, "merge-base", "HEAD", _targetRef(projectRoot, texts, target)).trim();
+  }
+  const branch = _git(projectRoot, texts, "rev-parse", "--abbrev-ref", "HEAD").trim();
+  const found = BRANCH_ATHLOS.exec(branch);
+  return { ref: resolved, athlos: found ? `${found[1]}.${found[2]}` : "" };
+}
+
+/**
+ * The indentation of a line, as the length of its leading whitespace.
+ * @param {string} line
+ * @returns {number}
+ */
+function _indent(line) {
+  return line.length - line.trimStart().length;
+}
+
+/**
+ * The index just past the close of the string `quote` (one or three quote characters) searched from `index`, or -1
+ * when the line ends inside it.
+ * @param {string} line
+ * @param {number} index
+ * @param {string} quote
+ * @returns {number}
+ */
+function _stringClose(line, index, quote) {
+  let at = index;
+  while (at < line.length) {
+    if (line[at] === "\\") {
+      at += 2;
+    } else if (line.startsWith(quote, at)) {
+      return at + quote.length;
+    } else {
+      at++;
+    }
+  }
+  return -1;
+}
+
+/**
+ * The index past a string literal opening at `index`, or -1 when the line ends inside it; a triple-quoted string
+ * left open is kept in `state.triple`.
+ * @param {string} line
+ * @param {number} index
+ * @param {{depth: number, triple: string | null}} state
+ * @returns {number}
+ */
+function _pastString(line, index, state) {
+  const triple = line[index].repeat(3);
+  const quote = line.startsWith(triple, index) ? triple : line[index];
+  const close = _stringClose(line, index + quote.length, quote);
+  if (close < 0 && quote === triple) {
+    state.triple = triple;
+  }
+  return close;
+}
+
+/**
+ * How a character moves the bracket depth: +1 for an opening bracket, -1 for a closing one, 0 otherwise.
+ * @param {string} char
+ * @returns {number}
+ */
+function _bracketStep(char) {
+  if ("([{".includes(char)) {
+    return 1;
+  }
+  return ")]}".includes(char) ? -1 : 0;
+}
+
+/**
+ * Reads one line of Python source into `state` (open brackets, an open triple-quoted string) and answers whether it
+ * ends in a backslash continuation.
+ * @param {string} line
+ * @param {{depth: number, triple: string | null}} state
+ * @returns {boolean}
+ */
+function _scanLine(line, state) {
+  let index = 0;
+  if (state.triple !== null) {
+    index = _stringClose(line, 0, state.triple);
+    if (index < 0) {
+      return false;
+    }
+    state.triple = null;
+  }
+  while (index >= 0 && index < line.length) {
+    const char = line[index];
+    if (char === "#") {
+      return false;
+    }
+    if (char === "'" || char === '"') {
+      index = _pastString(line, index, state);
+      continue;
+    }
+    state.depth = Math.max(0, state.depth + _bracketStep(char));
+    index++;
+  }
+  return index >= 0 && line.endsWith("\\");
+}
+
+/**
+ * For each line of a Python source, whether it starts inside what an earlier line opened — a bracket, a
+ * triple-quoted string or a backslash continuation — so that its indentation ends no block, as Python's tokenizer
+ * reads it.
+ * @param {readonly string[]} lines
+ * @returns {boolean[]}
+ */
+function _continuedLines(lines) {
+  /** @type {boolean[]} */
+  const continued = [];
+  const state = { depth: 0, triple: /** @type {string | null} */ (null) };
+  let backslash = false;
+  for (const line of lines) {
+    continued.push(state.depth > 0 || state.triple !== null || backslash);
+    backslash = _scanLine(line, state);
+  }
+  return continued;
+}
+
+/**
+ * The line range `[start, end)` of the first definition of `name` within `lines[within[0], within[1])`: it starts at a
+ * `def`, `async def` or `class` of that name, at the indentation `indent` when one is given, and runs to the next
+ * code line indented no deeper than its own that no earlier line continues (`continued`).
+ * @param {readonly string[]} lines
+ * @param {readonly boolean[]} continued
+ * @param {string} name
+ * @param {[number, number]} within
+ * @param {number | null} indent
+ * @returns {[number, number] | null}
+ */
+function _definitionRange(lines, continued, name, within, indent) {
+  for (let index = within[0]; index < within[1]; index++) {
+    const found = continued[index] ? null : PYTHON_DEFINITION.exec(lines[index]);
+    if (found === null || found[2] !== name || (indent !== null && found[1].length !== indent)) {
+      continue;
+    }
+    return [index, _blockEnd(lines, continued, index, within[1])];
+  }
+  return null;
+}
+
+/**
+ * The end of the block a definition at `start` opens: the next code line before `limit` indented no deeper than the
+ * definition that no earlier line continues.
+ * @param {readonly string[]} lines
+ * @param {readonly boolean[]} continued
+ * @param {number} start
+ * @param {number} limit
+ * @returns {number}
+ */
+function _blockEnd(lines, continued, start, limit) {
+  const scope = _indent(lines[start]);
+  let end = start + 1;
+  while (end < limit && (continued[end] || lines[end].trim() === "" || _indent(lines[end]) > scope)) {
+    end++;
+  }
+  return end;
+}
+
+/**
+ * The first line of the logical line that holds `index`: the line itself unless an earlier line continues into it.
+ * @param {readonly boolean[]} continued
+ * @param {number} index
+ * @returns {number}
+ */
+function _logicalStart(continued, index) {
+  let start = index;
+  while (start > 0 && continued[start]) {
+    start--;
+  }
+  return start;
+}
+
+/**
+ * The source of the function or class at the `::` chain `names` of a Python file, decorators included, trailing
+ * blank and comment lines left out; `null` when the file has none. The twin of `ast` in Python: it reads brackets,
+ * strings and indentation, so it does not notice a syntax error that Python compares the whole file for (DV49).
+ * @param {string} text
+ * @param {readonly string[]} names
+ * @returns {string | null}
+ */
+function _pythonSource(text, names) {
+  const lines = text.split("\n");
+  const continued = _continuedLines(lines);
+  /** @type {[number, number] | null} */
+  let range = [0, lines.length];
+  names.forEach((name, depth) => {
+    range = range === null ? null : _definitionRange(lines, continued, name, range, depth === 0 ? 0 : null);
+  });
+  range ??= _definitionRange(lines, continued, names[names.length - 1], [0, lines.length], null);
+  if (range === null) {
+    return null;
+  }
+  const start = _decoratedStart(lines, continued, range[0]);
+  let end = range[1];
+  while (end > start + 1 && !continued[end - 1] && /^\s*(?:#.*)?$/u.test(lines[end - 1])) {
+    end--;
+  }
+  return lines.slice(start, end).join("\n");
+}
+
+/**
+ * The first line of a definition at `start` with its decorators: each logical line above it that starts with `@` at
+ * the definition's indentation, a decorator over several lines included.
+ * @param {readonly string[]} lines
+ * @param {readonly boolean[]} continued
+ * @param {number} start
+ * @returns {number}
+ */
+function _decoratedStart(lines, continued, start) {
+  let first = start;
+  while (first > 0) {
+    const above = _logicalStart(continued, first - 1);
+    if (!lines[above].trim().startsWith("@") || _indent(lines[above]) !== _indent(lines[start])) {
+      break;
+    }
+    first = above;
+  }
+  return first;
+}
+
+/**
+ * What a test is compared by (R12): a Python function's source, any other test by its file; `null` means the
+ * test is absent (no such file, or no such function in it).
+ * @param {string | null} text
+ * @param {string} chain
+ * @param {string} suffix
+ * @returns {string | null}
+ */
+function _unitText(text, chain, suffix) {
+  if (text === null) {
+    return null;
+  }
+  return suffix !== ".py" || !chain ? text : _pythonSource(text, chain.split("::"));
+}
+
+/**
+ * `requirement number -> its block` of a specification text, blank edges trimmed.
+ * @param {string} text
+ * @returns {Map<number, string>}
+ */
+function _requirementBlocks(text) {
+  return new Map(
+    _segments(text)
+      .filter((segment) => segment.number > 0)
+      .map((segment) => [segment.number, segment.lines.join("\n").trim()]),
+  );
+}
+
+/**
+ * `family#number` of every requirement the athlos marks `MODIFIED` or `REMOVED` right now.
+ * @param {Run} run
+ * @param {string} athlos
+ * @returns {Set<string>}
+ */
+function _marks(run, athlos) {
+  /** @type {Set<string>} */
+  const marks = new Set();
+  for (const spec of run.specs) {
+    for (const requirement of spec.requirements) {
+      const marked = /^(?:MODIFIED|REMOVED)/u.test(requirement.marker);
+      if (athlos && marked && _taggedWith(spec, requirement, athlos)) {
+        marks.add(`${spec.family}#${requirement.number}`);
+      }
+    }
+  }
+  return marks;
+}
+
+/**
+ * The numbers of `spec`'s requirements the athlos changed or removed and landed since the base: landing drops a
+ * marker, so a block that differs from the base's while tagged with the athlos, or that left the file, was changed
+ * under a marker that landing resolved.
+ * @param {Run} run
+ * @param {Base} base
+ * @param {Spec} spec
+ * @param {string} before
+ * @returns {Set<number>}
+ */
+function _landedMarks(run, base, spec, before) {
+  const held = _requirementBlocks(readText(pyPath(run.root, spec.path)));
+  /** @type {Set<number>} */
+  const changed = new Set();
+  for (const [number, block] of _requirementBlocks(before)) {
+    const current = spec.requirements.find((item) => item.number === number);
+    const rewritten = held.has(number) && held.get(number) !== block;
+    if (!held.has(number) || (rewritten && base.athlos && current && _taggedWith(spec, current, base.athlos))) {
+      changed.add(number);
+    }
+  }
+  return changed;
+}
+
+/**
+ * `changed` or `deleted` when the test at `key` differs from the base's, `""` when it does not or is new.
+ * @param {Run} run
+ * @param {Base} base
+ * @param {[string, string]} key
+ * @returns {string}
+ */
+function _testChange(run, base, key) {
+  const suffix = _suffix(posix.basename(key[0]));
+  const was = _unitText(_textAt(run.root, run.report.texts, base.ref, key[0]), key[1], suffix);
+  if (was === null) {
+    return "";
+  }
+  const path = pyPath(run.root, key[0]);
+  const now = _unitText(isFile(path) ? readText(path) : null, key[1], suffix);
+  if (was === now) {
+    return "";
+  }
+  return now === null ? "deleted" : "changed";
+}
+
+/**
+ * The requirement of `scenario` in the specification as the base had it, when it was landed there.
+ * @param {Spec} old
+ * @param {Scenario} scenario
+ * @returns {Requirement | null}
+ */
+function _landedRequirement(old, scenario) {
+  const requirement = old.requirements.find((item) => item.number === scenario.requirement);
+  return requirement === undefined || requirement.malformed || requirement.marker ? null : requirement;
+}
+
+/**
+ * A test that a landed requirement's scenario names changed or deleted since the base, with no marker (R12).
+ * @param {Run} run
+ * @param {Base} base
+ */
+function _checkDrift(run, base) {
+  const marks = _marks(run, base.athlos);
+  const texts = run.report.texts;
+  /** @type {Set<string>} */
+  const reported = new Set();
+  for (const spec of run.specs) {
+    const before = _isDelta(spec) ? null : _textAt(run.root, texts, base.ref, spec.path);
+    if (before === null) {
+      continue;
+    }
+    const old = parseSpec(spec.path, before);
+    const excused = new Set(marks);
+    for (const number of _landedMarks(run, base, spec, before)) {
+      excused.add(`${spec.family}#${number}`);
+    }
+    for (const scenario of old.scenarios) {
+      const requirement = _landedRequirement(old, scenario);
+      if (requirement === null || excused.has(`${spec.family}#${requirement.number}`)) {
+        continue;
+      }
+      for (const reference of scenario.references) {
+        _driftOf(run, base, { spec, requirement, reference }, reported);
+      }
+    }
+  }
+}
+
+/**
+ * Report the drift of one reference of a landed requirement, once per requirement and test.
+ * @param {Run} run
+ * @param {Base} base
+ * @param {{spec: Spec, requirement: Requirement, reference: Reference}} found
+ * @param {Set<string>} reported
+ */
+function _driftOf(run, base, { spec, requirement, reference }, reported) {
+  const key = _scenarioKey(reference, run.root, run.config.testRoot);
+  if (key === null) {
+    return;
+  }
+  const seen = `${spec.path}#${requirement.number}#${key[0]}::${key[1]}`;
+  const change = reported.has(seen) ? "" : _testChange(run, base, key);
+  if (!change) {
+    return;
+  }
+  reported.add(seen);
+  const current = spec.requirements.find((item) => item.number === requirement.number);
+  run.report.add("drift", spec.path, current ? current.line : 0, {
+    number: requirement.number,
+    test: key[1] ? `${key[0]}::${key[1]}` : key[0],
+    change,
+    ref: base.ref,
+    athlos: base.athlos || run.report.texts.drift_no_athlos,
+    where: _where(spec),
+  });
+}
+
+/**
+ * What `spec pack` reads out for the review: the lines it prints and the findings that fail the carry.
+ * @typedef {{readonly athlos: string, readonly lines: readonly string[], readonly findings: readonly Finding[]}} Pack
+ */
+
+/**
+ * The revisions a pack reads: the target, the merge base, the head, the last landing commit (`""` for none) and
+ * the parent of the landing commit (the head when there is none).
+ * @typedef {{readonly target: string, readonly base: string, readonly head: string, readonly landing: string, readonly reviewed: string}} Revisions
+ */
+
+/**
+ * @param {Run} run
+ * @param {string} athlos
+ * @param {string | null} target
+ * @returns {Revisions}
+ */
+function _revisions(run, athlos, target) {
+  const root = run.root;
+  const texts = run.report.texts;
+  const targetRef = _targetRef(root, texts, target);
+  const base = _git(root, texts, "merge-base", "HEAD", targetRef).trim();
+  const log = _git(root, texts, "log", "--no-merges", "--format=%H%x09%s", `${targetRef}..HEAD`);
+  const pattern = new RegExp(String.raw`^${_escape(athlos)}: land(?![${WORD}])`, "u");
+  const line = log.split("\n").find((item) => pattern.test(item.slice(item.indexOf("\t") + 1)));
+  const landing = line === undefined ? "" : line.slice(0, line.indexOf("\t"));
+  const reviewed = landing ? _git(root, texts, "rev-parse", `${landing}^`).trim() : "HEAD";
+  return { target: targetRef, base, head: "HEAD", landing, reviewed };
+}
+
+/**
+ * The other athloses a requirement waits for: those its scenarios belong to that are not finished (R6.11).
+ * @param {Spec} spec
+ * @param {Requirement} requirement
+ * @param {string} athlos
+ * @param {(athlos: string) => boolean} finished
+ * @returns {string[]}
+ */
+function _waitingAthloses(spec, requirement, athlos, finished) {
+  const others = new Set(
+    spec.scenarios
+      .filter((scenario) => scenario.requirement === requirement.number)
+      .flatMap((scenario) => scenarioAthloses(spec, scenario)),
+  );
+  others.delete(athlos);
+  return [...others].sort(_compareAthloses).filter((other) => !finished(other));
+}
+
+/**
+ * The athlos still holds a marker of its own, or its delta file (R10.1).
+ * @param {Run} run
+ * @param {string} athlos
+ * @param {(athlos: string) => boolean} finished
+ */
+function _checkUnlanded(run, athlos, finished) {
+  for (const spec of run.specs) {
+    if (_isDelta(spec)) {
+      if (spec.delta === athlos) {
+        run.report.add("pack-delta-left", spec.path, 0, { athlos });
+      }
+      continue;
+    }
+    for (const requirement of spec.requirements) {
+      const own = requirement.marker && _taggedWith(spec, requirement, athlos);
+      if (own && _waitingAthloses(spec, requirement, athlos, finished).length === 0) {
+        run.report.add("pack-unlanded", spec.path, requirement.line, {
+          number: requirement.number,
+          marker: requirement.marker,
+          athlos,
+          spec: spec.path,
+        });
+      }
+    }
+  }
+}
+
+/**
+ * @param {Run} run
+ * @param {string} path
+ * @returns {boolean}
+ */
+function _isContractPath(run, path) {
+  return path.endsWith(SPEC_SUFFIX) || run.specs.some((spec) => spec.path === path);
+}
+
+/**
+ * The files the athlos's scenarios name as their tests, in `specs`.
+ * @param {Run} run
+ * @param {string} athlos
+ * @param {readonly Spec[]} specs
+ * @returns {Set<string>}
+ */
+function _namedTests(run, athlos, specs) {
+  /** @type {Set<string>} */
+  const named = new Set();
+  for (const spec of specs) {
+    for (const scenario of spec.scenarios) {
+      if (!scenarioAthloses(spec, scenario).includes(athlos)) {
+        continue;
+      }
+      for (const reference of scenario.references) {
+        const key = _scenarioKey(reference, run.root, run.config.testRoot);
+        if (key !== null) {
+          named.add(key[0]);
+        }
+      }
+    }
+  }
+  return named;
+}
+
+/**
+ * A commit after the last landing commit that touches the contract is fixed forward, never accepted (R10.2).
+ * A merge of the target branch does not count: its commits are the target's, and a merge commit is no change.
+ * @param {Run} run
+ * @param {string} athlos
+ * @param {Revisions} revisions
+ * @param {readonly Spec[]} reviewedSpecs
+ */
+function _checkAfterLanding(run, athlos, revisions, reviewedSpecs) {
+  if (!revisions.landing) {
+    return;
+  }
+  const root = run.root;
+  const texts = run.report.texts;
+  const contractTests = _namedTests(run, athlos, [...run.specs, ...reviewedSpecs]);
+  const listing = _git(root, texts, "rev-list", "--no-merges", `${revisions.landing}..HEAD`, `^${revisions.target}`);
+  for (const commit of listing.split(/\s+/u).filter(Boolean)) {
+    const names = _git(root, texts, "diff-tree", "-r", "--no-commit-id", "--name-only", "--relative", commit)
+      .split("\n")
+      .filter(Boolean);
+    const touched = names.filter((name) => _isContractPath(run, name) || contractTests.has(name));
+    if (touched.length > 0) {
+      run.report.add("pack-contract-after", "", 0, {
+        commit: _short(root, texts, commit),
+        subject: _git(root, texts, "log", "-1", "--format=%s", commit).trim(),
+        paths: touched.join(", "),
+        landing: _short(root, texts, revisions.landing),
+        athlos,
+      });
+    }
+  }
+}
+
+/**
+ * The specification and delta files that differ between the merge base and the reviewed or the head text.
+ * @param {Run} run
+ * @param {Revisions} revisions
+ * @returns {string[]}
+ */
+function _changedContract(run, revisions) {
+  /** @type {Set<string>} */
+  const names = new Set();
+  for (const end of new Set([revisions.reviewed, revisions.head])) {
+    const listing = _git(
+      run.root,
+      run.report.texts,
+      ...["diff", "--name-only", "--no-renames", "--relative", revisions.base, end],
+    );
+    for (const name of listing.split("\n")) {
+      if (name && _isContractPath(run, name)) {
+        names.add(name);
+      }
+    }
+  }
+  return [...names].sort(codePointCompare);
+}
+
+/**
+ * The three texts of each changed specification: at the merge base, as reviewed, at the head (design 6.2).
+ * @param {Run} run
+ * @param {Revisions} revisions
+ * @param {readonly string[]} paths
+ * @returns {string[]}
+ */
+function _carriedLines(run, revisions, paths) {
+  const root = run.root;
+  const texts = run.report.texts;
+  const packTexts = texts.pack;
+  const stops = [
+    ["merge base", revisions.base, ""],
+    ["as reviewed", revisions.reviewed, packTexts.reviewed_of],
+    ["head", revisions.head, ""],
+  ];
+  /** @type {string[]} */
+  const lines = [];
+  for (const path of paths) {
+    for (const [label, revision, note] of stops) {
+      if (label === "as reviewed" && !revisions.landing) {
+        continue;
+      }
+      lines.push(fill(packTexts.section, { path, label, note }));
+      const text = _textAt(root, texts, revision, path);
+      lines.push(...(text === null ? [packTexts.absent] : text.replace(/\n+$/u, "").split("\n")));
+    }
+  }
+  return lines;
+}
+
+/**
+ * @param {Run} run
+ * @param {string} athlos
+ * @param {Revisions} revisions
+ */
+function _checkTargetMoved(run, athlos, revisions) {
+  const root = run.root;
+  const texts = run.report.texts;
+  const done = _gitRun(root, texts, ["merge-base", "--is-ancestor", revisions.target, "HEAD"]);
+  if (done.status !== 0 && done.status !== 1) {
+    throw new SpecError(fill(texts.errors.git, { args: "merge-base --is-ancestor", why: done.stderr.trim() }));
+  }
+  if (done.status === 1) {
+    run.report.add("pack-target-stale", "", 0, {
+      target: revisions.target,
+      athlos,
+    });
+  }
+}
+
+/**
+ * @param {string} text
+ * @returns {string}
+ */
+function _squashed(text) {
+  return text.trim().split(/\s+/u).join(" ");
+}
+
+/**
+ * `[owner path, number, quote]` a `MODIFIED` or `REMOVED` marker names; the owner is `""` for its own.
+ * @param {Requirement} requirement
+ * @param {ReadonlyMap<string, string>} byName
+ * @returns {[string, number, string]}
+ */
+function _quoted(requirement, byName) {
+  const open = requirement.marker.indexOf("(");
+  const statement = open >= 0 ? requirement.marker.slice(open + 1, -1) : "";
+  const found = QUOTE_OF_SPEC.exec(statement);
+  if (found === null) {
+    return ["", requirement.number, statement];
+  }
+  const name = `${posix.basename(found[1])}.md`;
+  return [byName.get(name) ?? name, pyInt(found[2]), found[3]];
+}
+
+/**
+ * A quote the target moved, an `ADDED` number the target holds (R11.3), read from the text as reviewed.
+ * @param {Run} run
+ * @param {Revisions} revisions
+ * @param {readonly string[]} paths
+ */
+function _checkAgainstTarget(run, revisions, paths) {
+  const root = run.root;
+  const texts = run.report.texts;
+  const byName = new Map(run.specs.map((spec) => [posix.basename(spec.path), spec.path]));
+  for (const path of paths) {
+    const reviewed = _textAt(root, texts, revisions.reviewed, path);
+    if (reviewed === null) {
+      continue;
+    }
+    const spec = parseSpec(path, reviewed);
+    const own = spec.delta ? posix.join(posix.dirname(path), spec.subject) : path;
+    const held = _requirementBlocks(_textAt(root, texts, revisions.target, own) ?? "");
+    const before = _requirementBlocks(_textAt(root, texts, revisions.base, path) ?? "");
+    const written = _requirementBlocks(reviewed);
+    for (const requirement of spec.requirements) {
+      // the branch did not write it when the merge base holds it as it stands
+      if (before.get(requirement.number) !== written.get(requirement.number)) {
+        _checkWritten(
+          run,
+          requirement,
+          { path, own, held, others: spec.requirements },
+          { target: revisions.target, byName },
+        );
+      }
+    }
+  }
+}
+
+/**
+ * One requirement the branch wrote: an `ADDED` number the target holds, or a `MODIFIED` or `REMOVED` quote it moved.
+ * @param {Run} run
+ * @param {Requirement} requirement
+ * @param {{path: string, own: string, held: ReadonlyMap<number, string>, others: readonly Requirement[]}} where
+ * @param {{target: string, byName: ReadonlyMap<string, string>}} against
+ */
+function _checkWritten(run, requirement, where, against) {
+  const kind = requirement.marker.split(" ", 1)[0];
+  if (kind === "ADDED" && where.held.has(requirement.number)) {
+    const free = Math.max(...where.held.keys(), ...where.others.map((item) => item.number)) + 1;
+    run.report.add("pack-number-held", where.path, requirement.line, {
+      number: requirement.number,
+      spec: where.path,
+      target: against.target,
+      owner: where.own,
+      next: free,
+    });
+  } else if (kind === "MODIFIED" || kind === "REMOVED") {
+    _checkQuote(run, requirement, where, against);
+  }
+}
+
+/**
+ * @param {Run} run
+ * @param {Requirement} requirement
+ * @param {{path: string, own: string, held: ReadonlyMap<number, string>}} where
+ * @param {{target: string, byName: ReadonlyMap<string, string>}} against
+ */
+function _checkQuote(run, requirement, { path, own, held }, { target, byName }) {
+  const [owner, number, quote] = _quoted(requirement, byName);
+  const blocks =
+    !owner || owner === own ? held : _requirementBlocks(_textAt(run.root, run.report.texts, target, owner) ?? "");
+  const block = blocks.get(number);
+  if (block !== undefined && _squashed(block).includes(_squashed(quote))) {
+    return;
+  }
+  run.report.add("pack-quote-moved", path, requirement.line, {
+    number,
+    spec: path,
+    quote,
+    target,
+    held: block === undefined ? `no R${number}` : `R${number} with a different text`,
+  });
+}
+
+/**
+ * What the review of a job branch reads before a carry or a pull request (D-A89-PACK (a), design 6.2).
+ *
+ * Fails the branch whose athlos still holds a marker or a delta file, whose target branch is not merged in, that has
+ * a commit touching the contract after its last landing commit, or whose quotes and added numbers the target has
+ * moved; carries each changed specification at the merge base, as reviewed (the parent of the landing commit, delta
+ * included) and at the head. It reads git and writes nothing.
+ * @param {string} projectRoot
+ * @param {SpecTexts} texts
+ * @param {string} athlos
+ * @param {string | null} [target]
+ * @param {{plans?: (projectRoot: string, report: Report) => Plans | null}} [options] `plans` replaces the plan reader (a test's)
+ * @returns {Pack}
+ * @throws {RecordError} the project's record does not parse
+ * @throws {SpecError} the record's values are unusable, git cannot read the repository, or no target branch exists
+ */
+export function pack(projectRoot, texts, athlos, target = null, options = {}) {
+  const report = new Report(texts, projectRoot);
+  const run = _openRun(projectRoot, texts, report, options.plans ?? readPlans);
+  /** @type {Map<string, boolean>} */
+  const finishedCache = new Map();
+  const finished = (/** @type {string} */ other) => {
+    if (!finishedCache.has(other)) {
+      finishedCache.set(other, _isFinished(projectRoot, texts, other, options));
+    }
+    return finishedCache.get(other) === true;
+  };
+  const revisions = _revisions(run, athlos, target);
+  const paths = _changedContract(run, revisions);
+  const reviewedSpecs = paths.flatMap((path) => {
+    const text = _textAt(projectRoot, texts, revisions.reviewed, path);
+    return text === null ? [] : [parseSpec(path, text)];
+  });
+  _checkUnlanded(run, athlos, finished);
+  _checkTargetMoved(run, athlos, revisions);
+  _checkAfterLanding(run, athlos, revisions, reviewedSpecs);
+  _checkAgainstTarget(run, revisions, paths);
+  const landing = revisions.landing
+    ? _git(projectRoot, texts, "log", "-1", "--format=%s", revisions.landing).trim()
+    : "";
+  const header = fill(texts.pack.header, {
+    athlos,
+    target: revisions.target,
+    landing: landing ? `"${landing}"` : texts.pack.none,
+  });
+  report.add("pack-summary", "", 0, { athlos, count: paths.length, target: revisions.target });
+  return { athlos, lines: [header, ..._carriedLines(run, revisions, paths)], findings: report.findings };
+}
+
+// --------------------------------------------------------------------------------------
 // the entry
 // --------------------------------------------------------------------------------------
 
@@ -2006,12 +3065,13 @@ function _openRun(projectRoot, texts, report, plans) {
  * Every finding of the specification check of `projectRoot`, in rule order, ending with a summary.
  * @param {string} projectRoot
  * @param {SpecTexts} texts
- * @param {{plans?: (projectRoot: string, report: Report) => Plans | null}} [options] `plans` replaces the plan reader (a test's)
+ * @param {{plans?: (projectRoot: string, report: Report) => Plans | null, base?: Base | null}} [options] `plans`
+ *   replaces the plan reader (a test's); a `base` (`spec check --base`) adds the drift of landed tests (R12)
  * @returns {Finding[]}
  * @throws {RecordError} the project's record does not parse
- * @throws {SpecError} the record's `[spec]` or `[test]` values are unusable
+ * @throws {SpecError} the record's `[spec]` or `[test]` values are unusable, or git cannot read the base
  */
-export function check(projectRoot, texts, { plans = readPlans } = {}) {
+export function check(projectRoot, texts, { plans = readPlans, base = null } = {}) {
   const report = new Report(texts, projectRoot);
   const run = _openRun(projectRoot, texts, report, plans);
   const specs = run.specs;
@@ -2028,9 +3088,13 @@ export function check(projectRoot, texts, { plans = readPlans } = {}) {
     _checkTable(run, spec);
     _checkOpen(run, spec);
     _checkModified(run, spec);
+    _checkGroundStage(run, spec);
     if (_isDelta(spec)) {
       _checkDelta(run, spec);
     }
+  }
+  if (base !== null) {
+    _checkDrift(run, base);
   }
   report.add("summary", "", 0, {
     specs: specs.length,
@@ -2056,7 +3120,7 @@ function _normpath(path) {
   return folded.length > 1 && folded.endsWith("/") ? folded.slice(0, -1) : folded;
 }
 
-const PARAMETER_ID = /\[[^\]]*\]$/u;
+const PARAMETER_ID = /\[.*\]$/u;
 
 /**
  * A test reference's file, normalized from the project root, and its `::` chain (`""` for none).
@@ -2142,7 +3206,7 @@ function _shown(spec, scenario, design, texts) {
   const lines = [
     ["scenario", { subject: spec.family.replace(/\.spec$/u, ""), id: scenarioId(scenario), title: scenario.title }],
     ["requirement", { number: scenario.requirement, title: requirement ? requirement.title : none }],
-    ["ground", { ground: (requirement ? markerGround(requirement.marker) : "") || none }],
+    ["ground", { ground: (requirement ? requirement.ground : "") || none }],
     ["athloses", { athloses: (requirement ? requirement.athlosText : "") || none }],
     ["design", { design: design || none }],
     ["specification", { path: spec.path, line: scenario.line }],
@@ -2217,30 +3281,38 @@ function _testRefError(test, exc, projectRoot, texts) {
 
 /**
  * The parsed arguments: the command, its athlos or `--test`, and the options.
- * @typedef {{command: string, athlos: string, test: string | null, root: string | null, strict: boolean, apply: boolean, help: boolean}} Options
+ * @typedef {{command: string, athlos: string, test: string | null, root: string | null, strict: boolean, apply: boolean, base: string | null, target: string | null, help: boolean}} Options
  */
 
-const USAGE = `usage: ${PROG} [-h] {check,show,land} ...
+const USAGE = `usage: ${PROG} [-h] {check,show,land,pack} ...
 
 Check a project's specifications.
 
 commands:
-  check [--strict]  Check every specification the record names.
+  check [--strict] [--base [REF]] [--target BRANCH]  Check every specification the record names.
   show ATHLOS       Show where each step of an athlos stands.
   show --test FILE::NAME  Show the scenario a test serves and its intent.
   land ATHLOS [--apply]  Preview, or write, the landing of an athlos's requirements.
+  pack ATHLOS [--target BRANCH]  Read what the review of an athlos's job branch needs, and fail what is not ready.
 
 options:
   -h, --help       show this help message and exit
   --root DIR       Project root (also --project-root). Defaults to the nearest parent holding AGENTS.md beside the dev layer.
   --strict         Warnings fail too (check).
   --test FILE::NAME  The test, written from the project root as in a reference (show, instead of an athlos).
+  --base [REF]     Also fail a landed requirement's test changed since REF (default: the merge base with the target) (check).
+  --target BRANCH  The target branch (default: [git] default_branch, else the remote's default branch) (check, pack).
 `;
+
+/**
+ * The options a command line may carry besides its positionals.
+ * @typedef {{strict?: boolean, apply?: boolean, test?: string, base?: string, target?: string}} Values
+ */
 
 /**
  * The one-line usage error the command and its arguments earn, with the parser that says it, or `null`.
  * @param {readonly string[]} positionals
- * @param {{strict?: boolean, apply?: boolean, test?: string}} values
+ * @param {Values} values
  * @returns {{error: string, prog: string} | null}
  */
 function _usageError(positionals, values) {
@@ -2248,9 +3320,9 @@ function _usageError(positionals, values) {
     return { error: "the following arguments are required: command", prog: PROG };
   }
   const command = positionals[0];
-  if (command !== "check" && command !== "show" && command !== "land") {
+  if (!["check", "show", "land", "pack"].includes(command)) {
     return {
-      error: `argument command: invalid choice: ${pyRepr(command)} (choose from 'check', 'show', 'land')`,
+      error: `argument command: invalid choice: ${pyRepr(command)} (choose from 'check', 'show', 'land', 'pack')`,
       prog: PROG,
     };
   }
@@ -2276,29 +3348,79 @@ function _subjectError(command, athlos, test) {
   if (command === "show" && !athlos && !test) {
     return "one of the arguments athlos --test is required";
   }
-  return command === "land" && !athlos ? "the following arguments are required: athlos" : "";
+  return (command === "land" || command === "pack") && !athlos ? "the following arguments are required: athlos" : "";
+}
+
+/**
+ * How many positionals the command takes, itself included: `show --test` and `check` take no athlos.
+ * @param {string} command
+ * @param {Values} values
+ * @returns {number}
+ */
+function _wantedPositionals(command, values) {
+  return command === "check" || (command === "show" && values.test !== undefined) ? 1 : 2;
 }
 
 /**
  * What the chosen command does not take: extra positionals and the other commands' options.
  * @param {string} command
  * @param {readonly string[]} positionals
- * @param {{strict?: boolean, apply?: boolean, test?: string}} values
+ * @param {Values} values
  * @returns {string[]}
  */
 function _strayArguments(command, positionals, values) {
-  const wanted = command === "check" || values.test !== undefined ? 1 : 2;
-  const stray = positionals.slice(wanted);
-  if (command !== "show" && values.test !== undefined) {
-    stray.push("--test", values.test);
-  }
-  if (command !== "check" && values.strict === true) {
-    stray.push("--strict");
-  }
-  if (command !== "land" && values.apply === true) {
-    stray.push("--apply");
+  const stray = positionals.slice(_wantedPositionals(command, values));
+  /** @type {[string, string | boolean | undefined, boolean][]} the option, its value, whether the command lacks it */
+  const options = [
+    ["--test", values.test, command !== "show"],
+    ["--strict", values.strict, command !== "check"],
+    ["--apply", values.apply, command !== "land"],
+    ["--base", values.base, command !== "check"],
+    ["--target", values.target, command !== "check" && command !== "pack"],
+  ];
+  for (const [flag, value, lacked] of options) {
+    if (lacked && value !== undefined && value !== false) {
+      stray.push(flag, ...(typeof value === "string" && value ? [value] : []));
+    }
   }
   return stray;
+}
+
+/**
+ * `argv` with a bare `--base` (the last argument, or one followed by an option) written `--base=`, the empty value
+ * `argparse`'s `nargs="?"` gives it, which `parseArgs` cannot take as an optional value.
+ * @param {readonly string[]} argv
+ * @returns {string[]}
+ */
+function _withBareBase(argv) {
+  return argv.map((token, index) => {
+    const next = argv[index + 1];
+    return token === "--base" && (next === undefined || next.startsWith("-")) ? "--base=" : token;
+  });
+}
+
+/**
+ * The options of a parsed command line, or the one-line usage error and the parser that says it.
+ * @param {readonly string[]} positionals
+ * @param {Values & {root?: string, "project-root"?: string}} values
+ * @returns {Options | {error: string, prog: string}}
+ */
+function _optionsOf(positionals, values) {
+  const refusal = _usageError(positionals, values);
+  if (refusal !== null) {
+    return refusal;
+  }
+  return {
+    command: positionals[0],
+    athlos: positionals[1] ?? "",
+    test: values.test ?? null,
+    root: values["project-root"] ?? values.root ?? null,
+    strict: values.strict === true,
+    apply: values.apply === true,
+    base: values.base ?? null,
+    target: values.target ?? null,
+    help: false,
+  };
 }
 
 /**
@@ -2308,34 +3430,34 @@ function _strayArguments(command, positionals, values) {
 function _parse(argv) {
   try {
     const { values, positionals } = parseArgs({
-      args: [...argv],
+      args: _withBareBase(argv),
       options: {
         root: { type: "string" },
         "project-root": { type: "string" },
         strict: { type: "boolean" },
         apply: { type: "boolean" },
         test: { type: "string" },
+        base: { type: "string" },
+        target: { type: "string" },
         help: { type: "boolean", short: "h" },
       },
       allowPositionals: true,
       tokens: true,
     });
     if (values.help === true) {
-      return { command: "", athlos: "", test: null, root: null, strict: false, apply: false, help: true };
+      return {
+        command: "",
+        athlos: "",
+        test: null,
+        root: null,
+        strict: false,
+        apply: false,
+        base: null,
+        target: null,
+        help: true,
+      };
     }
-    const refusal = _usageError(positionals, values);
-    if (refusal !== null) {
-      return refusal;
-    }
-    return {
-      command: positionals[0],
-      athlos: positionals[1] ?? "",
-      test: values.test ?? null,
-      root: values["project-root"] ?? values.root ?? null,
-      strict: values.strict === true,
-      apply: values.apply === true,
-      help: false,
-    };
+    return _optionsOf(positionals, values);
   } catch (exc) {
     const code = /** @type {{code?: string}} */ (exc).code;
     if (typeof code !== "string" || !code.startsWith("ERR_PARSE_ARGS_")) {
@@ -2343,6 +3465,21 @@ function _parse(argv) {
     }
     return { error: /** @type {Error} */ (exc).message.split("\n")[0], prog: PROG };
   }
+}
+
+/**
+ * The `check` command: the specifications, and with `--base` the change between branches.
+ * @param {string} root
+ * @param {SpecTexts} texts
+ * @param {{base: string | null, target: string | null, strict: boolean}} options
+ * @returns {number}
+ */
+function _runCheck(root, texts, options) {
+  const target = options.target || readConfig(root, texts).defaultBranch;
+  const base = options.base === null ? null : readBase(root, texts, options.base, target);
+  const found = check(root, texts, { base });
+  printFindings(found);
+  return exitCode(found, { strict: options.strict });
 }
 
 /**
@@ -2373,9 +3510,10 @@ export function main(argv = process.argv.slice(2)) {
     if (options.command === "show") {
       return _runShow(root, texts, options);
     }
-    const found = check(root, texts);
-    printFindings(found);
-    return exitCode(found, { strict: options.strict });
+    if (options.command === "pack") {
+      return _runPack(root, texts, options);
+    }
+    return _runCheck(root, texts, options);
   } catch (exc) {
     return _refusal(exc, texts);
   }
@@ -2401,6 +3539,20 @@ function _runShow(root, texts, options) {
   }
   process.stdout.write(`${lines.join("\n")}\n`);
   return 0;
+}
+
+/**
+ * The `pack` command: print what the review reads, then its findings; 1 when one is an error.
+ * @param {string} root
+ * @param {SpecTexts} texts
+ * @param {{athlos: string, target: string | null}} options
+ * @returns {number}
+ */
+function _runPack(root, texts, options) {
+  const packed = pack(root, texts, options.athlos, options.target || readConfig(root, texts).defaultBranch);
+  process.stdout.write(`${packed.lines.join("\n")}\n`);
+  printFindings(packed.findings);
+  return exitCode([...packed.findings]);
 }
 
 /**

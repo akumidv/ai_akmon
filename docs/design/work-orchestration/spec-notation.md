@@ -516,11 +516,8 @@ None.
 ## 12. Resume point
 
 **Written:** this design; the [specification](../../specs/work-orchestration/spec-notation.spec.md), with R10–R13 for §6.1–§6.4 and §7's
-additions; ADR 0023/D08 amended. **Built:** A89.1, the check; every specification moved to `docs/specs/` (R7.2).
-**Next:** A89.2 the carriers — the pipeline with §6.3 and §6.4, the roles' stages, `show`, `land <athlos>`, the
-skill and `park`'s gate (R6); A89.3 the default home, the delta file and the trace (R7.1, R7.3, R8, R9); A89.4
-the change between branches — landing order, `pack`, drift, the ground's stage and the ground kept at landing
-(R10–R14).
+additions; ADR 0023/D08 amended. **Built:** A89.1, the check, landed (R1–R5, grounds kept); A89.2, the carriers, landed (R6, R8.7); A89.3, the home, the delta file and the trace, landed (R7, R8.1–R8.7, R9); A89.4, the change between branches, landed (R8, R10–R14: `spec pack`, drift, the ground's stage, the ground kept at landing, the delta named by its athlos); every specification moved to `docs/specs/` (R7.2).
+**Next:** A89.5, the short name of a requirement (R15), still a marker of the specification.
 
 **Exception, D-A89-LAND-BEFORE-R14 (a):** A89.2 and A89.3 are carried without `land`, because `land` keeps
 the ground only once R14 is built; A89.4 builds R14 first and then lands A89.3 and A89.2, fixed forward.

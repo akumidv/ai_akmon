@@ -21,11 +21,20 @@ of the notation (``docs/design/work-orchestration/spec-notation.md`` §4 to §8,
 ``show --test <file>::<name>`` prints every scenario that names the test, with its requirement, the ground,
 the athloses and the design; none found exits 1.
 
+``check --base [REF]`` also fails a test that a landed requirement's scenario names, changed or deleted since REF
+(default: the merge base with the target branch), while no requirement tagged with the branch's athlos marks the
+requirement ``MODIFIED`` or ``REMOVED``; a Python test is compared by its function's source, any other by its file.
+``pack <athlos>`` reads a job branch for the review before a carry: it fails an athlos that still holds a marker or
+a delta file, a target branch that is not merged in, a commit touching the contract after the last landing commit,
+a quote or an added number the target has moved, and carries each changed specification at the merge base, as
+reviewed and at the head. An ADR block a specification rests on must be accepted once the specification is.
+
 Where no ergon root exists the rules that read plans are skipped and one line names them. Every finding
 is a ``common.findings`` envelope whose ``fix`` says what makes it pass; all texts live in ``spec.json`` so
 the JavaScript twin shares them. Stdlib-only; only ``land --apply`` writes, and it never runs git.
 
-    python3 tools/spec.py check [--root DIR] [--strict]
+    python3 tools/spec.py check [--root DIR] [--strict] [--base [REF]] [--target BRANCH]
+    python3 tools/spec.py pack <athlos> [--root DIR] [--target BRANCH]
     python3 tools/spec.py show <athlos> [--root DIR]
     python3 tools/spec.py show --test <file>::<name> [--root DIR]
     python3 tools/spec.py land <athlos> [--apply] [--root DIR]
@@ -41,10 +50,12 @@ the athlos files with it, written through ``park``'s writer in the same set as t
 from __future__ import annotations
 
 import argparse
+import ast
 import functools
 import os
 import posixpath
 import re
+import subprocess
 import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -74,7 +85,6 @@ from spec_parse import (
     SpecError,
     display_path,
     is_delta_name,
-    marker_ground,
     marker_is_valid,
     parse_athlos_groups,  # noqa: F401 — re-exported: callers read it here
     parse_requirement,
@@ -98,6 +108,15 @@ _STEP = re.compile(r"^(?:([\w.-]+)#)?(R\d+(?:\.\d+)?)(?!\w)")
 _OTHER_SPEC = re.compile(r"([\w./-]+\.spec)(?:\.md)?(?:#|\s+)R(\d+)")
 _PLACEHOLDER_ID = "M<n>"
 _NO_HINT = "<the path from the project root>"
+_ADR_BLOCK = re.compile(r"ADR[ -]?(\d+)/D(\d+)")
+_ADR_STATUS = re.compile(r"(?m)^- \*\*Status:\*\*[ \t]*(.*(?:\n[ \t]+\S.*)*)")
+_STATUS_FOR = re.compile(r"^Accepted\s+for\s+(.*)", re.DOTALL)
+_STATUS_RANGE = re.compile(r"D?(\d+)\s*[\u2013-]\s*D?(\d+)")
+_STATUS_BLOCK = re.compile(r"\bD(\d+)\b")
+_ADR_DIR = "docs/adr"
+_TASK_ID = re.compile(r"^([A-Z]|_T)(\d+)$")
+_LOOSE_ID = re.compile(r"^(?:[A-Z]\d+|_T\d+)$")
+_EXAMPLE_ATHLOS = "A90.1"
 _RANGE_RUN = 3  # a run of this many consecutive requirements is written as a range
 
 
@@ -443,8 +462,15 @@ def _requirement_text(numbers: Iterable[int]) -> str:
 
 
 def _athlos_key(athlos: str) -> tuple[str, int, int]:
+    """The sort key of an athlos id: its task's letter, the task's number and the athlos's number, as numbers.
+
+    ``A9.1`` sorts before ``A9.10`` and ``A9.10`` before ``A10.1``; a string that is no athlos id sorts by itself.
+    """
     match = ATHLOS_PARTS.match(athlos)
-    return (match.group(1), 0, int(match.group(2))) if match else (athlos, 0, 0)
+    task = _TASK_ID.match(match.group(1)) if match else None
+    if match is None or task is None:
+        return (athlos, 0, 0)
+    return (task.group(1), int(task.group(2)), int(match.group(2)))
 
 
 def _athlos_requirements(spec: Spec) -> dict[str, set[int]]:
@@ -524,10 +550,80 @@ def _added_numbers(spec: Spec) -> set[int]:
     return {requirement.number for requirement in spec.requirements if requirement.marker.startswith("ADDED")}
 
 
+def _status_accepts(status: str, block: int) -> bool:
+    """Whether an ADR's ``Status`` text accepts decision block ``D<block>``.
+
+    ``Accepted`` (alone, or followed by anything but ``for``) accepts every block; ``Accepted for **D01-D19**``
+    accepts the blocks its first sentence lists, singly or as a range; any other status accepts none.
+    """
+    text = " ".join(status.split())
+    listed = _STATUS_FOR.match(text)
+    if listed is None:
+        return re.match(r"Accepted\b", text) is not None
+    sentence = re.split(r"\.\s|\.$", listed.group(1))[0]
+    ranges = [(int(low), int(high)) for low, high in _STATUS_RANGE.findall(sentence)]
+    singles = [int(found) for found in _STATUS_BLOCK.findall(sentence)]
+    return block in singles or any(low <= block <= high for low, high in ranges)
+
+
+def _adr_refusal(run: _Run, adr: str, block: int) -> tuple[str, str]:
+    """``(why, file)`` when ADR ``adr`` does not accept ``D<block>``, ``("", file)`` when it does or is not asked."""
+    folder = run.root / _ADR_DIR
+    found = sorted(folder.glob(f"{adr}-*.md"))
+    if not found:
+        return f"no {_ADR_DIR}/{adr}-*.md file holds it", f"{_ADR_DIR}/{adr}-<name>.md"
+    shown = found[0].relative_to(run.root).as_posix()
+    held = _ADR_STATUS.search(found[0].read_text(encoding="utf-8", errors="replace"))
+    if held is None:
+        return f"{shown} states no Status", shown
+    if _status_accepts(held.group(1), block):
+        return "", shown
+    return f"the Status of {shown} does not accept it", shown
+
+
+def _check_ground_stage(run: _Run, spec: Spec) -> None:
+    """An ``accepted`` or ``landed`` specification never runs ahead of the ADR block it rests on (R13).
+
+    A project with no ``docs/adr`` folder has no ADR to read, and a ``proposed`` specification may wait for one.
+    """
+    if spec.stage not in ("accepted", "landed") or not (run.root / _ADR_DIR).is_dir():
+        return
+    for requirement in spec.requirements:
+        for written, block in _ADR_BLOCK.findall(requirement.ground):
+            adr = written.zfill(4)
+            why, shown = _adr_refusal(run, adr, int(block))
+            if why:
+                name = f"ADR {adr}/D{int(block):02d}"
+                run.report.add(
+                    "ground-block",
+                    spec.path,
+                    requirement.line,
+                    number=requirement.number,
+                    block=name,
+                    why=why,
+                    adr=shown,
+                    stage=spec.stage,
+                    where=_where(spec),
+                )
+
+
+def _delta_name_example(name: str) -> str:
+    """The delta file name to write instead of ``name``: its subject and an athlos id, such as ``x.A9.1.delta.spec.md``.
+
+    A name that carries an ergon or task id alone (``x.A9.delta.spec.md``) keeps it and gains the athlos number.
+    """
+    subject, _, last = name.removesuffix(DELTA_SUFFIX).rpartition(".")
+    if not subject:
+        return f"{last}.{_EXAMPLE_ATHLOS}{DELTA_SUFFIX}"
+    athlos = f"{last}.1" if _LOOSE_ID.match(last) else _EXAMPLE_ATHLOS
+    return f"{subject}.{athlos}{DELTA_SUFFIX}"
+
+
 def _check_delta(run: _Run, spec: Spec) -> None:
     """The rules of a delta file (R8): its specification beside it and landed, its numbers, its own stage."""
     if not spec.delta:
-        run.report.add("delta-name", spec.path, name=Path(spec.path).name)
+        name = Path(spec.path).name
+        run.report.add("delta-name", spec.path, name=name, example=_delta_name_example(name))
         return
     if spec.stage == "landed":
         run.report.add("delta-landed", spec.path, spec.stage_line)
@@ -783,7 +879,7 @@ def show_lines(states: Sequence[StepState], athlos: str, texts: Mapping) -> list
 
 
 _SHOWN_KINDS = ("unit", "twin", "conf")
-_PARAMETER_ID = re.compile(r"\[[^\]]*\]$")
+_PARAMETER_ID = re.compile(r"\[.*\]$")
 
 
 def _test_key(target: str, project_root: Path, test_root: str) -> tuple[str, str]:
@@ -834,7 +930,7 @@ def _shown(spec: Spec, scenario: Scenario, design: str, texts: Mapping) -> list[
             {"subject": spec.family.removesuffix(".spec"), "id": scenario_id(scenario), "title": scenario.title},
         ),
         ("requirement", {"number": scenario.requirement, "title": requirement.title if requirement else none}),
-        ("ground", {"ground": (marker_ground(requirement.marker) if requirement else "") or none}),
+        ("ground", {"ground": (requirement.ground if requirement else "") or none}),
         ("athloses", {"athloses": (requirement.athlos_text if requirement else "") or none}),
         ("design", {"design": design or none}),
         ("specification", {"path": spec.path, "line": scenario.line}),
@@ -930,7 +1026,11 @@ def _joined(segments: Sequence[_Segment]) -> str:
 
 
 def _landed_head(lines: Sequence[str]) -> list[str]:
-    """The lines of a requirement block with its heading cut to ``### R<n> — <title> · <athloses>``."""
+    """The lines of a requirement block with its heading cut to ``### R<n> — <title> · ground <decision> · <athloses>``.
+
+    The ground stays (D-A89-LAND-GROUND (a), R14): ``ADDED (<decision>)`` becomes ``ground <decision>``; a line with
+    no ground has none to keep.
+    """
     head = REQUIREMENT_HEAD.match(lines[0])
     body = REQUIREMENT_BODY.match(head.group(2)) if head else None
     if head is None or body is None:
@@ -938,8 +1038,9 @@ def _landed_head(lines: Sequence[str]) -> list[str]:
     requirement = parse_requirement(int(head.group(1)), 0, lines[0], head.group(2))
     if not requirement.marker:
         return list(lines)
+    ground = f" · ground {requirement.ground}" if requirement.ground else ""
     athloses = f" · {requirement.athlos_text}" if requirement.athlos_text else ""
-    return [f"### R{requirement.number} — {split_top_level(body.group(1))[0]}{athloses}", *lines[1:]]
+    return [f"### R{requirement.number} — {split_top_level(body.group(1))[0]}{ground}{athloses}", *lines[1:]]
 
 
 def _blank_ended(lines: Sequence[str]) -> list[str]:
@@ -1058,13 +1159,7 @@ class _SpecLanding:
 
     def _waits_for(self, requirement: Requirement) -> list[str]:
         """The other athloses a shared requirement waits for: those its scenarios belong to that are not finished."""
-        others = {
-            athlos
-            for scenario in self.spec.scenarios
-            if scenario.requirement == requirement.number
-            for athlos in scenario_athloses(self.spec, scenario)
-        } - {self.athlos}
-        return [athlos for athlos in sorted(others, key=_athlos_key) if not self.finished(athlos)]
+        return _waiting_athloses(self.spec, requirement, self.athlos, self.finished)
 
     def resolve_in_file(self) -> None:
         """Resolve the markers of the requirements this specification tags with the athlos.
@@ -1339,6 +1434,538 @@ def commit_lines(landing: Landing, texts: Mapping) -> list[str]:
 
 
 # --------------------------------------------------------------------------------------
+# git: the base of the drift check and the pack of an athlos
+# --------------------------------------------------------------------------------------
+
+_GIT_SECONDS = 60
+_BRANCH_ATHLOS = re.compile(r"^_aitna/((?:[A-Z]\d+|_T\d+))-.+\.(\d+)$")
+_REMOTE = "origin"
+_REMOTE_SECONDS = 10
+_REMOTE_HEAD = re.compile(r"^ref: refs/heads/(\S+)\s+HEAD$", re.MULTILINE)
+_LOCAL_TARGETS = ("develop", "main", "master")
+_QUOTE_OF_SPEC = re.compile(r"^([\w./-]+\.spec)(?:\.md)? R(\d+): (.+)$", re.DOTALL)
+
+
+def _git_run(root: Path, texts: Mapping, *args: str) -> subprocess.CompletedProcess[str]:
+    """One git command in ``root``; its exit status is the caller's to read.
+
+    Raises:
+        SpecError: git is absent or does not answer in time.
+    """
+    try:
+        return subprocess.run(  # a fixed argument list, no shell
+            ["git", *args],
+            cwd=root,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=_GIT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise SpecError(jsondata.fill(texts["errors"]["git"], {"args": " ".join(args), "why": str(exc)})) from exc
+
+
+def _git(root: Path, texts: Mapping, *args: str) -> str:
+    """The output of one git command in ``root``.
+
+    Raises:
+        SpecError: git fails, its own first line of complaint named.
+    """
+    done = _git_run(root, texts, *args)
+    if done.returncode != 0:
+        lines = done.stderr.strip().splitlines()
+        why = lines[0] if lines else f"exit status {done.returncode}"
+        raise SpecError(jsondata.fill(texts["errors"]["git"], {"args": " ".join(args), "why": why}))
+    return done.stdout
+
+
+def _text_at(root: Path, texts: Mapping, revision: str, path: str) -> str | None:
+    """The text of ``path`` (from ``root``) at ``revision``, or ``None`` when the revision holds no such file."""
+    done = _git_run(root, texts, "show", f"{revision}:./{path}")
+    return done.stdout if done.returncode == 0 else None
+
+
+def _remote_head(root: Path) -> str | None:
+    """The branch the remote's HEAD names, or ``None`` when the remote does not answer or names none.
+
+    It asks ``origin`` with no prompt and a short timeout; a missing remote, no network and a slow answer are the
+    expected ways it does not answer, so none of them raises.
+    """
+    try:
+        done = subprocess.run(  # a fixed argument list, no shell
+            ["git", "ls-remote", "--symref", _REMOTE, "HEAD"],
+            cwd=root,
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            encoding="utf-8",
+            errors="replace",
+            timeout=_REMOTE_SECONDS,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    found = _REMOTE_HEAD.search(done.stdout) if done.returncode == 0 else None
+    return found.group(1) if found else None
+
+
+def _resolved(root: Path, texts: Mapping, name: str) -> str | None:
+    """The ref of the branch ``name`` here, local or remote-tracking; ``None`` when neither is a commit."""
+    for ref in (name, f"{_REMOTE}/{name}"):
+        if _git_run(root, texts, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").returncode == 0:
+            return ref
+    return None
+
+
+def _local_candidates(root: Path, texts: Mapping) -> list[str]:
+    """Where a default branch is looked up with no remote answer: the local ``origin/HEAD``, then the usual names."""
+    done = _git_run(root, texts, "symbolic-ref", "--quiet", "--short", f"refs/remotes/{_REMOTE}/HEAD")
+    named = done.stdout.strip().removeprefix(f"{_REMOTE}/") if done.returncode == 0 else ""
+    return [name for name in (named, *_LOCAL_TARGETS) if name]
+
+
+def _target_ref(root: Path, texts: Mapping, target: str | None) -> str:
+    """The target branch (D-A89-4-TARGET): the one named, else the remote's default branch.
+
+    ``target`` is the ``--target`` option or the record's ``[git] default_branch``, the entry point's choice.
+    With neither, ``git ls-remote --symref origin HEAD`` names the branch; when the remote does not answer, the
+    first of the local ``origin/HEAD``, ``develop``, ``main`` and ``master`` that exists is taken.
+
+    Raises:
+        SpecError: no such branch is a commit of this repository.
+    """
+    if target:
+        names = [target]
+    else:
+        remote = _remote_head(root)
+        names = [remote] if remote else _local_candidates(root, texts)
+    for name in names:
+        ref = _resolved(root, texts, name)
+        if ref is not None:
+            return ref
+    raise SpecError(jsondata.fill(texts["errors"]["no_target"], {"names": ", ".join(names)}))
+
+
+def _short(root: Path, texts: Mapping, revision: str) -> str:
+    return _git(root, texts, "rev-parse", "--short", revision).strip()
+
+
+@dataclass(frozen=True)
+class Base:
+    """What a drift check compares against: the git revision and the athlos the checked-out branch belongs to.
+
+    ``athlos`` is ``""`` when the branch name is no job branch's (``_aitna/<ergon>-<name>.<n>``).
+    """
+
+    ref: str
+    athlos: str
+
+
+def read_base(project_root: Path, texts: Mapping, ref: str, target: str | None = None) -> Base:
+    """The base of ``spec check --base``: ``ref``, or the merge base with the target branch when ``ref`` is empty.
+
+    Raises:
+        SpecError: git cannot read the repository, ``ref`` is no commit, or no target branch exists.
+    """
+    if ref:
+        _git(project_root, texts, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+        resolved = ref
+    else:
+        resolved = _git(project_root, texts, "merge-base", "HEAD", _target_ref(project_root, texts, target)).strip()
+    branch = _git(project_root, texts, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    found = _BRANCH_ATHLOS.match(branch)
+    return Base(resolved, f"{found.group(1)}.{found.group(2)}" if found else "")
+
+
+def _find_definition(body: Sequence[ast.stmt], names: Sequence[str]) -> ast.AST | None:
+    """The function or class at the dotted ``names`` chain below ``body``, or ``None``."""
+    for node in body:
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) and node.name == names[0]:
+            return node if len(names) == 1 else _find_definition(node.body, names[1:])
+    return None
+
+
+def _unit_text(text: str | None, chain: str, suffix: str) -> str | None:
+    """What a test is compared by (R12): a Python function's source, any other test by its file.
+
+    ``None`` means the test is absent: no such file, or no such function in it. A Python file that does not
+    parse is compared whole.
+    """
+    if text is None:
+        return None
+    if suffix != ".py" or not chain:
+        return text
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return text
+    names = chain.split("::")
+    node = _find_definition(tree.body, names) or next(
+        (
+            item
+            for item in ast.walk(tree)
+            if isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) and item.name == names[-1]
+        ),
+        None,
+    )
+    if node is None:
+        return None
+    first = min([node.lineno, *(decorator.lineno for decorator in node.decorator_list)])
+    return "\n".join(text.split("\n")[first - 1 : node.end_lineno])
+
+
+def _requirement_blocks(text: str) -> dict[int, str]:
+    """``requirement number -> its block`` of a specification text, blank edges trimmed."""
+    return {number: "\n".join(lines).strip() for number, lines in _segments(text) if number}
+
+
+def _marks(run: _Run, athlos: str) -> set[tuple[str, int]]:
+    """``(family, number)`` of every requirement the athlos marks ``MODIFIED`` or ``REMOVED`` right now."""
+    return {
+        (spec.family, requirement.number)
+        for spec in run.specs
+        for requirement in spec.requirements
+        if athlos and requirement.marker.startswith(("MODIFIED", "REMOVED")) and _tagged_with(spec, requirement, athlos)
+    }
+
+
+def _landed_marks(run: _Run, base: Base, spec: Spec, before: str) -> set[int]:
+    """The numbers of ``spec``'s requirements the athlos changed or removed and landed since the base.
+
+    Landing drops a marker, so a requirement whose block differs from the base's while it is tagged with the
+    athlos, or that has left the file, was changed under a marker that landing resolved.
+    """
+    now = (run.root / spec.path).read_text(encoding="utf-8", errors="replace")
+    blocks, held = _requirement_blocks(before), _requirement_blocks(now)
+    changed: set[int] = set()
+    for number, block in blocks.items():
+        current = next((item for item in spec.requirements if item.number == number), None)
+        if number not in held or (
+            held[number] != block and base.athlos and current is not None and _tagged_with(spec, current, base.athlos)
+        ):
+            changed.add(number)
+    return changed
+
+
+def _test_change(run: _Run, base: Base, key: tuple[str, str]) -> str:
+    """``changed`` or ``deleted`` when the test at ``key`` differs from the base's, else ``""``."""
+    texts, suffix = run.report.texts, Path(key[0]).suffix
+    was = _unit_text(_text_at(run.root, texts, base.ref, key[0]), key[1], suffix)
+    if was is None:
+        return ""
+    path = run.root / key[0]
+    now = _unit_text(path.read_text(encoding="utf-8", errors="replace") if path.is_file() else None, key[1], suffix)
+    if was == now:
+        return ""
+    return "deleted" if now is None else "changed"
+
+
+def _landed_requirement(old: Spec, scenario: Scenario) -> Requirement | None:
+    """The requirement of ``scenario`` in the specification as the base had it, when it was landed there."""
+    requirement = next((item for item in old.requirements if item.number == scenario.requirement), None)
+    return None if requirement is None or requirement.malformed or requirement.marker else requirement
+
+
+def _check_drift(run: _Run, base: Base) -> None:
+    """A test that a landed requirement's scenario names changed or deleted since the base, with no marker (R12)."""
+    marks = _marks(run, base.athlos)
+    texts = run.report.texts
+    reported: set[tuple[str, int, str]] = set()
+    for spec in run.specs:
+        before = None if _is_delta(spec) else _text_at(run.root, texts, base.ref, spec.path)
+        if before is None:
+            continue
+        old = parse_spec(spec.path, before)
+        excused = marks | {(spec.family, number) for number in _landed_marks(run, base, spec, before)}
+        for scenario in old.scenarios:
+            requirement = _landed_requirement(old, scenario)
+            if requirement is None or (spec.family, requirement.number) in excused:
+                continue
+            for reference in scenario.references:
+                key = _scenario_key(reference, run.root, run.config.test_root)
+                seen = (spec.path, requirement.number, f"{key[0]}::{key[1]}" if key else "")
+                change = _test_change(run, base, key) if key and seen not in reported else ""
+                if not change or key is None:
+                    continue
+                reported.add(seen)
+                current = next((item for item in spec.requirements if item.number == requirement.number), None)
+                run.report.add(
+                    "drift",
+                    spec.path,
+                    current.line if current else 0,
+                    number=requirement.number,
+                    test=f"{key[0]}::{key[1]}" if key[1] else key[0],
+                    change=change,
+                    ref=base.ref,
+                    athlos=base.athlos or texts["drift_no_athlos"],
+                    where=_where(spec),
+                )
+
+
+@dataclass(frozen=True)
+class Pack:
+    """What ``spec pack`` reads out for the review: the lines it prints and the findings that fail the carry."""
+
+    athlos: str
+    lines: tuple[str, ...]
+    findings: tuple[findings.Finding, ...]
+
+
+@dataclass(frozen=True)
+class _Revisions:
+    """The revisions a pack reads: the target, the merge base, the head and the last landing commit."""
+
+    target: str
+    base: str
+    head: str
+    landing: str  # ``""`` when the branch has no landing commit of the athlos
+    reviewed: str  # the parent of the landing commit; the head when there is no landing commit
+
+
+def _revisions(run: _Run, athlos: str, target: str | None) -> _Revisions:
+    root, texts = run.root, run.report.texts
+    target_ref = _target_ref(root, texts, target)
+    base = _git(root, texts, "merge-base", "HEAD", target_ref).strip()
+    log = _git(root, texts, "log", "--no-merges", "--format=%H%x09%s", f"{target_ref}..HEAD")
+    pattern = re.compile(rf"^{re.escape(athlos)}: land\b")
+    landing = next((line.partition("\t")[0] for line in log.splitlines() if pattern.match(line.partition("\t")[2])), "")
+    reviewed = _git(root, texts, "rev-parse", f"{landing}^").strip() if landing else "HEAD"
+    return _Revisions(target_ref, base, "HEAD", landing, reviewed)
+
+
+def _waiting_athloses(spec: Spec, requirement: Requirement, athlos: str, finished: Callable[[str], bool]) -> list[str]:
+    """The other athloses a requirement waits for: those its scenarios belong to that are not finished (R6.11)."""
+    others = {
+        other
+        for scenario in spec.scenarios
+        if scenario.requirement == requirement.number
+        for other in scenario_athloses(spec, scenario)
+    } - {athlos}
+    return [other for other in sorted(others, key=_athlos_key) if not finished(other)]
+
+
+def _check_unlanded(run: _Run, athlos: str, finished: Callable[[str], bool]) -> None:
+    """The athlos still holds a marker of its own, or its delta file (R10.1)."""
+    for spec in run.specs:
+        if _is_delta(spec):
+            if spec.delta == athlos:
+                run.report.add("pack-delta-left", spec.path, athlos=athlos)
+            continue
+        for requirement in spec.requirements:
+            own = requirement.marker and _tagged_with(spec, requirement, athlos)
+            if own and not _waiting_athloses(spec, requirement, athlos, finished):
+                run.report.add(
+                    "pack-unlanded",
+                    spec.path,
+                    requirement.line,
+                    number=requirement.number,
+                    marker=requirement.marker,
+                    athlos=athlos,
+                    spec=spec.path,
+                )
+
+
+def _is_contract_path(run: _Run, path: str) -> bool:
+    return path.endswith(_SPEC_SUFFIX) or any(spec.path == path for spec in run.specs)
+
+
+def _named_tests(run: _Run, athlos: str, specs: Iterable[Spec]) -> set[str]:
+    """The files the athlos's scenarios name as their tests, in ``specs``."""
+    named: set[str] = set()
+    for spec in specs:
+        for scenario in spec.scenarios:
+            if athlos not in scenario_athloses(spec, scenario):
+                continue
+            keys = (_scenario_key(reference, run.root, run.config.test_root) for reference in scenario.references)
+            named.update(key[0] for key in keys if key is not None)
+    return named
+
+
+def _check_after_landing(run: _Run, athlos: str, revisions: _Revisions, reviewed_specs: Sequence[Spec]) -> None:
+    """A commit after the last landing commit that touches the contract is fixed forward, never accepted (R10.2).
+
+    A merge of the target branch does not count: its commits are the target's, and a merge commit is no change.
+    """
+    if not revisions.landing:
+        return
+    root, texts = run.root, run.report.texts
+    contract_tests = _named_tests(run, athlos, [*run.specs, *reviewed_specs])
+    listing = _git(root, texts, "rev-list", "--no-merges", f"{revisions.landing}..HEAD", f"^{revisions.target}")
+    for commit in listing.split():
+        names = _git(root, texts, "diff-tree", "-r", "--no-commit-id", "--name-only", "--relative", commit).splitlines()
+        touched = [name for name in names if _is_contract_path(run, name) or name in contract_tests]
+        if touched:
+            run.report.add(
+                "pack-contract-after",
+                "",
+                commit=_short(root, texts, commit),
+                subject=_git(root, texts, "log", "-1", "--format=%s", commit).strip(),
+                paths=", ".join(touched),
+                landing=_short(root, texts, revisions.landing),
+                athlos=athlos,
+            )
+
+
+def _changed_contract(run: _Run, revisions: _Revisions) -> list[str]:
+    """The specification and delta files that differ between the merge base and the reviewed or the head text."""
+    root, texts = run.root, run.report.texts
+    names: set[str] = set()
+    for end in {revisions.reviewed, revisions.head}:
+        listing = _git(root, texts, "diff", "--name-only", "--no-renames", "--relative", revisions.base, end)
+        names.update(name for name in listing.splitlines() if _is_contract_path(run, name))
+    return sorted(names)
+
+
+def _carried_lines(run: _Run, revisions: _Revisions, paths: Sequence[str]) -> list[str]:
+    """The three texts of each changed specification: at the merge base, as reviewed, at the head (design 6.2)."""
+    root, texts = run.root, run.report.texts
+    pack_texts = texts["pack"]
+    stops = [
+        ("merge base", revisions.base, ""),
+        ("as reviewed", revisions.reviewed, pack_texts["reviewed_of"]),
+        ("head", revisions.head, ""),
+    ]
+    lines: list[str] = []
+    for path in paths:
+        for label, revision, note in stops:
+            if label == "as reviewed" and not revisions.landing:
+                continue
+            shown = jsondata.fill(pack_texts["section"], {"path": path, "label": label, "note": note})
+            text = _text_at(root, texts, revision, path)
+            lines.extend([shown, *(text.rstrip("\n").split("\n") if text is not None else [pack_texts["absent"]])])
+    return lines
+
+
+def _check_target_moved(run: _Run, athlos: str, revisions: _Revisions) -> None:
+    root, texts = run.root, run.report.texts
+    done = _git_run(root, texts, "merge-base", "--is-ancestor", revisions.target, "HEAD")
+    if done.returncode not in (0, 1):
+        raise SpecError(
+            jsondata.fill(texts["errors"]["git"], {"args": "merge-base --is-ancestor", "why": done.stderr.strip()})
+        )
+    if done.returncode == 1:
+        run.report.add(
+            "pack-target-stale",
+            "",
+            target=revisions.target,
+            athlos=athlos,
+        )
+
+
+def _squashed(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _quoted(requirement: Requirement, by_name: Mapping[str, str]) -> tuple[str, int, str]:
+    """``(owner path, number, quote)`` a ``MODIFIED`` or ``REMOVED`` marker names; the owner is ``""`` for its own."""
+    statement = requirement.marker[requirement.marker.index("(") + 1 : -1] if "(" in requirement.marker else ""
+    found = _QUOTE_OF_SPEC.match(statement)
+    if found is None:
+        return "", requirement.number, statement
+    name = f"{Path(found.group(1)).name}.md"
+    return by_name.get(name, name), int(found.group(2)), found.group(3)
+
+
+def _check_against_target(run: _Run, revisions: _Revisions, paths: Sequence[str]) -> None:
+    """A quote the target moved, an ``ADDED`` number the target holds (R11.3), read from the text as reviewed."""
+    root, texts = run.root, run.report.texts
+    by_name = {Path(spec.path).name: spec.path for spec in run.specs}
+    for path in paths:
+        reviewed = _text_at(root, texts, revisions.reviewed, path)
+        if reviewed is None:
+            continue
+        spec = parse_spec(path, reviewed)
+        own = (Path(path).parent / spec.subject).as_posix() if spec.delta else path
+        held = _requirement_blocks(_text_at(root, texts, revisions.target, own) or "")
+        before = _requirement_blocks(_text_at(root, texts, revisions.base, path) or "")
+        written = _requirement_blocks(reviewed)
+        for requirement in spec.requirements:
+            if before.get(requirement.number) == written.get(requirement.number):
+                continue  # the branch did not write it: the merge base holds it as it stands
+            kind = requirement.marker.split(" ", 1)[0]
+            if kind == "ADDED" and requirement.number in held:
+                free = max({*held, *(item.number for item in spec.requirements)}) + 1
+                run.report.add(
+                    "pack-number-held",
+                    path,
+                    requirement.line,
+                    number=requirement.number,
+                    spec=path,
+                    target=revisions.target,
+                    owner=own,
+                    next=free,
+                )
+            elif kind in ("MODIFIED", "REMOVED"):
+                _check_quote(run, requirement, (path, own, held), (revisions.target, by_name))
+
+
+def _check_quote(
+    run: _Run,
+    requirement: Requirement,
+    where: tuple[str, str, Mapping[int, str]],
+    target: tuple[str, Mapping[str, str]],
+) -> None:
+    path, own, held = where
+    owner, number, quote = _quoted(requirement, target[1])
+    blocks = (
+        held
+        if not owner or owner == own
+        else _requirement_blocks(_text_at(run.root, run.report.texts, target[0], owner) or "")
+    )
+    block = blocks.get(number)
+    if block is not None and _squashed(quote) in _squashed(block):
+        return
+    run.report.add(
+        "pack-quote-moved",
+        path,
+        requirement.line,
+        number=number,
+        spec=path,
+        quote=quote,
+        target=target[0],
+        held=f"R{number} with a different text" if block is not None else f"no R{number}",
+    )
+
+
+def pack(project_root: Path, texts: Mapping, athlos: str, target: str | None = None) -> Pack:
+    """What the review of a job branch reads before a carry or a pull request (D-A89-PACK (a), design 6.2).
+
+    Fails the branch whose athlos still holds a marker or a delta file, whose target branch is not merged in,
+    that has a commit touching the contract after its last landing commit, or whose quotes and added numbers
+    the target has moved; carries each changed specification at the merge base, as reviewed (the parent of the
+    landing commit, delta included) and at the head. It reads git and writes nothing.
+
+    Raises:
+        RecordError: the project's record does not parse.
+        SpecError: the record's values are unusable, git cannot read the repository, or no target branch exists.
+    """
+    report = Report(texts, project_root)
+    run = _open_run(project_root, texts, report)
+    finished = functools.cache(functools.partial(_is_finished, project_root, texts))
+    revisions = _revisions(run, athlos, target)
+    paths = _changed_contract(run, revisions)
+    reviewed_specs = [
+        parse_spec(path, text)
+        for path in paths
+        if (text := _text_at(project_root, texts, revisions.reviewed, path)) is not None
+    ]
+    _check_unlanded(run, athlos, finished)
+    _check_target_moved(run, athlos, revisions)
+    _check_after_landing(run, athlos, revisions, reviewed_specs)
+    _check_against_target(run, revisions, paths)
+    landing = (
+        _git(project_root, texts, "log", "-1", "--format=%s", revisions.landing).strip() if revisions.landing else ""
+    )
+    header = jsondata.fill(
+        texts["pack"]["header"],
+        {"athlos": athlos, "target": revisions.target, "landing": f'"{landing}"' if landing else texts["pack"]["none"]},
+    )
+    report.add("pack-summary", "", athlos=athlos, count=len(paths), target=revisions.target)
+    return Pack(athlos, (header, *_carried_lines(run, revisions, paths)), tuple(report.findings))
+
+
+# --------------------------------------------------------------------------------------
 # the entry
 # --------------------------------------------------------------------------------------
 
@@ -1361,12 +1988,15 @@ def _open_run(project_root: Path, texts: Mapping, report: Report) -> _Run:
     return _Run(project_root, config, specs, plans, measurements, report.display(measurements_path), report)
 
 
-def check(project_root: Path, texts: Mapping) -> list[findings.Finding]:
+def check(project_root: Path, texts: Mapping, base: Base | None = None) -> list[findings.Finding]:
     """Every finding of the specification check of ``project_root``, in rule order, ending with a summary.
+
+    With a ``base`` (``spec check --base``), a test that a landed requirement's scenario names and that changed
+    since it, with no marker under the branch's athlos, is a finding too (R12).
 
     Raises:
         RecordError: the project's record does not parse.
-        SpecError: the record's ``[spec]`` or ``[test]`` values are unusable.
+        SpecError: the record's ``[spec]`` or ``[test]`` values are unusable, or git cannot read the base.
     """
     report = Report(texts, project_root)
     run = _open_run(project_root, texts, report)
@@ -1383,8 +2013,11 @@ def check(project_root: Path, texts: Mapping) -> list[findings.Finding]:
         _check_table(run, spec)
         _check_open(run, spec)
         _check_modified(run, spec)
+        _check_ground_stage(run, spec)
         if _is_delta(spec):
             _check_delta(run, spec)
+    if base is not None:
+        _check_drift(run, base)
     report.add(
         "summary",
         "",
@@ -1399,9 +2032,22 @@ def _run_check(args: argparse.Namespace, texts: Mapping) -> int:
     root, notice = resolve_project_root(args.root)
     if notice:
         raise SpecError(jsondata.fill(texts["errors"]["root"], {"notice": notice}))
-    found = check(root, texts)
+    target = args.target or read_config(root, texts).default_branch
+    base = None if args.base is None else read_base(root, texts, args.base, target)
+    found = check(root, texts, base)
     findings.print_findings(found)
     return findings.exit_code(found, strict=args.strict)
+
+
+def _run_pack(args: argparse.Namespace, texts: Mapping) -> int:
+    """``pack <athlos>`` prints what the review reads, then its findings; 1 when one is an error."""
+    root, notice = resolve_project_root(args.root)
+    if notice:
+        raise SpecError(jsondata.fill(texts["errors"]["root"], {"notice": notice}))
+    packed = pack(root, texts, args.athlos, args.target or read_config(root, texts).default_branch)
+    print("\n".join(packed.lines))
+    findings.print_findings(packed.findings)
+    return findings.exit_code(list(packed.findings))
 
 
 def _run_show(args: argparse.Namespace, texts: Mapping) -> int:
@@ -1449,6 +2095,20 @@ def _build_parser() -> argparse.ArgumentParser:
         "check", parents=[common], help="Check every specification the record names.", allow_abbrev=False
     )
     verb.add_argument("--strict", action="store_true", help="Warnings fail too.")
+    verb.add_argument(
+        "--base",
+        nargs="?",
+        const="",
+        default=None,
+        metavar="REF",
+        help="Also fail a landed requirement's test changed since REF (default: the merge base with the target) "
+        "with no marker under the branch's athlos.",
+    )
+    verb.add_argument(
+        "--target",
+        metavar="BRANCH",
+        help="The target branch (default: [git] default_branch, else the remote's default branch).",
+    )
     show_verb = commands.add_parser(
         "show",
         parents=[common],
@@ -1468,6 +2128,18 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     land_verb.add_argument("athlos", help="The athlos id, such as A89.2.")
     land_verb.add_argument("--apply", action="store_true", help="Write the landing; it commits nothing.")
+    pack_verb = commands.add_parser(
+        "pack",
+        parents=[common],
+        help="Read what the review of an athlos's job branch needs, and fail what is not ready to carry.",
+        allow_abbrev=False,
+    )
+    pack_verb.add_argument("athlos", help="The athlos id, such as A89.4.")
+    pack_verb.add_argument(
+        "--target",
+        metavar="BRANCH",
+        help="The target branch (default: [git] default_branch, else the remote's default branch).",
+    )
     return parser
 
 
@@ -1475,6 +2147,7 @@ _COMMANDS: Mapping[str, Callable[[argparse.Namespace, Mapping], int]] = {
     "check": _run_check,
     "show": _run_show,
     "land": _run_land,
+    "pack": _run_pack,
 }
 
 

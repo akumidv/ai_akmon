@@ -31,8 +31,11 @@
       "parent": "it holds a .. component, and every path is written from the project root"
     },
     "require_ground": "error: [spec] require_ground in the record must be true or false, got {{value}}",
+    "default_branch": "error: [git] default_branch in the record must be a branch name, got {{value}}",
     "test_ref": "error: --test {{test}}: {{why}}",
-    "test_outside": "error: --test {{test}}: the file lies outside the project root {{root}}; write its path from that root"
+    "test_outside": "error: --test {{test}}: the file lies outside the project root {{root}}; write its path from that root",
+    "git": "error: git {{args}} failed: {{why}}",
+    "no_target": "error: no target branch: none of {{names}} is a commit here, set [git] default_branch in the record or name one with --target"
   },
   "show": {
     "state": {
@@ -45,7 +48,7 @@
     "summary": "{{athlos}}: {{done}} done, {{failing}} failing, {{open}} open",
     "reasons": {
       "no_scenario": "no scenario of {{athlos}} has this id: write the id of one, or the step as free text that does not start with R and a digit",
-      "ambiguous": "two specifications tag {{athlos}}: write {{choices}}",
+      "ambiguous": "several specifications tag {{athlos}}: write {{choices}}",
       "no_test": "the scenario names no test reference",
       "unaccepted": "{{spec}} is {{stage}}, not accepted"
     },
@@ -233,6 +236,11 @@
       "message": "requirement R{{number}} is ADDED and names no ground, which [spec] require_ground = false lets wait",
       "fix": "write the marker as ADDED (<decision>): the ADR block it comes from, such as ADDED (ADR 0034/D17), or a decision code with its option, such as ADDED (D-CODE (a))"
     },
+    "ground-block": {
+      "severity": "error",
+      "message": "requirement R{{number}} rests on {{block}} and {{why}}, while the specification is {{stage}}",
+      "fix": "accept {{block}} in {{adr}} first, or ground R{{number}} on a block that is accepted, or keep {{where}} proposed until the owner accepts it"
+    },
     "name-twice": {
       "severity": "error",
       "message": "the file name {{name}} is used by {{first}} and {{path}}",
@@ -240,8 +248,8 @@
     },
     "delta-name": {
       "severity": "error",
-      "message": "the delta file name {{name}} does not read <subject>.<id>.delta.spec.md",
-      "fix": "rename it <subject>.<athlos or task id>.delta.spec.md beside <subject>.spec.md, the id written as a plan writes it, such as A90.1 for trunk.spec.md"
+      "message": "the delta file name {{name}} does not read <subject>.<athlos>.delta.spec.md",
+      "fix": "rename it <subject>.<athlos>.delta.spec.md beside <subject>.spec.md, a delta being named by its athlos as a plan writes it, such as {{example}}"
     },
     "delta-landed": {
       "severity": "error",
@@ -268,6 +276,46 @@
       "message": "R{{number}} is changed by the delta and {{spec}} holds no R{{number}}",
       "fix": "name a number {{spec}} holds in the MODIFIED or REMOVED requirement, or mark a new one ADDED"
     },
+    "drift": {
+      "severity": "error",
+      "message": "R{{number}} is landed and its test {{test}} was {{change}} since {{ref}} while no requirement tagged {{athlos}} marks R{{number}} MODIFIED or REMOVED",
+      "fix": "mark R{{number}} MODIFIED (<the statement it replaces>) or REMOVED under the athlos of this branch in {{where}}, or restore {{test}} as it was"
+    },
+    "pack-unlanded": {
+      "severity": "error",
+      "message": "R{{number}} of {{spec}} still reads {{marker}} and belongs to {{athlos}}, which is not landed",
+      "fix": "land {{athlos}} with akmon tool spec land {{athlos}} --apply and commit the result before the merge request"
+    },
+    "pack-delta-left": {
+      "severity": "error",
+      "message": "the delta of {{athlos}} remains, so {{athlos}} is not landed",
+      "fix": "land {{athlos}} with akmon tool spec land {{athlos}} --apply, which merges the delta and deletes it, and commit the result"
+    },
+    "pack-contract-after": {
+      "severity": "error",
+      "message": "commit {{commit}} ({{subject}}) touches {{paths}} after the landing commit {{landing}} of {{athlos}}",
+      "fix": "mark the changed requirement MODIFIED under {{athlos}} and land {{athlos}} again with akmon tool spec land {{athlos}} --apply, so that the new landing commit is the last one touching the contract"
+    },
+    "pack-target-stale": {
+      "severity": "error",
+      "message": "the target branch {{target}} is not an ancestor of the head, so the review would read a stale target",
+      "fix": "merge {{target}} into this branch, settle what conflicts, and run akmon tool spec pack {{athlos}} again"
+    },
+    "pack-quote-moved": {
+      "severity": "error",
+      "message": "R{{number}} of {{spec}} quotes {{quote}} and {{target}} holds {{held}}",
+      "fix": "read R{{number}} at {{target}} and write its quote in {{spec}} as the sentence {{target}} holds now, or drop the change"
+    },
+    "pack-number-held": {
+      "severity": "error",
+      "message": "R{{number}} of {{spec}} is added while {{target}} already holds R{{number}} in {{owner}}",
+      "fix": "renumber the added requirement R{{next}}, the next number free at {{target}} and in this branch"
+    },
+    "pack-summary": {
+      "severity": "ok",
+      "message": "{{count}} changed specification files carried for {{athlos}} against {{target}}",
+      "fix": "run akmon tool spec pack {{athlos}} again after any change to the contract"
+    },
     "plans-skipped": {
       "severity": "ok",
       "message": "no ergon root at {{root}}: the steps-against-scenarios and the declared-athlos rules are skipped",
@@ -283,5 +331,13 @@
       "message": "{{specs}} specifications, {{requirements}} requirements and {{scenarios}} scenarios read",
       "fix": "keep every requirement with a scenario and every scenario with a test reference"
     }
+  },
+  "drift_no_athlos": "the branch's athlos",
+  "pack": {
+    "header": "pack {{athlos}}: target {{target}}, landing commit {{landing}}",
+    "none": "none",
+    "absent": "(absent)",
+    "section": "=== {{path}} [{{label}}{{note}}] ===",
+    "reviewed_of": ", the parent of the landing commit"
   }
 }

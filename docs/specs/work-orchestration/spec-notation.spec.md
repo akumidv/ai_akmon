@@ -5,7 +5,7 @@
 > with its test (`unit`, `twin`, `conf`, `live`). The tool ships (design §7), so every `unit` test here has its
 > node twin in `js/tools/spec.test.mjs`.
 
-### R1 — A requirement without a scenario, or a scenario without a test, fails · ADDED (D-ORCH-SPEC (a)) · A89.1
+### R1 — A requirement without a scenario, or a scenario without a test, fails · ground D-ORCH-SPEC (a) · A89.1
 
 The check SHALL fail for every requirement with no scenario and every scenario with no test reference.
 
@@ -13,7 +13,7 @@ The check SHALL fail for every requirement with no scenario and every scenario w
   WHEN the check runs · THEN it fails, naming `R2`. Test: `unit meta/tests/test_spec_check.py::test_requirement_without_scenario`.
 - **R1.2 — a scenario with no test reference is named.** Test: `unit meta/tests/test_spec_check.py::test_scenario_without_test`.
 
-### R2 — A checked step needs its test; an unchecked one is exempt · ADDED (D-A89-STATE (a)) · A89.1
+### R2 — A checked step needs its test; an unchecked one is exempt · ground D-A89-STATE (a) · A89.1
 
 The check SHALL require the named test to exist for every scenario whose step is checked, and SHALL NOT require it
 while the step is unchecked.
@@ -24,7 +24,7 @@ while the step is unchecked.
 - **R2.3 — an existing test passes**, for `unit`, `twin` and `conf` references. Test: `unit meta/tests/test_spec_check.py::test_existing_tests_pass`.
 - **R2.4 — a `live M<n>` needs its measurement row once checked.** Test: `unit meta/tests/test_spec_check.py::test_live_needs_measurement_row`.
 
-### R3 — An athlos's steps are its scenarios · ADDED (D-A89-STEPS (a)) · A89.1
+### R3 — An athlos's steps are its scenarios · ground D-A89-STEPS (a) · A89.1
 
 The check SHALL hold the `R` steps of every athlos equal to the scenarios that belong to it by their tags.
 
@@ -39,7 +39,7 @@ The check SHALL hold the `R` steps of every athlos equal to the scenarios that b
 - **R3.7 — an id resolves in its athlos's specification;** an athlos two specifications tag needs `<spec>#R<n>.<m>`
   steps, and a bare id there fails as ambiguous. Test: `unit meta/tests/test_spec_check.py::test_ambiguous_id`.
 
-### R4 — The stage line governs the document · ADDED (D-A89-ARCHIVE (a)) · A89.1
+### R4 — The stage line governs the document · ground D-A89-ARCHIVE (a) · A89.1
 
 The check SHALL read the stage line and SHALL fail a checked step in a specification that is neither `accepted` nor
 `landed`, and a `landed` specification that keeps a delta marker or a scenario without an existing test.
@@ -54,7 +54,7 @@ The check SHALL read the stage line and SHALL fail a checked step in a specifica
 - **R4.6 — an `accepted` specification keeping an `[OPEN D-…]` marker fails, naming the code;** under `proposed`
   the marker is listed, not failed. Test: `unit meta/tests/test_spec_check.py::test_open_marker`.
 
-### R5 — The check ships and runs with the project's checks · ADDED (D-A89-FIRST (a)) · A89.1
+### R5 — The check ships and runs with the project's checks · ground D-A89-FIRST (a) · A89.1
 
 The check SHALL ship with its JavaScript twin, read the paths the project's record names, run as one of the
 project's checks, and name the fix in every finding.
@@ -76,7 +76,7 @@ project's checks, and name the fix in every finding.
   THEN the steps-against-scenarios and declared-athlos rules are skipped and one line names them; the other rules
   run. Test: `unit meta/tests/test_spec_check.py::test_no_plans_skips_plan_rules`.
 
-### R6 — The cycle reaches an agent through its carriers · ADDED (D-A89-CARRIER (a)) · A89.2
+### R6 — The cycle reaches an agent through its carriers · ground D-A89-CARRIER (a) · A89.2
 
 `pipelines/spec-flow.md` SHALL own the cycle and the scale, the other carriers SHALL name or route to its
 stages without restating them, and the tool SHALL show an athlos's state and land a specification
@@ -127,7 +127,7 @@ stages without restating them, and the tool SHALL show an athlos's state and lan
 - **R6.8 — `akmon init` offers the check** to a consumer: its `[check]` gains the `spec` line, and `[spec] paths`
   its default. Test: `unit meta/tests/test_init.py::test_offers_spec_check`; `conf meta/conformance/scenarios/cli/init-spec-check.toml`.
 
-### R7 — A specification lives in `docs/specs/`, its folders repeating `docs/design/` · ADDED (D-A89-SPEC-HOME, D-A89-SPEC-LAYOUT (a)) · A89.3
+### R7 — A specification lives in `docs/specs/`, its folders repeating `docs/design/` · ground D-A89-SPEC-HOME, D-A89-SPEC-LAYOUT (a) · A89.3
 
 The check's default `[spec] paths` SHALL be `docs/specs/**/*.spec.md`; every specification of akmon SHALL live
 under `docs/specs/`, in the folder that repeats its design's; and a specification's file name SHALL be unique
@@ -142,7 +142,7 @@ across the paths the record names (design §4.1).
 - **R7.3 — a file name used twice fails.** GIVEN `docs/specs/a/x.spec.md` and `docs/specs/b/x.spec.md` · WHEN the
   check runs · THEN it fails, naming both paths. Test: `unit meta/tests/test_spec_check.py::test_spec_name_unique`.
 
-### R8 — A change to a landed specification is a delta file · ADDED (D-A89-SPEC-DELTA (b)) · A89.3
+### R8 — A change to a landed specification is a delta file · ground D-A89-SPEC-DELTA (b) · A89.3
 
 The check SHALL read `<subject>.<id>.delta.spec.md` as a delta of the `<subject>.spec.md` beside it: with its own
 stage, `proposed` or `accepted`; with its `ADDED` numbers above every number of its specification and of every
@@ -174,7 +174,7 @@ merge a delta into its specification and delete it (design §4.2, §6).
   `x.A9.1.delta.spec.md`; `x.A9.1.delta.spec.md` passes. Test:
   `unit meta/tests/test_spec_check.py::test_delta_named_by_athlos`. · A89.4
 
-### R9 — A test traces back to its intent · ADDED (D-A89-SPEC-TRACE (a)) · A89.3
+### R9 — A test traces back to its intent · ground D-A89-SPEC-TRACE (a) · A89.3
 
 Every `ADDED` requirement of a specification, not of a delta, SHALL name its ground; and `akmon tool spec show
 --test <file>::<name>` SHALL print the scenario that names the test, its requirement, the requirement's ground and
@@ -193,7 +193,7 @@ athloses, and the specification's design — read from the references, none writ
   passes, and prints a warning for R1 naming the form `ADDED (<decision>)`. Test:
   `unit meta/tests/test_spec_check.py::test_ground_off_warns`.
 
-### R10 — No merge request before landing; a later change is fixed forward · ADDED (D-A89-LAND-UNIT (a), D-A89-LAND-LAST (a)) · A89.4
+### R10 — No merge request before landing; a later change is fixed forward · ground D-A89-LAND-UNIT (a), D-A89-LAND-LAST (a) · A89.4
 
 `akmon tool spec pack <athlos>` SHALL fail a job branch whose athlos's requirements keep a marker or whose delta
 file remains, and a branch with a commit after its last landing commit that touches the contract — the
@@ -211,12 +211,14 @@ SHALL NOT propose rewriting history (design §6.1).
   commit touching no specification and no named test · WHEN `spec pack A9.1` runs · THEN it passes. Test:
   `unit meta/tests/test_spec_pack.py::test_ordinary_commits_after_landing_pass`.
 
-### R11 — The review reads three texts against the target · ADDED (D-A89-PACK (a)) · A89.4
+### R11 — The review reads three texts against the target · ground D-A89-PACK (a), D-A89-4-TARGET (b) · A89.4
 
 `spec pack <athlos>` SHALL ask for the target branch to be merged in when its head is not an ancestor of the
 branch's head, SHALL carry each changed specification at the merge base, at the parent of the last landing commit
 with its delta, and at the head, and SHALL report a `MODIFIED` or `REMOVED` quote that differs from the target's
 text and an `ADDED` number the target already holds (design §6.2).
+
+`spec pack` SHALL take as the target `--target BRANCH`, else the record's `[git] default_branch`, else the remote's HEAD, else the local `origin/HEAD`, else the first of `develop`, `main`, `master` that exists; when none is found it SHALL fail naming `[git] default_branch` and `--target`.
 
 - **R11.1 — a stale target is named.** GIVEN a target branch with a commit the job branch lacks · WHEN `spec
   pack` runs · THEN it fails, asking to merge the target first. Test:
@@ -229,8 +231,29 @@ text and an `ADDED` number the target already holds (design §6.2).
   are findings, the second naming the next free number. Test:
   `unit meta/tests/test_spec_pack.py::test_findings_against_target`.
 - **R11.4 — the two implementations answer alike.** Test: `conf meta/conformance/scenarios/tools/spec-pack.toml`.
+- **R11.5 — `--target` names the target.** GIVEN a record with `[git] default_branch = "main"`, a remote whose HEAD
+  is `main`, and a stale `develop` · WHEN `spec pack --target develop` runs · THEN the target it names is `develop`.
+  Test: `unit meta/tests/test_spec_pack.py::test_target_option_wins`.
+- **R11.6 — the record's key names the target before the remote does, and is read strictly.** GIVEN `[git]
+  default_branch = "develop"` and a remote whose HEAD is `main` · WHEN `spec pack` runs with no `--target` · THEN the
+  target is `develop`; a key that is not a string fails, naming `default_branch`. Test:
+  `unit meta/tests/test_spec_pack.py::test_target_key_wins_over_the_remote`; `unit
+  meta/tests/test_spec_pack.py::test_target_key_is_read_strictly`; `conf
+  meta/conformance/scenarios/tools/spec-pack-target-key.toml`.
+- **R11.7 — the remote's HEAD names the target.** GIVEN no `--target` and no key, and a remote whose HEAD is
+  `develop` · WHEN `spec pack` runs · THEN the target is `develop`. Test:
+  `unit meta/tests/test_spec_pack.py::test_target_is_the_remotes_head`.
+- **R11.8 — the remote that does not answer leaves the local fallback.** GIVEN no `--target`, no key and an
+  unreachable remote · WHEN `spec pack` runs · THEN the target is the local `origin/HEAD`; with no remote at all it is
+  the first of `develop`, `main`, `master` that exists. Test:
+  `unit meta/tests/test_spec_pack.py::test_target_falls_back_to_the_local_origin_head`; `unit
+  meta/tests/test_spec_pack.py::test_target_falls_back_to_the_first_local_default`.
+- **R11.9 — no target found names its fix.** GIVEN no `--target`, no key, no remote and none of `develop`, `main`,
+  `master` · WHEN `spec pack` runs · THEN it exits 2, its message naming `[git] default_branch` and `--target`. Test:
+  `unit meta/tests/test_spec_pack.py::test_no_target_names_its_fix`; `conf
+  meta/conformance/scenarios/tools/spec-pack-target-missing.toml`.
 
-### R12 — A landed scenario's test changes only with a marker · ADDED (D-A89-DRIFT (a)) · A89.4
+### R12 — A landed scenario's test changes only with a marker · ground D-A89-DRIFT (a) · A89.4
 
 `spec check --base <ref>` SHALL fail a test that a landed requirement's scenario names, changed or deleted since
 `<ref>`, while no requirement tagged with the branch's athlos (read from the branch name) marks that requirement
@@ -246,7 +269,7 @@ compared by its function's source, any other by its file (design §7).
 - **R12.3 — a neighbour's edit is not drift.** GIVEN a change to `test_b` in the same file only · THEN it passes.
   Test: `unit meta/tests/test_spec_check.py::test_drift_function_scoped`.
 
-### R13 — A specification never runs ahead of its decision · ADDED (D-A89-GROUND-STAGE (a)) · A89.4
+### R13 — A specification never runs ahead of its decision · ground D-A89-GROUND-STAGE (a) · A89.4
 
 The check SHALL fail an `accepted` or `landed` specification whose requirement names as its ground an ADR block
 that is not accepted, and SHALL NOT fail it under `proposed` (design §7).
@@ -256,7 +279,7 @@ that is not accepted, and SHALL NOT fail it under `proposed` (design §7).
   block. Test: `unit meta/tests/test_spec_check.py::test_ground_block_accepted`.
 - **R13.2 — under `proposed` it passes.** Test: `unit meta/tests/test_spec_check.py::test_ground_block_proposed_spec`.
 
-### R14 — A landed requirement keeps its ground · ADDED (D-A89-LAND-GROUND (a)) · A89.4
+### R14 — A landed requirement keeps its ground · ground D-A89-LAND-GROUND (a) · A89.4
 
 `akmon tool spec land <athlos>` SHALL turn `ADDED (<decision>)` into `· ground <decision>` and SHALL NOT drop the
 ground; the check SHALL read `ground` as no marker, and `show --test` and the ground's stage (R13) SHALL read it as

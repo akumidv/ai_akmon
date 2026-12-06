@@ -6,6 +6,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,10 +20,12 @@ import {
   applyLanding,
   check,
   main,
+  pack,
   markerIsValid,
   parseAthlosGroups,
   parseSpec,
   planLanding,
+  readBase,
   scenarioAthloses,
   scenarioId,
   show,
@@ -684,6 +687,18 @@ test("delta_name_malformed_is_a_finding", () => {
   }
 });
 
+test("delta_named_by_athlos", () => {
+  const delta = deltaText(numberedBody([4], "A9.1", "ADDED"));
+  const wrong = check(project({ specs: { "x.spec.md": landedX(), "x.A9.delta.spec.md": delta } }), TEXTS);
+  const [finding, ...rest] = withRule(wrong, "delta-name");
+  assert.equal(rest.length, 0);
+  assert.ok(finding.message.includes("x.A9.delta.spec.md"));
+  assert.ok(finding.fix.includes("x.A9.1.delta.spec.md"), "the fix names the form with the athlos");
+  const right = check(project({ specs: { "x.spec.md": landedX(), "x.A9.1.delta.spec.md": delta } }), TEXTS);
+  assert.deepEqual(withRule(right, "delta-name"), []);
+  assert.deepEqual(errors(right), []);
+});
+
 test("delta_stale_fix_names_the_athlos", () => {
   const delta = deltaText(numberedBody([2], "A9.1", "MODIFIED (x.spec R2: the rule)"));
   const root = project({ specs: { "x.spec.md": landedX(), "x.A9.1.delta.spec.md": delta } });
@@ -954,7 +969,7 @@ test("land_preview_and_apply", () => {
   assert.equal(applied.code, 0);
   assert.ok(applied.stdout.includes("git commit") && applied.stdout.includes("A9.1"));
   const text = fs.readFileSync(file, "utf8");
-  assert.ok(text.includes("### R1 — One · A9.1") && !text.includes("ADDED"));
+  assert.ok(text.includes("### R1 — One · ground D-X (a) · A9.1") && !text.includes("ADDED"));
   assert.ok(!text.split("| Athlos")[0].includes("R3"), "the removed requirement and its scenario leave the file");
   assert.ok(text.includes("MODIFIED (other.spec R5: the old sentence)"), "the other athlos's marker stays");
   assert.ok(text.includes("Stage: accepted"), "the stage stays while a marker is left");
@@ -1279,6 +1294,564 @@ test("land_modified_in_the_same_specification_has_no_follow_line", () => {
   );
   const other = planLanding(landProject(), TEXTS, "A9.2");
   assert.equal(other.lines.filter((line) => line.includes("change this at its owner")).length, 1);
+});
+
+// the ground survives landing (A89.4, R14) ---------------------------------------------
+
+const GROUND = "ADR 0034/D17";
+
+test("land_keeps_ground", () => {
+  const root = landProject({ files: { "specs/x.spec.md": LAND_SPEC.replace("ADDED (D-X (a))", `ADDED (${GROUND})`) } });
+  applyLanding(root, TEXTS, "A9.1");
+  const text = fs.readFileSync(path.join(root, "specs/x.spec.md"), "utf8");
+  assert.ok(text.includes(`### R1 — One · ground ${GROUND} · A9.1\n`));
+  assert.ok(!text.includes("ADDED"));
+  assert.deepEqual(errors(check(root, TEXTS)), [], "the landed line is no marker for the check");
+});
+
+test("landed_ground_is_no_marker", () => {
+  const body = LANDED_BODY.replace("One · A9.1", `One · ground ${GROUND} · A9.1`);
+  const found = check(project({ specs: { "a.spec.md": specText(body, { stage: "landed" }) } }), TEXTS);
+  assert.deepEqual(withRule(found, "landed-marker"), []);
+  assert.deepEqual(errors(found), []);
+  const [requirement] = parseSpec("a.spec.md", body).requirements;
+  assert.deepEqual(
+    [requirement.marker, requirement.ground, requirement.groups, requirement.title],
+    ["", GROUND, [["A9.1"]], "One"],
+  );
+});
+
+// the drift of landed tests (A89.4, R12) ------------------------------------------------
+
+const driftSpec = (/** @type {string} */ marker) => `# Specification — drift
+
+> **Stage: accepted.** Design: none.
+
+### R2 — Two${marker} · A9.1
+
+The check SHALL do two.
+
+- **R2.1 — second.** GIVEN a · WHEN b · THEN c. Test: \`unit tests/test_x.py::test_a\`.
+
+| Athlos | Requirements |
+|---|---|
+| A9.1 the athlos | R2 |
+`;
+const DRIFT_TESTS = "def test_a():\n    assert 1\n\n\ndef test_b():\n    assert 2\n";
+
+/**
+ * @param {string} root
+ * @param {...string} args
+ * @returns {string}
+ */
+function git(root, ...args) {
+  const identity = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"];
+  return execFileSync("git", [...identity, ...args], { cwd: root, encoding: "utf8" }).trim();
+}
+
+/**
+ * A repository whose first commit holds a landed `R2` naming `test_a`; the job branch is checked out.
+ * @param {string} [branch]
+ * @param {string} [tests]
+ * @returns {string}
+ */
+function driftProject(branch = "_aitna/A9-demo.1", tests = DRIFT_TESTS) {
+  const root = tempDir("akmon-spec-drift-");
+  write(root, RECORD, "");
+  write(root, "docs/specs/x.spec.md", driftSpec(""));
+  write(root, TEST_FILE, tests);
+  git(root, "init", "-q", "-b", "main");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "base");
+  git(root, "checkout", "-q", "-b", branch);
+  return root;
+}
+
+/**
+ * @param {string} root
+ * @param {string[]} extra
+ * @returns {{code: number, stdout: string}}
+ */
+function driftCheck(root, extra = []) {
+  const done = run(["check", "--root", root, "--base", "main", ...extra]);
+  return { code: done.code, stdout: done.stdout };
+}
+
+test("drift_without_marker", () => {
+  const root = driftProject();
+  assert.equal(driftCheck(root).code, 0, "nothing changed, nothing drifts");
+  write(root, TEST_FILE, DRIFT_TESTS.replace("assert 1", "assert 1 + 0"));
+  const { code, stdout } = driftCheck(root);
+  assert.equal(code, 1);
+  const lines = stdout.split("\n").filter((line) => line.includes("spec.drift"));
+  assert.equal(lines.length, 1);
+  assert.ok(lines[0].includes("R2") && lines[0].includes(`${TEST_FILE}::test_a`));
+  assert.ok(lines[0].includes("MODIFIED") && lines[0].includes("A9.1"), "the fix names the marker and the athlos");
+  write(root, TEST_FILE, ""); // a deleted test is drift too
+  assert.ok(driftCheck(root).stdout.includes("spec.drift"));
+});
+
+test("drift_with_marker", () => {
+  const root = driftProject();
+  write(root, TEST_FILE, DRIFT_TESTS.replace("assert 1", "assert 1 + 0"));
+  const marked = driftSpec(" · MODIFIED (the old rule)");
+  write(root, "docs/specs/x.spec.md", marked);
+  const { code, stdout } = driftCheck(root);
+  assert.deepEqual([code, stdout.includes("spec.drift")], [0, false], stdout);
+  write(root, "docs/specs/x.spec.md", marked.replace("· A9.1", "· A9.2").replace("| A9.1 the", "| A9.2 the"));
+  assert.ok(driftCheck(root).stdout.includes("spec.drift"), "a marker of another athlos is no excuse");
+});
+
+test("drift_function_scoped", () => {
+  const root = driftProject();
+  write(root, TEST_FILE, DRIFT_TESTS.replace("assert 2", "assert 2 + 0"));
+  const { code, stdout } = driftCheck(root);
+  assert.deepEqual([code, stdout.includes("spec.drift")], [0, false], stdout);
+  assert.equal(run(["check", "--root", root, "--base"]).code, 0, "the default base is the merge base");
+  assert.equal(readBase(root, TEXTS, "").athlos, "A9.1");
+});
+
+const SHAPED_TESTS = `import pytest
+
+
+@pytest.mark.parametrize(
+    "value",
+    [1, 2],
+)
+def test_a(
+    value,
+):
+    text = """
+first
+"""
+    assert value
+
+
+def test_b():
+    assert 2
+`;
+
+test("drift_reads_a_python_function_as_ast_does", () => {
+  // A decorator over several lines, a signature closed at column 0 and a string whose text starts at column 0 all
+  // belong to the function, as Python's \`ast\` reads them; a neighbour's edit still is no drift.
+  /** @type {[string, string, boolean][]} */
+  const edits = [
+    ["[1, 2]", "[1, 2, 3]", true],
+    ["assert value", "assert value or True", true],
+    ["first", "second", true],
+    ["assert 2", "assert 2 + 0", false],
+  ];
+  for (const [from, to, drifts] of edits) {
+    const root = driftProject("_aitna/A9-demo.1", SHAPED_TESTS);
+    write(root, TEST_FILE, SHAPED_TESTS.replace(from, to));
+    assert.equal(driftCheck(root).stdout.includes("spec.drift"), drifts, `${from} -> ${to}`);
+  }
+});
+
+// the pack of an athlos (A89.4, R10, R11) -----------------------------------------------
+
+const JOB = "_aitna/A9-demo.1";
+const SPEC_FILE = "docs/specs/x.spec.md";
+const DELTA_FILE = "docs/specs/x.A9.1.delta.spec.md";
+const TEST_BODY = "def test_a():\n    pass\n";
+
+/**
+ * @param {number} number
+ * @param {string} marker
+ * @param {string} [sentence]
+ * @returns {string}
+ */
+function requirementBlock(number, marker, sentence = "The check SHALL do it") {
+  const tail = marker ? ` · ${marker}` : "";
+  return (
+    `### R${number} — Rule ${number}${tail} · A9.1\n\n${sentence}.\n\n` +
+    `- **R${number}.1 — case.** GIVEN a · WHEN b · THEN c. Test: \`unit ${TEST_FILE}::test_a\`.\n\n`
+  );
+}
+
+/**
+ * @param {string[]} blocks
+ * @param {string} [numbers]
+ * @returns {string}
+ */
+function packSpec(blocks, numbers = "R1") {
+  const header = "# Specification — pack\n\n> **Stage: accepted.** Design: none.\n\n";
+  return `${header}${blocks.join("")}\n| Athlos | Requirements |\n|---|---|\n| A9.1 the athlos | ${numbers} |\n`;
+}
+
+/**
+ * @param {string[]} blocks
+ * @returns {string}
+ */
+function packDelta(blocks) {
+  return `# Delta — pack\n\n> **Stage: accepted.** Delta of: [x](x.spec.md).\n\n${blocks.join("")}`;
+}
+
+/**
+ * Write `files` (`null` deletes one) and commit them all.
+ * @param {string} root
+ * @param {string} message
+ * @param {Record<string, string | null>} files
+ */
+function commit(root, message, files) {
+  for (const [name, text] of Object.entries(files)) {
+    if (text === null) {
+      fs.rmSync(path.join(root, name));
+    } else {
+      write(root, name, text);
+    }
+  }
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", message);
+}
+
+/**
+ * A repository whose `main` holds `baseSpec`, with the job branch checked out from it.
+ * @param {string} baseSpec
+ * @returns {string}
+ */
+function packRepo(baseSpec) {
+  const root = tempDir("akmon-spec-pack-");
+  git(root, "init", "-q", "-b", "main");
+  commit(root, "base", { "_aitna/.akmon.toml": "", [SPEC_FILE]: baseSpec, [TEST_FILE]: TEST_BODY });
+  git(root, "checkout", "-q", "-b", JOB);
+  return root;
+}
+
+const LANDED_BASE = packSpec([requirementBlock(1, "")]);
+
+/**
+ * The job branch: a delta adding R2, then the commit that lands it into the specification.
+ * @param {string} root
+ */
+function landedBranch(root) {
+  commit(root, "A9.1: work", { [DELTA_FILE]: packDelta([requirementBlock(2, "ADDED (D-X (a))")]) });
+  const landed = packSpec([requirementBlock(1, ""), requirementBlock(2, "ground D-X (a)")], "R1, R2");
+  commit(root, "A9.1: land x", { [SPEC_FILE]: landed, [DELTA_FILE]: null });
+}
+
+/** @param {string} root */
+const packed = (root) => pack(root, TEXTS, "A9.1", "main");
+/** @param {ReturnType<typeof pack>} result */
+const packErrors = (result) => result.findings.filter((item) => item.severity === "error");
+
+test("unlanded_athlos_refused", () => {
+  const root = packRepo(LANDED_BASE);
+  commit(root, "A9.1: work", {
+    [SPEC_FILE]: packSpec([requirementBlock(1, ""), requirementBlock(4, "ADDED (D-X (a))")]),
+  });
+  const result = packed(root);
+  const found = result.findings.filter((item) => item.code === "spec.pack-unlanded");
+  assert.equal(found.length, 1);
+  assert.ok(found[0].message.includes("R4"));
+  assert.ok(found[0].fix.includes("spec land A9.1"));
+  assert.equal(exitCode([...result.findings]), 1);
+  commit(root, "A9.1: delta", { [DELTA_FILE]: packDelta([requirementBlock(5, "ADDED")]) });
+  const left = packed(root).findings.filter((item) => item.code === "spec.pack-delta-left");
+  assert.deepEqual(
+    left.map((item) => item.target),
+    [DELTA_FILE],
+  );
+});
+
+test("change_after_landing_fixed_forward", () => {
+  const root = packRepo(LANDED_BASE);
+  landedBranch(root);
+  assert.deepEqual(packErrors(packed(root)), []);
+  commit(root, "fix the test", { [TEST_FILE]: `${TEST_BODY}\n\ndef test_extra():\n    pass\n` });
+  const found = packed(root).findings.filter((item) => item.code === "spec.pack-contract-after");
+  assert.equal(found.length, 1);
+  assert.ok(found[0].message.includes(TEST_FILE));
+  assert.ok(found[0].fix.includes("MODIFIED") && found[0].fix.includes("spec land A9.1"));
+  for (const word of ["reset", "rebase", "amend"]) {
+    assert.ok(!(found[0].message + found[0].fix).toLowerCase().includes(word), word);
+  }
+});
+
+test("ordinary_commits_after_landing_pass", () => {
+  const root = packRepo(LANDED_BASE);
+  landedBranch(root);
+  git(root, "checkout", "-q", "main");
+  commit(root, "the target moves", { "docs/other.md": "other\n" });
+  git(root, "checkout", "-q", JOB);
+  git(root, "merge", "-q", "--no-ff", "-m", "merge main", "main");
+  commit(root, "ordinary", { "README.md": "readme\n" });
+  assert.deepEqual(packErrors(packed(root)), []);
+  assert.equal(run(["pack", "A9.1", "--root", root, "--target", "main"]).code, 0);
+});
+
+test("stale_target_named", () => {
+  const root = packRepo(LANDED_BASE);
+  landedBranch(root);
+  git(root, "checkout", "-q", "main");
+  commit(root, "the target moves", { "docs/other.md": "other\n" });
+  git(root, "checkout", "-q", JOB);
+  const found = packed(root).findings.filter((item) => item.code === "spec.pack-target-stale");
+  assert.equal(found.length, 1);
+  assert.ok(found[0].message.includes("main") && found[0].fix.includes("merge"));
+});
+
+/**
+ * The carried texts of a pack by `path|merge base | as reviewed | head`.
+ * @param {readonly string[]} lines
+ * @returns {Map<string, string>}
+ */
+function sections(lines) {
+  /** @type {Map<string, string[]>} */
+  const found = new Map();
+  let key = null;
+  for (const line of lines) {
+    const match = /^=== (\S+) \[(merge base|as reviewed|head)[^\]]*\] ===$/u.exec(line);
+    if (match !== null) {
+      key = `${match[1]}|${match[2]}`;
+      found.set(key, []);
+    } else if (key !== null) {
+      found.get(key)?.push(line);
+    }
+  }
+  return new Map([...found].map(([name, text]) => [name, text.join("\n")]));
+}
+
+test("three_texts", () => {
+  const root = packRepo(LANDED_BASE);
+  landedBranch(root);
+  const texts = sections(packed(root).lines);
+  const at = (/** @type {string} */ file, /** @type {string} */ label) => texts.get(`${file}|${label}`) ?? "";
+  assert.ok(!at(SPEC_FILE, "merge base").includes("R2"), "the merge base holds no R2");
+  assert.ok(at(DELTA_FILE, "merge base").includes("(absent)"));
+  assert.ok(!at(SPEC_FILE, "as reviewed").includes("R2"), "the specification as reviewed holds the delta apart");
+  assert.ok(at(DELTA_FILE, "as reviewed").includes("Delta of: [x](x.spec.md)"), "the delta as reviewed is carried");
+  assert.ok(at(SPEC_FILE, "head").includes("ground D-X (a)"), "the head holds the landed specification");
+  assert.ok(at(DELTA_FILE, "head").includes("(absent)"), "the delta is gone at the head");
+});
+
+test("findings_against_target", () => {
+  const root = packRepo(packSpec([requirementBlock(1, ""), requirementBlock(2, "", "The check SHALL do two")]));
+  commit(root, "A9.1: work", {
+    [DELTA_FILE]: packDelta([
+      requirementBlock(2, "MODIFIED (The check SHALL do two)", "The check SHALL do twice"),
+      requirementBlock(7, "ADDED (D-X (a))"),
+    ]),
+  });
+  const landed = packSpec(
+    [
+      requirementBlock(1, ""),
+      requirementBlock(2, "", "The check SHALL do twice"),
+      requirementBlock(7, "ground D-X (a)"),
+    ],
+    "R1, R2, R7",
+  );
+  commit(root, "A9.1: land x", { [SPEC_FILE]: landed, [DELTA_FILE]: null });
+  git(root, "checkout", "-q", "main");
+  const moved = packSpec(
+    [
+      requirementBlock(1, ""),
+      requirementBlock(2, "", "The check SHALL do many"),
+      requirementBlock(7, "", "The target holds R7"),
+    ],
+    "R1, R2, R7",
+  );
+  commit(root, "the target moves", { [SPEC_FILE]: moved });
+  git(root, "checkout", "-q", JOB);
+  const found = new Map(packed(root).findings.map((item) => [item.code, item]));
+  assert.ok(found.get("spec.pack-quote-moved")?.message.includes("R2"));
+  assert.ok(found.get("spec.pack-number-held")?.message.includes("R7"));
+  assert.ok(found.get("spec.pack-number-held")?.fix.includes("R8"), "it names the next free number");
+});
+
+// the target branch (D-A89-4-TARGET): --target, the record's key, the remote's HEAD, the local fallback ---------
+
+/**
+ * `main` and `develop` each hold a commit the checked-out job branch lacks, so a pack names its target.
+ * @param {string} root
+ */
+function twoMovedTargets(root) {
+  git(root, "checkout", "-q", "main");
+  commit(root, "main moves", { "docs/main.md": "main\n" });
+  git(root, "checkout", "-q", "-b", "develop", "main~1");
+  commit(root, "develop moves", { "docs/develop.md": "develop\n" });
+  git(root, "checkout", "-q", JOB);
+}
+
+/**
+ * A bare repository as `origin` (a file remote, no network), whose HEAD is `head`.
+ * @param {string} root
+ * @param {string} head
+ */
+function addOrigin(root, head) {
+  const bare = tempDir("akmon-spec-origin-");
+  git(bare, "init", "-q", "--bare", ".");
+  git(root, "remote", "add", "origin", bare);
+  git(root, "push", "-q", "origin", "main", "develop");
+  git(bare, "symbolic-ref", "HEAD", `refs/heads/${head}`);
+}
+
+/**
+ * The branch the `pack-target-stale` finding of `pack A9.1 ...options` names; `null` when it is not raised.
+ * @param {string} root
+ * @param {...string} options
+ * @returns {{code: number, stale: string | null, stdout: string}}
+ */
+function targeted(root, ...options) {
+  const done = run(["pack", "A9.1", "--root", root, ...options]);
+  const line = done.stdout.split("\n").find((item) => item.includes("spec.pack-target-stale")) ?? "";
+  return { code: done.code, stale: /target branch (\S+) is not/u.exec(line)?.[1] ?? null, stdout: done.stdout };
+}
+
+/**
+ * @param {string} root
+ * @param {string} text
+ */
+function writeRecord(root, text) {
+  fs.writeFileSync(path.join(root, "_aitna", ".akmon.toml"), text);
+}
+
+test("target_option_wins", () => {
+  const root = packRepo(LANDED_BASE);
+  twoMovedTargets(root);
+  addOrigin(root, "main");
+  writeRecord(root, '[git]\ndefault_branch = "main"\n');
+  assert.equal(targeted(root, "--target", "develop").stale, "develop");
+});
+
+test("target_key_wins_over_the_remote", () => {
+  const root = packRepo(LANDED_BASE);
+  twoMovedTargets(root);
+  addOrigin(root, "main");
+  writeRecord(root, '[git]\ndefault_branch = "develop"\n');
+  assert.equal(targeted(root).stale, "develop");
+});
+
+test("target_is_the_remotes_head", () => {
+  const root = packRepo(LANDED_BASE);
+  twoMovedTargets(root);
+  addOrigin(root, "develop");
+  assert.equal(targeted(root).stale, "develop");
+});
+
+test("target_falls_back_to_the_local_origin_head", () => {
+  const root = packRepo(LANDED_BASE);
+  twoMovedTargets(root);
+  addOrigin(root, "main");
+  git(root, "remote", "set-head", "origin", "develop");
+  git(root, "remote", "set-url", "origin", path.join(tempDir("akmon-spec-gone-"), "gone.git")); // unreachable
+  assert.equal(targeted(root).stale, "develop");
+});
+
+for (const [names, expected] of /** @type {[string[], string][]} */ ([
+  [["develop", "main"], "develop"],
+  [["main"], "main"],
+  [["master"], "master"],
+])) {
+  test(`target_falls_back_to_the_first_local_default_${expected}_of_${names.join("_")}`, () => {
+    const root = packRepo(LANDED_BASE);
+    git(root, "branch", "-m", "main", "trunk");
+    for (const name of names) {
+      git(root, "branch", name, "trunk");
+      git(root, "checkout", "-q", name);
+      commit(root, `${name} moves`, { [`docs/${name}.md`]: "x\n" });
+    }
+    git(root, "checkout", "-q", JOB);
+    assert.equal(targeted(root).stale, expected);
+  });
+}
+
+test("no_target_names_its_fix", () => {
+  const root = packRepo(LANDED_BASE);
+  git(root, "branch", "-m", "main", "trunk");
+  const done = targeted(root);
+  assert.equal(done.code, 2);
+  assert.ok(done.stdout.includes("[git] default_branch") && done.stdout.includes("--target"));
+});
+
+test("target_key_is_read_strictly", () => {
+  const root = packRepo(LANDED_BASE);
+  writeRecord(root, "[git]\ndefault_branch = 3\n");
+  const done = targeted(root);
+  assert.equal(done.code, 2);
+  assert.ok(done.stdout.includes("default_branch"));
+});
+
+// the ground's stage (A89.4, R13) ------------------------------------------------------
+
+const ADR_PARTIAL = "# 0099 — a decision\n\n- **Status:** Accepted for **D01**. The owner answered in session.\n";
+const ADR_ALL = "# 0098 — another\n\n- **Status:** Accepted\n";
+const ADR_PROPOSED = "# 0097 — a third\n\n- **Status:** Proposed\n";
+
+/**
+ * @param {string} ground
+ * @param {string} [stage]
+ * @returns {Record<string, string>}
+ */
+function grounded(ground, stage = "accepted") {
+  return { "a.spec.md": specText(DEFAULT_BODY.replace("ADDED (D-X (a))", `ADDED (${ground})`), { stage }) };
+}
+
+test("ground_block_accepted", () => {
+  const adrs = {
+    "docs/adr/0099-x.md": ADR_PARTIAL,
+    "docs/adr/0098-y.md": ADR_ALL,
+    "docs/adr/0097-z.md": ADR_PROPOSED,
+  };
+  const found = check(project({ specs: grounded("ADR 0099/D02"), files: adrs }), TEXTS);
+  const [finding, ...rest] = withRule(found, "ground-block");
+  assert.equal(rest.length, 0);
+  assert.ok(finding.message.includes("ADR 0099/D02") && finding.message.includes("R1"));
+  assert.ok(finding.fix.includes("docs/adr/0099-x.md"));
+  assert.equal(exitCode(found), 1);
+  for (const ground of ["ADR 0099/D01", "ADR 0098/D07", "D-X (a)"]) {
+    assert.deepEqual(
+      withRule(check(project({ specs: grounded(ground), files: adrs }), TEXTS), "ground-block"),
+      [],
+      ground,
+    );
+  }
+  for (const ground of ["ADR 0097/D01", "ADR 0096/D01"]) {
+    const refused = check(project({ specs: grounded(ground), files: adrs }), TEXTS);
+    assert.equal(withRule(refused, "ground-block").length, 1, ground);
+  }
+  const body = LANDED_BODY.replace("One · A9.1", "One · ground ADR 0099/D02 · A9.1");
+  const landed = check(project({ specs: { "a.spec.md": specText(body, { stage: "landed" }) }, files: adrs }), TEXTS);
+  assert.equal(withRule(landed, "ground-block").length, 1, "a landed specification keeps its ground's stage too");
+});
+
+test("ground_block_proposed_spec", () => {
+  const adrs = { "docs/adr/0099-x.md": ADR_PARTIAL };
+  const found = check(project({ specs: grounded("ADR 0099/D02", "proposed"), files: adrs }), TEXTS);
+  assert.deepEqual(withRule(found, "ground-block"), []);
+  const bare = check(project({ specs: grounded("ADR 0099/D02") }), TEXTS);
+  assert.deepEqual(withRule(bare, "ground-block"), [], "no docs/adr folder, no ADR to read");
+});
+
+// leftovers of the A89.2 review (A89.4) ---------------------------------------------------
+
+test("show_ambiguous_says_several_specifications", () => {
+  const specs = { "a.spec.md": specText(), "b.spec.md": specText(), "c.spec.md": specText() };
+  const root = project({ specs, steps: { "A9.1": ["- [ ] R1.1"] } });
+  const [state] = show(root, TEXTS, "A9.1");
+  assert.equal(state.state, "failing");
+  assert.ok(state.reason.includes("several specifications"));
+  assert.ok(state.reason.includes("a.spec#R1.1") && state.reason.includes("c.spec#R1.1"));
+});
+
+test("table_missing_names_the_first_athlos_by_number", () => {
+  const body = `${DEFAULT_BODY.replace("· A9.1", "· A10.1")}- **R1.2 — second.** Test: \`unit ${GOOD_TEST}\`. · A9.1\n`;
+  const found = check(project({ specs: { "a.spec.md": specText(body, { table: null }) } }), TEXTS);
+  const [finding] = withRule(found, "table-missing");
+  assert.ok(finding.fix.includes("A9.1") && !finding.fix.includes("A10.1"));
+});
+
+test("show_test_nested_parameter_id", () => {
+  const root = project();
+  assert.ok(showTest(root, `${GOOD_TEST}[x[1]]`, TEXTS).length > 0);
+  assert.ok(showTest(root, `${GOOD_TEST}[a-[b]-c]`, TEXTS).length > 0);
+});
+
+test("land_with_test_option_is_unrecognized", () => {
+  const stopped = run(["land", "A9.1", "--test", "x"]);
+  assert.equal(stopped.code, 2);
+  assert.ok(stopped.stderr.includes("unrecognized arguments: --test x"), stopped.stderr);
+  assert.ok(!stopped.stderr.includes("A9.1"), "the athlos is no stray argument");
 });
 
 test("park_imports_the_leaf_and_spec_re_exports_it", () => {

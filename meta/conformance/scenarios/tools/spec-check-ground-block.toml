@@ -1,0 +1,51 @@
+id = "tools/spec-check-ground-block"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:spec"]
+
+# R13.1, R13.2: an accepted specification whose requirement rests on an ADR block the ADR's Status does not accept
+# is one finding, spec.ground-block, naming the block and the file to accept it in; a block the Status lists, as a
+# range or alone, passes. Both implementations answer alike.
+
+[fixture]
+attach = "none"
+git = false
+
+[fixture.files]
+"_aitna/.akmon.toml" = ""
+"tests/test_x.py" = "def test_a():\n    pass\n"
+"docs/adr/0099-x.md" = """
+# 0099 — a decision
+
+- **Status:** Accepted for **D01–D03**. The owner answered in session.
+"""
+"docs/specs/x.spec.md" = """
+# Specification — x
+
+> **Stage: accepted.** Design: none.
+
+### R1 — One · ADDED (ADR 0099/D02) · A9.1
+
+The check SHALL do one.
+
+- **R1.1 — first.** Test: `unit tests/test_x.py::test_a`.
+
+### R2 — Two · ADDED (ADR 0099/D04) · A9.1
+
+The check SHALL do two.
+
+- **R2.1 — second.** Test: `unit tests/test_x.py::test_a`.
+
+| Athlos | Requirements |
+|---|---|
+| A9.1 the athlos | R1, R2 |
+"""
+
+[run]
+tool = "spec"
+argv = ["check", "--root", "."]
+
+[expected]
+exit = 1
+stderr = ""
+stdout = "OK spec.plans-skipped: no ergon root at _aitna/.ergon: the steps-against-scenarios and the declared-athlos rules are skipped → run the check where the ergon plans exist to apply those rules\nERROR spec.ground-block docs/specs/x.spec.md:11: requirement R2 rests on ADR 0099/D04 and the Status of docs/adr/0099-x.md does not accept it, while the specification is accepted → accept ADR 0099/D04 in docs/adr/0099-x.md first, or ground R2 on a block that is accepted, or keep docs/specs/x.spec.md proposed until the owner accepts it\nOK spec.summary: 1 specifications, 2 requirements and 2 scenarios read → keep every requirement with a scenario and every scenario with a test reference\n"

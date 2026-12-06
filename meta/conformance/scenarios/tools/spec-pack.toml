@@ -1,0 +1,39 @@
+id = "tools/spec-pack"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:spec"]
+
+# R11.4: `pack` on a job branch whose athlos still holds a marker fails with one finding naming the requirement and
+# `spec land`, carries no text (nothing changed since the merge base), and exits 1. Both implementations answer alike.
+
+[fixture]
+attach = "none"
+branch = "_aitna/A9-demo.1"
+
+[fixture.files]
+"_aitna/.akmon.toml" = ""
+"tests/test_x.py" = "def test_a():\n    pass\n"
+"docs/specs/x.spec.md" = """
+# Specification — x
+
+> **Stage: accepted.** Design: none.
+
+### R4 — Four · ADDED (D-X (a)) · A9.1
+
+The check SHALL do four.
+
+- **R4.1 — fourth.** Test: `unit tests/test_x.py::test_a`.
+
+| Athlos | Requirements |
+|---|---|
+| A9.1 the athlos | R4 |
+"""
+
+[run]
+tool = "spec"
+argv = ["pack", "A9.1", "--target", "HEAD", "--root", "."]
+
+[expected]
+exit = 1
+stderr = ""
+stdout = "pack A9.1: target HEAD, landing commit none\nERROR spec.pack-unlanded docs/specs/x.spec.md:5: R4 of docs/specs/x.spec.md still reads ADDED (D-X (a)) and belongs to A9.1, which is not landed → land A9.1 with {{tool spec}} land A9.1 --apply and commit the result before the merge request\nOK spec.pack-summary: 0 changed specification files carried for A9.1 against HEAD → run {{tool spec}} pack A9.1 again after any change to the contract\n"

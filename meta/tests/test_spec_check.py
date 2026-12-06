@@ -587,6 +587,18 @@ def test_delta_name_malformed_is_a_finding(tmp_path: Path, capsys: pytest.Captur
         assert "Traceback" not in out
 
 
+def test_delta_named_by_athlos(tmp_path: Path) -> None:
+    """R8.8: a delta is named by its athlos; a name by an ergon alone is a ``delta-name`` finding with the fix."""
+    delta = _delta_text(_numbered_body((4,), "A9.1", "ADDED"))
+    wrong = _check(_project(tmp_path / "a", specs={"x.spec.md": _landed_x(), "x.A9.delta.spec.md": delta}))
+    [finding] = _with(wrong, "delta-name")
+    assert "x.A9.delta.spec.md" in finding.message
+    assert "x.A9.1.delta.spec.md" in finding.fix, "the fix names the form with the athlos"
+    right = _check(_project(tmp_path / "b", specs={"x.spec.md": _landed_x(), "x.A9.1.delta.spec.md": delta}))
+    assert _with(right, "delta-name") == []
+    assert _errors(right) == []
+
+
 def test_delta_stale_fix_names_the_athlos(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     delta = _delta_text(_numbered_body((2,), "A9.1", "MODIFIED (x.spec R2: the rule)"))
     root = _project(tmp_path, specs={"x.spec.md": _landed_x(), "x.A9.1.delta.spec.md": delta})
@@ -820,7 +832,7 @@ def test_land_preview_and_apply(tmp_path: Path, capsys: pytest.CaptureFixture[st
     applied = capsys.readouterr().out
     assert "git commit" in applied and "A9.1" in applied, "it prints the commit to make"
     text = (root / "specs/x.spec.md").read_text(encoding="utf-8")
-    assert "### R1 — One · A9.1" in text and "ADDED" not in text
+    assert "### R1 — One · ground D-X (a) · A9.1" in text and "ADDED" not in text
     assert "R3" not in text.split("| Athlos")[0], "the removed requirement and its scenario leave the file"
     assert "MODIFIED (other.spec R5: the old sentence)" in text, "the other athlos's marker stays"
     assert "Stage: accepted" in text, "the stage stays while a marker is left"
@@ -1111,6 +1123,245 @@ def test_land_modified_in_the_same_specification_has_no_follow_line(tmp_path: Pa
     assert not [line for line in landing.lines if "change this at its owner" in line]
     other = spec_tool.plan_landing(_land_project(tmp_path / "other"), TEXTS, "A9.2")
     assert [line for line in other.lines if "change this at its owner" in line], "another specification's is named"
+
+
+# the ground survives landing (A89.4, R14) -----------------------------------------------------
+
+GROUND = "ADR 0034/D17"
+
+
+def test_land_keeps_ground(tmp_path: Path) -> None:
+    """R14.1: landing turns ``ADDED (<decision>)`` into ``ground <decision>`` and drops nothing else."""
+    root = _land_project(tmp_path, {"specs/x.spec.md": LAND_SPEC.replace("ADDED (D-X (a))", f"ADDED ({GROUND})")})
+    spec_tool.apply_landing(root, TEXTS, "A9.1")
+    text = (root / "specs/x.spec.md").read_text(encoding="utf-8")
+    assert f"### R1 — One · ground {GROUND} · A9.1\n" in text
+    assert "ADDED" not in text
+    assert _errors(_check(root)) == [], "the landed line is no marker for the check"
+
+
+def test_landed_ground_is_no_marker(tmp_path: Path) -> None:
+    """R14.2: a landed specification with a ground passes, and the parser reads the ground."""
+    body = _LANDED_BODY.replace("One · A9.1", f"One · ground {GROUND} · A9.1")
+    found = _check(_project(tmp_path, specs={"a.spec.md": _spec_text(body, stage="landed")}))
+    assert _with(found, "landed-marker") == []
+    assert _errors(found) == []
+    [requirement] = spec_tool.parse_spec("a.spec.md", body).requirements
+    assert (requirement.marker, requirement.ground, requirement.groups) == ("", GROUND, (("A9.1",),))
+    assert requirement.title == "One"
+
+
+# the drift of landed tests (A89.4, R12) ------------------------------------------------------
+
+DRIFT_SPEC = """# Specification — drift
+
+> **Stage: accepted.** Design: none.
+
+### R2 — Two{marker} · A9.1
+
+The check SHALL do two.
+
+- **R2.1 — second.** GIVEN a · WHEN b · THEN c. Test: `unit tests/test_x.py::test_a`.
+
+| Athlos | Requirements |
+|---|---|
+| A9.1 the athlos | R2 |
+"""
+DRIFT_TESTS = "def test_a():\n    assert 1\n\n\ndef test_b():\n    assert 2\n"
+
+
+def _git_in(root: Path, *args: str) -> str:
+    command = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *args]
+    return subprocess.run(command, cwd=root, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def _drift_project(root: Path, *, branch: str = "_aitna/A9-demo.1", tests: str = DRIFT_TESTS) -> Path:
+    """A repository whose first commit holds a landed ``R2`` naming ``test_a``; the job branch is checked out."""
+    _write(root, RECORD, "")
+    _write(root, "docs/specs/x.spec.md", DRIFT_SPEC.format(marker=""))
+    _write(root, TEST_FILE, tests)
+    _git_in(root, "init", "-q", "-b", "main")
+    _git_in(root, "add", "-A")
+    _git_in(root, "commit", "-q", "-m", "base")
+    _git_in(root, "checkout", "-q", "-b", branch)
+    return root
+
+
+def _drift_check(root: Path, capsys: pytest.CaptureFixture[str], *extra: str) -> tuple[int, str]:
+    code = spec_tool.main(["check", "--root", str(root), "--base", "main", *extra])
+    return code, capsys.readouterr().out
+
+
+def _change_test_a(root: Path) -> None:
+    _write(root, TEST_FILE, DRIFT_TESTS.replace("assert 1", "assert 1 + 0"))
+
+
+def test_drift_without_marker(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """R12.1: a landed requirement's test changed since the base, with no marker under the branch's athlos, fails."""
+    root = _drift_project(tmp_path)
+    assert _drift_check(root, capsys)[0] == 0, "nothing changed, nothing drifts"
+    _change_test_a(root)
+    code, out = _drift_check(root, capsys)
+    assert code == 1
+    [line] = [line for line in out.split("\n") if "spec.drift" in line]
+    assert "R2" in line and f"{TEST_FILE}::test_a" in line
+    assert "MODIFIED" in line and "A9.1" in line, "the fix names the marker and the athlos"
+    _write(root, TEST_FILE, "")  # a deleted test is drift too
+    assert "spec.drift" in _drift_check(root, capsys)[1]
+
+
+def test_drift_with_marker(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """R12.2: the same change under ``R2 · MODIFIED (...) · A9.1`` passes; a marker under another athlos does not."""
+    root = _drift_project(tmp_path)
+    _change_test_a(root)
+    marked = DRIFT_SPEC.format(marker=" · MODIFIED (the old rule)")
+    _write(root, "docs/specs/x.spec.md", marked)
+    code, out = _drift_check(root, capsys)
+    assert (code, "spec.drift" in out) == (0, False), out
+    _write(root, "docs/specs/x.spec.md", marked.replace("· A9.1", "· A9.2").replace("| A9.1 the", "| A9.2 the"))
+    assert "spec.drift" in _drift_check(root, capsys)[1], "a marker of another athlos is no excuse"
+
+
+def test_drift_function_scoped(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """R12.3: an edit to a neighbour in the same file is not drift; ``--base`` alone reads the merge base."""
+    root = _drift_project(tmp_path)
+    _write(root, TEST_FILE, DRIFT_TESTS.replace("assert 2", "assert 2 + 0"))
+    code, out = _drift_check(root, capsys)
+    assert (code, "spec.drift" in out) == (0, False), out
+    assert spec_tool.main(["check", "--root", str(root), "--base"]) == 0, "the default base is the merge base"
+    capsys.readouterr()
+
+
+SHAPED_TESTS = '''import pytest
+
+
+@pytest.mark.parametrize(
+    "value",
+    [1, 2],
+)
+def test_a(
+    value,
+):
+    text = """
+first
+"""
+    assert value
+
+
+def test_b():
+    assert 2
+'''
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "verdict"),
+    [
+        ("[1, 2]", "[1, 2, 3]", "drift"),
+        ("assert value", "assert value or True", "drift"),
+        ("first", "second", "drift"),
+        ("assert 2", "assert 2 + 0", "none"),
+    ],
+)
+def test_drift_reads_a_python_function_as_ast_does(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], before: str, after: str, verdict: str
+) -> None:
+    """A decorator over several lines, a signature closed at column 0 and a string at column 0 belong to the function.
+
+    The twin reads the same function without ``ast``; this pins the answer both give.
+    """
+    root = _drift_project(tmp_path, tests=SHAPED_TESTS)
+    _write(root, TEST_FILE, SHAPED_TESTS.replace(before, after))
+    assert ("drift" if "spec.drift" in _drift_check(root, capsys)[1] else "none") == verdict
+
+
+# the ground's stage (A89.4, R13) ----------------------------------------------------------------
+
+ADR_PARTIAL = "# 0099 — a decision\n\n- **Status:** Accepted for **D01**. The owner answered in session.\n"
+ADR_ALL = "# 0098 — another\n\n- **Status:** Accepted\n"
+ADR_PROPOSED = "# 0097 — a third\n\n- **Status:** Proposed\n"
+
+
+def _grounded(ground: str, stage: str = "accepted") -> dict[str, str]:
+    body = DEFAULT_BODY.replace("ADDED (D-X (a))", f"ADDED ({ground})")
+    return {"a.spec.md": _spec_text(body, stage=stage)}
+
+
+def test_ground_block_accepted(tmp_path: Path) -> None:
+    """R13.1: a ground on an ADR block the status does not accept fails an accepted specification, naming the block."""
+    adrs = {"docs/adr/0099-x.md": ADR_PARTIAL, "docs/adr/0098-y.md": ADR_ALL, "docs/adr/0097-z.md": ADR_PROPOSED}
+    found = _check(_project(tmp_path / "a", specs=_grounded("ADR 0099/D02"), files=adrs))
+    [finding] = _with(found, "ground-block")
+    assert "ADR 0099/D02" in finding.message and "R1" in finding.message
+    assert "docs/adr/0099-x.md" in finding.fix
+    assert findings_module.exit_code(found) == 1
+    for index, ground in enumerate(("ADR 0099/D01", "ADR 0098/D07", "D-X (a)")):
+        accepted = _check(_project(tmp_path / f"ok{index}", specs=_grounded(ground), files=adrs))
+        assert _with(accepted, "ground-block") == [], ground
+    for index, ground in enumerate(("ADR 0097/D01", "ADR 0096/D01")):
+        refused = _check(_project(tmp_path / f"no{index}", specs=_grounded(ground), files=adrs))
+        assert len(_with(refused, "ground-block")) == 1, ground
+    landed = _check(
+        _project(
+            tmp_path / "landed",
+            specs={
+                "a.spec.md": _spec_text(
+                    _LANDED_BODY.replace("One · A9.1", "One · ground ADR 0099/D02 · A9.1"), stage="landed"
+                )
+            },
+            files=adrs,
+        )
+    )
+    assert len(_with(landed, "ground-block")) == 1, "a landed specification keeps its ground's stage too"
+
+
+def test_ground_block_proposed_spec(tmp_path: Path) -> None:
+    """R13.2: under ``proposed`` the same ground passes; a project with no ADR folder is not asked."""
+    adrs = {"docs/adr/0099-x.md": ADR_PARTIAL}
+    found = _check(_project(tmp_path / "a", specs=_grounded("ADR 0099/D02", stage="proposed"), files=adrs))
+    assert _with(found, "ground-block") == []
+    bare = _check(_project(tmp_path / "b", specs=_grounded("ADR 0099/D02")))
+    assert _with(bare, "ground-block") == [], "no docs/adr folder, no ADR to read"
+
+
+# leftovers of the A89.2 review (A89.4) ---------------------------------------------------------
+
+
+def test_show_ambiguous_says_several_specifications(tmp_path: Path) -> None:
+    """``show`` says "several specifications" for a bare id that more than two specifications tag, as the check does."""
+    specs = {"a.spec.md": _spec_text(), "b.spec.md": _spec_text(), "c.spec.md": _spec_text()}
+    root = _project(tmp_path, specs=specs, steps={"A9.1": ("- [ ] R1.1",)})
+    [state] = spec_tool.show(root, TEXTS, "A9.1")
+    assert state.state == "failing"
+    assert "several specifications" in state.reason
+    assert "a.spec#R1.1" in state.reason and "c.spec#R1.1" in state.reason
+
+
+def test_athlos_key_compares_the_task_number_as_a_number() -> None:
+    """``A9`` sorts before ``A10``: the table's first row and a shared requirement's waits follow it."""
+    ordered = sorted(["A10.1", "A9.10", "A9.2", "A9.1", "A100.1"], key=spec_tool._athlos_key)
+    assert ordered == ["A9.1", "A9.2", "A9.10", "A10.1", "A100.1"]
+
+
+def test_table_missing_names_the_first_athlos_by_number(tmp_path: Path) -> None:
+    body = DEFAULT_BODY.replace("· A9.1", "· A10.1") + f"- **R1.2 — second.** Test: `unit {GOOD_TEST}`. · A9.1\n"
+    found = _check(_project(tmp_path, specs={"a.spec.md": _spec_text(body, table=None)}))
+    [finding] = _with(found, "table-missing")
+    assert "A9.1" in finding.fix and "A10.1" not in finding.fix
+
+
+def test_show_test_nested_parameter_id(tmp_path: Path) -> None:
+    """A pytest parameter id that holds brackets (``test_a[x[1]]``) is stripped whole."""
+    root = _class_test_project(tmp_path, GOOD_TEST)
+    assert spec_tool.show_test(root, f"{GOOD_TEST}[x[1]]", TEXTS)
+    assert spec_tool.show_test(root, f"{GOOD_TEST}[a-[b]-c]", TEXTS)
+
+
+def test_land_with_test_option_is_unrecognized(capsys: pytest.CaptureFixture[str]) -> None:
+    """``land A9.1 --test x`` names ``--test x`` as the stray argument, not the athlos (the twin says the same)."""
+    with pytest.raises(SystemExit) as stopped:
+        spec_tool.main(["land", "A9.1", "--test", "x"])
+    assert stopped.value.code == 2
+    assert "unrecognized arguments: --test x" in capsys.readouterr().err
 
 
 # the leaf module (A89.2 fixes: no import cycle between park and spec) -------------------------

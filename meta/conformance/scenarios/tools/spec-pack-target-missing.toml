@@ -1,0 +1,38 @@
+id = "tools/spec-pack-target-missing"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:spec"]
+
+# D-A89-4-TARGET: a `[git] default_branch` that is no commit here is refused naming the key and `--target`, exit 2.
+
+[fixture]
+attach = "none"
+branch = "_aitna/A9-demo.1"
+
+[fixture.files]
+"_aitna/.akmon.toml" = "[git]\ndefault_branch = \"nowhere\"\n"
+"tests/test_x.py" = "def test_a():\n    pass\n"
+"docs/specs/x.spec.md" = """
+# Specification — x
+
+> **Stage: accepted.** Design: none.
+
+### R4 — Four · ADDED (D-X (a)) · A9.1
+
+The check SHALL do four.
+
+- **R4.1 — fourth.** Test: `unit tests/test_x.py::test_a`.
+
+| Athlos | Requirements |
+|---|---|
+| A9.1 the athlos | R4 |
+"""
+
+[run]
+tool = "spec"
+argv = ["pack", "A9.1", "--root", "."]
+
+[expected]
+exit = 2
+stderr = ""
+stdout = "error: no target branch: none of nowhere is a commit here, set [git] default_branch in the record or name one with --target\n"

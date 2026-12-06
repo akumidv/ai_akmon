@@ -1192,6 +1192,31 @@ def test_hold_needs_accepted_spec(project, capsys):
     assert _run(project, "hold", ERGON_ID, "--number", "1", *_session("s1")) == 0
 
 
+def test_hold_refuses_an_athlos_whose_delta_is_proposed(project, capsys):
+    """A89.2 R6.7: a proposed delta that tags the athlos blocks the hold, like a proposed specification."""
+    _spec_project(project, "landed")
+    spec = (
+        SPEC_OF_C186_1.format(stage="landed")
+        .replace(" · ADDED · C186.1", " · C186.9")
+        .replace("C186.1 the", "C186.9 the")
+    )
+    (project / "specs" / "a.spec.md").write_text(spec, encoding="utf-8")
+    delta = (
+        SPEC_OF_C186_1.format(stage="proposed")
+        .replace("R1 —", "R2 —")
+        .replace("R1.1", "R2.1")
+        .replace("| R1 |", "| R2 |")
+    )
+    delta = delta.replace("Design: none.", "Delta of: [a](a.spec.md).")
+    (project / "specs" / "a.C186.1.delta.spec.md").write_text(delta, encoding="utf-8")
+    assert _run(project, "hold", ERGON_ID, "--number", "1", *_session("s1")) == 1
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1
+    assert "a.C186.1.delta.spec.md" in err and "proposed" in err
+    (project / "specs" / "a.C186.1.delta.spec.md").write_text(delta.replace("proposed", "accepted"), encoding="utf-8")
+    assert _run(project, "hold", ERGON_ID, "--number", "1", *_session("s1")) == 0
+
+
 def test_hold_needs_the_athlos_it_comes_after_done(project, capsys):
     """R6.7: an athlos that comes after another is refused until that one is done."""
     ergon = _plan_ergon(project)

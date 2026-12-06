@@ -30,7 +30,7 @@ REQUIREMENT_BODY = re.compile(r"^ — (.+)$")
 _SCENARIO_HEAD = re.compile(r"^- \*\*R(\d+)\.(\d+)\b")
 _SCENARIO_TITLE = re.compile(r"^- \*\*R\d+\.\d+\s*—\s*(.*?)\.?\*\*")
 DESIGN_LINK = re.compile(r"Design:\s*\[[^\]]*\]\(([^)\s]+)\)")
-_DELTA_NAME = re.compile(r"^(.+)\.((?:[A-Z]\d+|_T\d+)(?:\.\d+)?)\.delta\.spec\.md$")
+_DELTA_NAME = re.compile(r"^(.+)\.((?:[A-Z]\d+|_T\d+)\.\d+)\.delta\.spec\.md$")
 DELTA_SUFFIX = ".delta.spec.md"
 _STAGE_LINE = re.compile(r"^>\s*\*\*Stage:\s*([^.*]*?)\s*\.?\*\*")
 TABLE_HEADER = re.compile(r"^\|\s*Athlos\s*\|")
@@ -42,6 +42,7 @@ _ATHLOS_PIECE = re.compile(rf"({_ATHLOS_ID})(?:\s*[\u2013-]\s*({_ATHLOS_ID}))?")
 _ATHLOS_SPLIT = re.compile(r"\s*,\s*|\s+and\s+")
 ATHLOS_PARTS = re.compile(r"^((?:[A-Z]\d+|_T\d+))\.(\d+)$")
 MARKER = re.compile(r"^(ADDED|MODIFIED|REMOVED)(?: \((.+)\))?$", re.DOTALL)
+_GROUND_PART = re.compile(r"^ground (.+)$", re.DOTALL)
 _TEST_TAIL = re.compile(r"\bTests?:\s*(.*)$")
 _TAIL_TAG = re.compile(r"\s·\s+([^·`]+)$")
 _BACKTICKED = re.compile(r"`([^`]+)`")
@@ -70,6 +71,8 @@ class Reference:
 class Requirement:
     """A ``### R<n>`` line: its marker as written (``""`` when absent) and its athloses as groups.
 
+    ``ground`` is the decision the requirement comes from: the one an ``ADDED (<decision>)`` marker names, or the
+    one a landed requirement keeps as ``· ground <decision>`` (D-A89-LAND-GROUND); ``ground`` is no marker.
     A group is one list element of the athlos part; a range expands to its group's every athlos.
     ``malformed`` marks a line that does not read ``### R<n> — <title> ...``; ``athlos_error`` an
     athlos part that does not parse.
@@ -84,6 +87,7 @@ class Requirement:
     groups: tuple[tuple[str, ...], ...] = ()
     malformed: bool = False
     athlos_error: bool = False
+    ground: str = ""
 
 
 @dataclass(frozen=True)
@@ -134,11 +138,16 @@ class Spec:
 
 @dataclass(frozen=True)
 class SpecConfig:
-    """What the record says the check needs: the specification globs, the ``[test] root`` and the ground rule."""
+    """What the record says the check needs.
+
+    The specification globs, the ``[test] root``, the ground rule and the default branch (``[git] default_branch``,
+    ``""`` when the record names none).
+    """
 
     paths: tuple[str, ...]
     test_root: str
     require_ground: bool = True
+    default_branch: str = ""
 
 
 # --------------------------------------------------------------------------------------
@@ -232,12 +241,17 @@ def _athlos_groups_or_none(text: str) -> tuple[tuple[str, ...], ...] | None:
 
 
 def parse_requirement(number: int, line: int, text: str, rest: str) -> Requirement:
-    """The ``### R<n>`` line at ``line`` (``rest`` is what follows its number) as a requirement."""
+    """The ``### R<n>`` line at ``line`` (``rest`` is what follows its number) as a requirement.
+
+    A ``ground <decision>`` part, which landing leaves where ``ADDED (<decision>)`` stood, is the ground and no
+    marker, wherever it stands among the parts after the title.
+    """
     body = REQUIREMENT_BODY.match(rest)
     if body is None:
         return Requirement(number, line, text, malformed=True)
-    parts = split_top_level(body.group(1))
-    title = parts[0]
+    title, *after = split_top_level(body.group(1))
+    grounds = [found.group(1) for part in after if (found := _GROUND_PART.match(part))]
+    parts = [title, *(part for part in after if not _GROUND_PART.match(part))]
     marker, athlos_text = "", ""
     if len(parts) == 2 and _athlos_groups_or_none(parts[1]) is not None:  # noqa: PLR2004 — title, athloses: a landed line
         athlos_text = parts[1]
@@ -254,6 +268,7 @@ def parse_requirement(number: int, line: int, text: str, rest: str) -> Requireme
         title,
         groups or (),
         athlos_error=bool(athlos_text) and groups is None,
+        ground=marker_ground(marker) or (grounds[0] if grounds else ""),
     )
 
 
@@ -398,7 +413,7 @@ def tagged_athloses(spec: Spec) -> dict[str, int]:
 
 
 def read_config(project_root: Path, texts: Mapping) -> SpecConfig:
-    """``[spec] paths``, ``[spec] require_ground`` and ``[test] root`` of the record, read strictly.
+    """``[spec] paths``, ``require_ground``, ``[test] root`` and ``[git] default_branch``, read strictly.
 
     Raises:
         RecordError: the record does not parse.
@@ -416,7 +431,11 @@ def read_config(project_root: Path, texts: Mapping) -> SpecConfig:
     require_ground = spec_table.get("require_ground", True)
     if not isinstance(require_ground, bool):
         raise SpecError(jsondata.fill(texts["errors"]["require_ground"], {"value": repr(require_ground)}))
-    return SpecConfig(tuple(paths), test_root.strip("/"), require_ground)
+    git_table = record.get("git", {})
+    default_branch = git_table.get("default_branch", "") if isinstance(git_table, dict) else None
+    if not isinstance(default_branch, str):
+        raise SpecError(jsondata.fill(texts["errors"]["default_branch"], {"value": repr(default_branch)}))
+    return SpecConfig(tuple(paths), test_root.strip("/"), require_ground, default_branch.strip())
 
 
 def _unusable_glob(pattern: str) -> str:
