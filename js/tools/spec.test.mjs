@@ -21,6 +21,7 @@ import {
   parseSpec,
   scenarioAthloses,
   scenarioId,
+  showTest,
   specTexts,
 } from "./spec.mjs";
 
@@ -37,7 +38,7 @@ const RECORD = "_aitna/.akmon.toml";
 const MEASUREMENTS = "_aitna/MEASUREMENTS.md";
 const TEST_FILE = "tests/test_x.py";
 const GOOD_TEST = `${TEST_FILE}::test_a`;
-const DEFAULT_BODY = `### R1 — One · ADDED · A9.1
+const DEFAULT_BODY = `### R1 — One · ADDED (D-X (a)) · A9.1
 
 The check SHALL do one.
 
@@ -80,7 +81,7 @@ function write(root, name, text) {
 }
 
 /**
- * A project: specs under `docs/design/`, the ergon `A9-demo` when `steps` is given, other files as named.
+ * A project: specs under `docs/specs/`, the ergon `A9-demo` when `steps` is given, other files as named.
  * @param {{specs?: Record<string, string>, steps?: Record<string, string[]>, files?: Record<string, string>}} [options]
  * @returns {string}
  */
@@ -88,7 +89,7 @@ function project({ specs, steps, files } = {}) {
   const root = tempDir("akmon-spec-");
   write(root, RECORD, "");
   for (const [name, text] of Object.entries(specs ?? { "a.spec.md": specText() })) {
-    write(root, `docs/design/${name}`, text);
+    write(root, `docs/specs/${name}`, text);
   }
   write(root, TEST_FILE, "def test_a():\n    pass\n");
   for (const [name, text] of Object.entries(files ?? {})) {
@@ -181,7 +182,7 @@ test("unchecked_step_exempt", () => {
 });
 
 test("existing_tests_pass", () => {
-  const body = `### R1 — One · ADDED · A9.1
+  const body = `### R1 — One · ADDED (D-X (a)) · A9.1
 
 The check SHALL do one.
 
@@ -375,7 +376,7 @@ test("marker_findings", () => {
  * @returns {Record<string, string>}
  */
 function modifiedSpecs(stage) {
-  const modifying = DEFAULT_BODY.replace("ADDED", "MODIFIED (a.spec R1: the first rule)");
+  const modifying = DEFAULT_BODY.replace("ADDED (D-X (a))", "MODIFIED (a.spec R1: the first rule)");
   return { "a.spec.md": specText(), "b.spec.md": specText(modifying, { stage }) };
 }
 
@@ -431,13 +432,13 @@ test("finding_names_fix", () => {
   const file = finding.target.slice(0, cut);
   const line = Number(finding.target.slice(cut + 1));
   const text = fs.readFileSync(path.join(root, file), "utf8").split("\n");
-  assert.equal(file, "docs/design/a.spec.md");
+  assert.equal(file, "docs/specs/a.spec.md");
   assert.ok(text[line - 1].startsWith("### R2 "));
   assert.ok(finding.fix.includes('add a line "- **R2.1 — '));
   assert.ok(found.every((item) => item.fix));
   const rendered = render(finding);
   assert.ok(rendered.includes("spec.requirement-no-scenario"));
-  assert.ok(rendered.includes("docs/design/a.spec.md"));
+  assert.ok(rendered.includes("docs/specs/a.spec.md"));
 });
 
 test("reference_from_project_root", () => {
@@ -486,6 +487,325 @@ test("no_plans_skips_plan_rules", () => {
   assert.ok(withRule(found, "requirement-no-scenario").length > 0); // the other rules still run
 });
 
+// R7 ------------------------------------------------------------------------------------
+
+/**
+ * Every `*.spec.md` below `dir`, sorted by path.
+ * @param {string} dir
+ * @returns {string[]}
+ */
+function specFilesUnder(dir) {
+  if (!fs.existsSync(dir)) {
+    return [];
+  }
+  return fs
+    .readdirSync(dir, { recursive: true, encoding: "utf8" })
+    .filter((name) => name.endsWith(".spec.md"))
+    .map((name) => path.join(dir, name))
+    .sort();
+}
+
+/**
+ * @param {string} text
+ * @returns {string}
+ */
+function designLink(text) {
+  const header = text.split("\n### ")[0];
+  const match = /Design:\s*\[[^\]]*\]\(([^)]+)\)/u.exec(header);
+  return match ? match[1] : "";
+}
+
+test("specs_live_in_docs_specs", () => {
+  assert.deepEqual(specFilesUnder(path.join(AKMON, "docs", "design")), []);
+  const specs = specFilesUnder(path.join(AKMON, "docs", "specs"));
+  assert.ok(specs.length > 0);
+  for (const spec of specs) {
+    const link = designLink(fs.readFileSync(spec, "utf8"));
+    assert.ok(link, `${spec}: no Design: link`);
+    const design = path.resolve(path.dirname(spec), link);
+    assert.ok(fs.existsSync(design) && fs.statSync(design).isFile(), `${spec}: Design: ${link} does not resolve`);
+    const folder = path.relative(path.join(AKMON, "docs", "specs"), path.dirname(spec));
+    assert.equal(
+      path.relative(path.join(AKMON, "docs", "design"), path.dirname(design)),
+      folder,
+      `${spec}: not in its design's folder`,
+    );
+    const back = [...fs.readFileSync(design, "utf8").matchAll(/\]\(([^)#]+\.spec\.md)/gu)].map((match) => match[1]);
+    assert.ok(
+      back.some((target) => path.resolve(path.dirname(design), target) === spec),
+      `${design}: no link to ${spec}`,
+    );
+  }
+});
+
+test("spec_name_unique", () => {
+  const found = check(project({ specs: { "a/x.spec.md": specText(), "b/x.spec.md": specText() } }), TEXTS);
+  const [finding, ...rest] = withRule(found, "name-twice");
+  assert.equal(rest.length, 0);
+  assert.ok(finding.message.includes("docs/specs/a/x.spec.md"));
+  assert.ok(finding.message.includes("docs/specs/b/x.spec.md"));
+  assert.equal(exitCode(found), 1);
+  assert.deepEqual(withRule(check(project({ specs: { "a/x.spec.md": specText() } }), TEXTS), "name-twice"), []);
+});
+
+// R8 ------------------------------------------------------------------------------------
+
+/**
+ * @param {Iterable<number>} numbers
+ * @param {string} athlos
+ * @param {string} [marker]
+ * @returns {string}
+ */
+function numberedBody(numbers, athlos, marker = "") {
+  const tail = marker ? ` · ${marker}` : "";
+  return [...numbers]
+    .map(
+      (number) =>
+        `### R${number} — Rule ${number}${tail} · ${athlos}\n\nThe check SHALL do ${number}.\n\n` +
+        `- **R${number}.1 — case.** Test: \`unit ${GOOD_TEST}\`.\n\n`,
+    )
+    .join("");
+}
+
+/**
+ * @param {string} [athlos]
+ * @returns {string}
+ */
+function landedX(athlos = "A9.2") {
+  return specText(numberedBody([1, 2, 3], athlos), { stage: "landed", table: `| ${athlos} the athlos | R1–R3 |` });
+}
+
+/**
+ * @param {string} body
+ * @param {string} [stage]
+ * @returns {string}
+ */
+function deltaText(body, stage = "accepted") {
+  return `# Delta — a test\n\n> **Stage: ${stage}.** Delta of: [x](x.spec.md).\n\n${body}`;
+}
+
+test("delta_read_with_its_spec", () => {
+  const delta = deltaText(numberedBody([4], "A9.1", "ADDED"));
+  const steps = { "A9.1": ["- [x] R4.1"], "A9.2": ["- [x] R1.1", "- [x] R2.1", "- [x] R3.1"] };
+  const found = check(project({ specs: { "x.spec.md": landedX(), "x.A9.1.delta.spec.md": delta }, steps }), TEXTS);
+  assert.deepEqual(errors(found), []);
+  assert.deepEqual(withRule(found, "step-unknown"), []);
+  // the delta and its specification are one name for a step: a base that also tags A9.1 is no ambiguity
+  const same = { "x.spec.md": landedX("A9.1"), "x.A9.1.delta.spec.md": delta };
+  const both = { "A9.1": ["- [x] R1.1", "- [x] R2.1", "- [x] R3.1", "- [x] R4.1"] };
+  assert.deepEqual(errors(check(project({ specs: same, steps: both }), TEXTS)), []);
+  const missing = check(project({ specs: same, steps: { "A9.1": ["- [x] R1.1", "- [x] R2.1", "- [x] R3.1"] } }), TEXTS);
+  const [step, ...rest] = withRule(missing, "step-missing");
+  assert.equal(rest.length, 0);
+  assert.ok(step.message.includes("R4.1"));
+  assert.ok(step.target.startsWith("docs/specs/x.A9.1.delta.spec.md"));
+});
+
+test("delta_needs_landed_spec", () => {
+  const delta = deltaText(numberedBody([4], "A9.1", "ADDED"));
+  const alone = check(project({ specs: { "x.A9.1.delta.spec.md": delta } }), TEXTS);
+  const [finding, ...rest] = withRule(alone, "delta-spec-missing");
+  assert.equal(rest.length, 0);
+  assert.ok(finding.message.includes("docs/specs/x.spec.md"));
+  const body = numberedBody([1, 2, 3], "A9.2", "ADDED (D-X (a))");
+  const accepted = specText(body, { table: "| A9.2 the athlos | R1–R3 |" });
+  const unlanded = check(project({ specs: { "x.spec.md": accepted, "x.A9.1.delta.spec.md": delta } }), TEXTS);
+  const [second, ...others] = withRule(unlanded, "delta-spec-unlanded");
+  assert.equal(others.length, 0);
+  assert.ok(second.message.includes("docs/specs/x.spec.md"));
+  assert.ok(second.message.includes("accepted"));
+});
+
+test("delta_numbers_unique", () => {
+  const four = deltaText(numberedBody([4], "A9.1", "ADDED"));
+  const other = deltaText(numberedBody([4], "A9.3", "ADDED"));
+  const specs = { "x.spec.md": landedX(), "x.A9.1.delta.spec.md": four, "x.A9.3.delta.spec.md": other };
+  const [first, ...rest] = withRule(check(project({ specs }), TEXTS), "delta-number");
+  assert.equal(rest.length, 0);
+  assert.ok(first.message.includes("docs/specs/x.A9.1.delta.spec.md"));
+  assert.ok(first.message.includes("docs/specs/x.A9.3.delta.spec.md"));
+  assert.ok(first.fix.includes("R5"));
+  const two = deltaText(numberedBody([2], "A9.1", "ADDED"));
+  const [second, ...others] = withRule(
+    check(project({ specs: { "x.spec.md": landedX(), "x.A9.1.delta.spec.md": two } }), TEXTS),
+    "delta-number",
+  );
+  assert.equal(others.length, 0);
+  assert.ok(second.message.includes("docs/specs/x.spec.md"));
+  assert.ok(second.message.includes("docs/specs/x.A9.1.delta.spec.md"));
+  assert.ok(second.fix.includes("R4"));
+});
+
+test("delta_order_by_athlos", () => {
+  const two = deltaText(numberedBody([4], "A9.2", "ADDED"));
+  const ten = deltaText(numberedBody([4], "A9.10", "ADDED"));
+  const specs = { "x.spec.md": landedX("A9.3"), "x.A9.2.delta.spec.md": two, "x.A9.10.delta.spec.md": ten };
+  const [finding, ...rest] = withRule(check(project({ specs }), TEXTS), "delta-number");
+  assert.equal(rest.length, 0);
+  assert.ok(finding.target.startsWith("docs/specs/x.A9.10.delta.spec.md"));
+  assert.ok(finding.message.includes("holds R4"));
+  assert.ok(!finding.message.includes("higher"));
+});
+
+test("delta_changes_an_existing_number", () => {
+  const body =
+    numberedBody([9], "A9.1", "MODIFIED (x.spec R9: the rule)") + numberedBody([2], "A9.1", "REMOVED (the rule of R2)");
+  const found = check(project({ specs: { "x.spec.md": landedX(), "x.A9.1.delta.spec.md": deltaText(body) } }), TEXTS);
+  const [finding, ...rest] = withRule(found, "delta-change-unknown");
+  assert.equal(rest.length, 0);
+  assert.ok(finding.message.includes("R9"));
+  assert.ok(finding.message.includes("docs/specs/x.spec.md"));
+  assert.equal(exitCode(found), 1);
+});
+
+test("delta_never_landed", () => {
+  const delta = deltaText(numberedBody([4], "A9.1"), "landed");
+  const found = check(project({ specs: { "x.spec.md": landedX(), "x.A9.1.delta.spec.md": delta } }), TEXTS);
+  const [finding, ...rest] = withRule(found, "delta-landed");
+  assert.equal(rest.length, 0);
+  assert.ok((finding.message + finding.fix).includes("landing deletes"));
+  assert.deepEqual(withRule(found, "landed-marker"), []);
+});
+
+test("delta_name_malformed_is_a_finding", () => {
+  const delta = deltaText(numberedBody([4], "A9.1", "ADDED"));
+  for (const name of ["x.delta.spec.md", "y.a9.delta.spec.md"]) {
+    const found = run(["check", "--root", project({ specs: { "x.spec.md": landedX(), [name]: delta } })]);
+    assert.equal(found.code, 1, name);
+    assert.ok(found.stdout.includes("spec.delta-name"), found.stdout);
+    assert.ok(found.stdout.includes(name), found.stdout);
+    assert.ok(!found.stderr.includes("Error"), found.stderr);
+  }
+});
+
+test("delta_stale_fix_names_the_athlos", () => {
+  const delta = deltaText(numberedBody([2], "A9.1", "MODIFIED (x.spec R2: the rule)"));
+  const root = project({ specs: { "x.spec.md": landedX(), "x.A9.1.delta.spec.md": delta } });
+  assert.equal(run(["check", "--root", root]).code, 0);
+  const [finding, ...rest] = withRule(check(root, TEXTS), "stale");
+  assert.equal(rest.length, 0);
+  assert.ok(!finding.fix.includes(".delta.spec.md"));
+  assert.ok(finding.fix.includes("A9.1"));
+  assert.ok(finding.fix.includes("x.spec.md"));
+});
+
+test("proposed_delta_checked_step_fix", () => {
+  const delta = deltaText(numberedBody([4], "A9.1", "ADDED"), "proposed");
+  const steps = { "A9.1": ["- [x] R4.1"], "A9.2": ["- [x] R1.1", "- [x] R2.1", "- [x] R3.1"] };
+  const root = project({ specs: { "x.spec.md": landedX(), "x.A9.1.delta.spec.md": delta }, steps });
+  const found = run(["check", "--root", root]);
+  assert.equal(found.code, 1);
+  assert.ok(found.stdout.includes("spec.step-unaccepted"));
+  const [finding, ...rest] = withRule(check(root, TEXTS), "step-unaccepted");
+  assert.equal(rest.length, 0);
+  assert.ok(!finding.fix.includes(".delta.spec.md"));
+  assert.ok(finding.fix.includes("A9.1"));
+  assert.ok(finding.fix.includes("x.spec.md"));
+});
+
+// R9 ------------------------------------------------------------------------------------
+
+test("ground_required", () => {
+  const bare = DEFAULT_BODY.replace("ADDED (D-X (a))", "ADDED");
+  const found = check(project({ specs: { "x.spec.md": specText(bare) } }), TEXTS);
+  const [finding, ...rest] = withRule(found, "ground-missing");
+  assert.equal(rest.length, 0);
+  assert.ok(finding.message.includes("R1"));
+  assert.ok(finding.fix.includes("ADDED (<decision>)"));
+  const delta = deltaText(numberedBody([4], "A9.1", "ADDED"));
+  const inDelta = check(project({ specs: { "x.spec.md": landedX(), "x.A9.1.delta.spec.md": delta } }), TEXTS);
+  assert.deepEqual(withRule(inDelta, "ground-missing"), []);
+  assert.deepEqual(withRule(check(project(), TEXTS), "ground-missing"), []);
+  const off = project({
+    specs: { "x.spec.md": specText(bare) },
+    files: { [RECORD]: "[spec]\nrequire_ground = false\n" },
+  });
+  assert.deepEqual(withRule(check(off, TEXTS), "ground-missing"), []);
+  const wrong = run(["check", "--root", project({ files: { [RECORD]: '[spec]\nrequire_ground = "no"\n' } })]);
+  assert.equal(wrong.code, 2);
+  assert.ok(wrong.stdout.startsWith("error: "));
+  assert.ok(wrong.stdout.includes("require_ground"));
+});
+
+test("show_test", () => {
+  const body = DEFAULT_BODY.replace("ADDED (D-X (a))", "ADDED (ADR 0034/D17)");
+  const text = specText(body).replace("Design: none.", "Design: [x](../design/x.md).");
+  const root = project({ specs: { "x.spec.md": text } });
+  const shown = run(["show", "--root", root, "--test", GOOD_TEST]);
+  assert.equal(shown.code, 0);
+  for (const piece of ["x#R1.1", "first", "One", "ADR 0034/D17", "A9.1", "docs/design/x.md", "docs/specs/x.spec.md"]) {
+    assert.ok(shown.stdout.includes(piece), piece);
+  }
+  assert.equal(showTest(root, GOOD_TEST, TEXTS).length, 6);
+  const none = run(["show", "--root", root, "--test", `${TEST_FILE}::test_other`]);
+  assert.equal(none.code, 1);
+  assert.ok(none.stdout.includes("no scenario names"));
+  const absolute = run(["show", "--root", root, "--test", `/home/me/${GOOD_TEST}`]);
+  assert.equal(absolute.code, 2);
+  assert.ok(absolute.stdout.startsWith("error: --test "));
+});
+
+test("ground_off_warns", () => {
+  const bare = DEFAULT_BODY.replace("ADDED (D-X (a))", "ADDED");
+  const off = project({
+    specs: { "x.spec.md": specText(bare) },
+    files: { [RECORD]: "[spec]\nrequire_ground = false\n" },
+  });
+  const found = check(off, TEXTS);
+  assert.equal(exitCode(found), 0);
+  const warned = found.filter((item) => item.severity === "warn" && item.message.includes("R1"));
+  assert.equal(warned.length, 1);
+  assert.ok(warned[0].fix.includes("ADDED (<decision>)"));
+});
+
+/**
+ * @param {string} reference
+ * @returns {string}
+ */
+function classTestProject(reference) {
+  const body = DEFAULT_BODY.replace(`unit ${GOOD_TEST}`, `unit ${reference}`);
+  return project({ specs: { "x.spec.md": specText(body) } });
+}
+
+test("show_test_pytest_ids", () => {
+  const plain = classTestProject(GOOD_TEST);
+  assert.ok(showTest(plain, `${GOOD_TEST}[case-1]`, TEXTS).length > 0);
+  assert.ok(showTest(plain, `${TEST_FILE}::TestX::test_a`, TEXTS).length > 0);
+  const held = classTestProject(`${TEST_FILE}::TestA::test_a`);
+  assert.ok(showTest(held, `${TEST_FILE}::TestA::test_a[x]`, TEXTS).length > 0);
+  assert.deepEqual(showTest(held, `${TEST_FILE}::TestB::test_a`, TEXTS), []);
+  assert.deepEqual(showTest(held, GOOD_TEST, TEXTS), []);
+});
+
+test("show_test_absolute_hint", () => {
+  const root = project();
+  const inside = run(["show", "--root", root, "--test", `${path.join(root, TEST_FILE)}::test_a`]);
+  assert.equal(inside.code, 2);
+  assert.ok(inside.stdout.includes(`write the path from the project root: ${GOOD_TEST}`), inside.stdout);
+  const outside = run(["show", "--root", root, "--test", "/nowhere/y.py::test_b"]);
+  assert.equal(outside.code, 2);
+  assert.ok(!outside.stdout.includes("<"), outside.stdout);
+});
+
+test("show_test_delta_design", () => {
+  const base = landedX().replace("Design: none.", "Design: [x](../design/x.md).");
+  const delta = deltaText(numberedBody([4], "A9.1", "ADDED"));
+  const root = project({ specs: { "x.spec.md": base, "x.A9.1.delta.spec.md": delta } });
+  const shown = showTest(root, GOOD_TEST, TEXTS).filter((line) => line.includes("design:"));
+  assert.ok(shown.length > 0);
+  assert.ok(shown.every((line) => line.endsWith("docs/design/x.md")));
+});
+
+test("design_link_keeps_table", () => {
+  const text = `# S\n\n| Athlos | Requirements |\n|---|---|\n| A9.1 the athlos, Design: [x](../d.md) | R1 |\n\n${DEFAULT_BODY}`;
+  const spec = parseSpec("docs/specs/x.spec.md", text);
+  assert.equal(spec.design, "../d.md");
+  assert.deepEqual(
+    spec.table.map((row) => row.athlos),
+    ["A9.1"],
+  );
+});
+
 // the command line ---------------------------------------------------------------------
 
 test("main_exit_codes", () => {
@@ -506,7 +826,11 @@ test("main_usage_errors", () => {
     stdout: "",
     stderr: "spec.mjs: error: the following arguments are required: command\n",
   });
-  assert.equal(run(["show"]).code, 2);
+  assert.deepEqual(run(["show"]), {
+    code: 2,
+    stdout: "",
+    stderr: "spec.mjs show: error: the following arguments are required: --test\n",
+  });
   assert.equal(run(["--help"]).code, 0);
 });
 

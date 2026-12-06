@@ -5,7 +5,7 @@
 > with its test (`unit`, `twin`, `conf`, `live`). The tool ships (design §7), so every `unit` test here has its
 > node twin in `js/tools/spec.test.mjs`.
 
-### R1 — A requirement without a scenario, or a scenario without a test, fails · ADDED · A89.1
+### R1 — A requirement without a scenario, or a scenario without a test, fails · ADDED (D-ORCH-SPEC (a)) · A89.1
 
 The check SHALL fail for every requirement with no scenario and every scenario with no test reference.
 
@@ -54,7 +54,7 @@ The check SHALL read the stage line and SHALL fail a checked step in a specifica
 - **R4.6 — an `accepted` specification keeping an `[OPEN D-…]` marker fails, naming the code;** under `proposed`
   the marker is listed, not failed. Test: `unit meta/tests/test_spec_check.py::test_open_marker`.
 
-### R5 — The check ships and runs with the project's checks · ADDED · A89.1
+### R5 — The check ships and runs with the project's checks · ADDED (D-A89-FIRST (a)) · A89.1
 
 The check SHALL ship with its JavaScript twin, read the paths the project's record names, run as one of the
 project's checks, and name the fix in every finding.
@@ -76,7 +76,7 @@ project's checks, and name the fix in every finding.
   THEN the steps-against-scenarios and declared-athlos rules are skipped and one line names them; the other rules
   run. Test: `unit meta/tests/test_spec_check.py::test_no_plans_skips_plan_rules`.
 
-### R6 — The cycle reaches an agent through its carriers · ADDED · A89.2
+### R6 — The cycle reaches an agent through its carriers · ADDED (D-A89-CARRIER (a)) · A89.2
 
 `pipelines/spec-flow.md` SHALL own the cycle and the scale, the other carriers SHALL name or route to its
 stages without restating them, and the tool SHALL show an athlos's state and land a specification

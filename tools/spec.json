@@ -10,7 +10,7 @@
     "REMOVED"
   ],
   "default_paths": [
-    "docs/design/**/*.spec.md"
+    "docs/specs/**/*.spec.md"
   ],
   "measurements_file": "MEASUREMENTS.md",
   "step_unchecked": "- [ ] ",
@@ -25,7 +25,10 @@
       "empty": "it is empty",
       "absolute": "it is absolute, and every path is written from the project root",
       "parent": "it holds a .. component, and every path is written from the project root"
-    }
+    },
+    "require_ground": "error: [spec] require_ground in the record must be true or false, got {{value}}",
+    "test_ref": "error: --test {{test}}: {{why}}",
+    "test_outside": "error: --test {{test}}: the file lies outside the project root {{root}}; write its path from that root"
   },
   "rules": {
     "stage-missing": {
@@ -116,7 +119,7 @@
     "step-unaccepted": {
       "severity": "error",
       "message": "step {{step}} of {{athlos}} is checked while {{spec}} is {{stage}}",
-      "fix": "uncheck the step or set Stage: accepted in {{spec}} once the owner has accepted it"
+      "fix": "uncheck the step or set Stage: accepted in {{where}} once the owner has accepted it"
     },
     "athlos-unknown": {
       "severity": "error",
@@ -156,7 +159,52 @@
     "stale": {
       "severity": "warn",
       "message": "R{{number}} of {{other}} is stale because {{spec}} modifies it and is not landed",
-      "fix": "land {{spec}} to make R{{number}} of {{other}} current"
+      "fix": "land {{landing}} to make R{{number}} of {{other}} current"
+    },
+    "ground-missing": {
+      "severity": "error",
+      "message": "requirement R{{number}} is ADDED and names no ground",
+      "fix": "write the marker as ADDED (<decision>): the ADR block it comes from, such as ADDED (ADR 0034/D17), or a decision code with its option, such as ADDED (D-CODE (a))"
+    },
+    "ground-waiting": {
+      "severity": "warn",
+      "message": "requirement R{{number}} is ADDED and names no ground, which [spec] require_ground = false lets wait",
+      "fix": "write the marker as ADDED (<decision>): the ADR block it comes from, such as ADDED (ADR 0034/D17), or a decision code with its option, such as ADDED (D-CODE (a))"
+    },
+    "name-twice": {
+      "severity": "error",
+      "message": "the file name {{name}} is used by {{first}} and {{path}}",
+      "fix": "rename one of them: the check finds a specification by its file name, so a name is unique across the paths the record names"
+    },
+    "delta-name": {
+      "severity": "error",
+      "message": "the delta file name {{name}} does not read <subject>.<id>.delta.spec.md",
+      "fix": "rename it <subject>.<athlos or task id>.delta.spec.md beside <subject>.spec.md, the id written as a plan writes it, such as A90.1 for trunk.spec.md"
+    },
+    "delta-landed": {
+      "severity": "error",
+      "message": "the delta says it is landed, and landing deletes a delta",
+      "fix": "merge its requirements into its specification and delete the delta, or set its stage to proposed or accepted"
+    },
+    "delta-spec-missing": {
+      "severity": "error",
+      "message": "the delta changes {{spec}}, which does not exist",
+      "fix": "put the delta beside the landed {{spec}} it changes, or write a new subject as a specification of its own"
+    },
+    "delta-spec-unlanded": {
+      "severity": "error",
+      "message": "the delta changes {{spec}}, which is {{stage}}, not landed",
+      "fix": "write the change in {{spec}} itself with its markers until it lands, and delete the delta"
+    },
+    "delta-number": {
+      "severity": "error",
+      "message": "R{{number}} of {{path}} is added while {{other}} already holds {{holds}}",
+      "fix": "renumber the added requirement R{{next}}, the next number free in the specification and its open deltas"
+    },
+    "delta-change-unknown": {
+      "severity": "error",
+      "message": "R{{number}} is changed by the delta and {{spec}} holds no R{{number}}",
+      "fix": "name a number {{spec}} holds in the MODIFIED or REMOVED requirement, or mark a new one ADDED"
     },
     "plans-skipped": {
       "severity": "ok",
@@ -173,5 +221,15 @@
       "message": "{{specs}} specifications, {{requirements}} requirements and {{scenarios}} scenarios read",
       "fix": "keep every requirement with a scenario and every scenario with a test reference"
     }
+  },
+  "show": {
+    "scenario": "{{subject}}#{{id}} — {{title}}",
+    "requirement": "  requirement: R{{number}} — {{title}}",
+    "ground": "  ground: {{ground}}",
+    "athloses": "  athloses: {{athloses}}",
+    "design": "  design: {{design}}",
+    "specification": "  specification: {{path}}:{{line}}",
+    "none": "none",
+    "not_found": "no scenario names {{test}} in {{paths}}"
   }
 }

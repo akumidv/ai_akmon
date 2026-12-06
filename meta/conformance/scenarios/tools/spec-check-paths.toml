@@ -4,7 +4,7 @@ kind = "tool"
 covers = ["tool:spec"]
 
 # `[spec] paths` names the specifications the check reads and nothing else: the one under `specs/` is read,
-# the broken one under the default `docs/design/` is not. There is no ergon root, so the plan rules are
+# the broken one under the default `docs/specs/` is not. There is no ergon root, so the plan rules are
 # skipped and the one `ok` line says so.
 
 [fixture]
@@ -21,7 +21,7 @@ paths = ["specs/*.spec.md"]
 
 > **Stage: accepted.** Design: none.
 
-### R1 — One · ADDED · A9.1
+### R1 — One · ADDED (D-X (a)) · A9.1
 
 The check SHALL do one.
 
@@ -31,7 +31,7 @@ The check SHALL do one.
 |---|---|
 | A9.1 the athlos | R1 |
 """
-"docs/design/broken.spec.md" = "no stage and no requirement here\n\n### R1 — Broken\n"
+"docs/specs/broken.spec.md" = "no stage and no requirement here\n\n### R1 — Broken\n"
 
 [run]
 tool = "spec"

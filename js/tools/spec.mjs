@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The specification check: `akmon tool spec check` — the JavaScript twin of `tools/spec.py` (A89.1,
+ * The specification check: `akmon tool spec check`, and the way back from a test, `spec show --test` — the JavaScript twin of `tools/spec.py` (A89.1,
  * ADR 0020 D01). The Python module is the spec: the same findings in the same order, the same stdout
  * lines and exit codes; its docstring carries the full account of the rules. The texts are the shared
  * `tools/spec.json`, read once by `main`.
@@ -58,6 +58,7 @@ import {
  * @property {string} step_checked
  * @property {Record<string, any>} errors
  * @property {Record<string, {severity: string, message: string, fix: string}>} rules
+ * @property {Record<string, string>} show
  */
 
 const PROG = "spec.mjs";
@@ -67,6 +68,10 @@ const ATHLOS_ID = String.raw`(?:[A-Z]\p{Nd}+|_T\p{Nd}+)\.\p{Nd}+`;
 const REQUIREMENT_HEAD = new RegExp(String.raw`^###\s+R(\p{Nd}+)(?![${WORD}])(.*)$`, "su");
 const REQUIREMENT_BODY = /^ — (.+)$/su;
 const SCENARIO_HEAD = /^- \*\*R(\p{Nd}+)\.(\p{Nd}+)(?![\p{L}\p{N}_])/u;
+const SCENARIO_TITLE = /^- \*\*R\p{Nd}+\.\p{Nd}+\s*—\s*([^\n]*?)\.?\*\*/u;
+const DESIGN_LINK = /Design:\s*\[[^\]]*\]\(([^)\s]+)\)/u;
+const DELTA_NAME = /^([^\n]+)\.((?:[A-Z]\p{Nd}+|_T\p{Nd}+)(?:\.\p{Nd}+)?)\.delta\.spec\.md$/u;
+const DELTA_SUFFIX = ".delta.spec.md";
 const STAGE_LINE = /^>\s*\*\*Stage:\s*([^.*]*?)\s*\.?\*\*/u;
 const TABLE_HEADER = /^\|\s*Athlos\s*\|/u;
 const TABLE_ROW = new RegExp(String.raw`^\|\s*(${ATHLOS_ID})(?![${WORD}])[^|]*\|([^|]*)\|`, "su");
@@ -75,6 +80,7 @@ const OPEN_MARKER = /\[OPEN\s+(D-[A-Za-z0-9][\p{L}\p{N}_-]*)/gu;
 const CODE_SPAN = /`[^`]*`/gu;
 const ATHLOS_PIECE = new RegExp(String.raw`^(${ATHLOS_ID})(?:\s*[–-]\s*(${ATHLOS_ID}))?$`, "u");
 const ATHLOS_SPLIT = /\s*,\s*|\s+and\s+/u;
+const NO_HINT = "<the path from the project root>";
 const ATHLOS_PARTS = /^((?:[A-Z]\p{Nd}+|_T\p{Nd}+))\.(\p{Nd}+)$/u;
 const MARKER = /^(ADDED|MODIFIED|REMOVED)(?: \((.+)\))?$/su;
 const TEST_TAIL = new RegExp(String.raw`(?<![${WORD}])Tests?:\s*(.*)$`, "su");
@@ -134,12 +140,13 @@ export function specTexts() {
  * @property {string} athlosText
  * @property {readonly (readonly string[])[]} groups
  * @property {boolean} malformed the line does not read `### R<n> — <title> ...`
+ * @property {string} title the first ` · ` part of the heading body
  * @property {boolean} athlosError the athlos part does not parse
  */
 
 /**
  * A `- **R<n>.<m> — …**` list item, wrapped lines joined; `tag` is its own trailing athlos tag.
- * @typedef {{readonly requirement: number, readonly number: number, readonly line: number, readonly references: readonly Reference[], readonly tag: readonly string[]}} Scenario
+ * @typedef {{readonly requirement: number, readonly number: number, readonly line: number, readonly references: readonly Reference[], readonly tag: readonly string[], readonly title: string}} Scenario
  */
 
 /**
@@ -148,7 +155,9 @@ export function specTexts() {
  */
 
 /**
- * One specification file as parsed.
+ * One specification file as parsed. A delta (`<subject>.<id>.delta.spec.md`) parses alike: `delta` is its `<id>`
+ * (`""` for a specification), `subject` the file name of the specification it changes; `family` is the stem a
+ * step qualifies an id with, the specification's for both. `design` is the header's `Design:` link as written.
  * @typedef {object} Spec
  * @property {string} path
  * @property {string} stem
@@ -159,11 +168,15 @@ export function specTexts() {
  * @property {readonly TableRow[]} table
  * @property {number} tableLine
  * @property {readonly (readonly [number, string])[]} opens
+ * @property {string} design
+ * @property {string} delta
+ * @property {string} subject
+ * @property {string} family
  */
 
 /**
- * What the record says the check needs: the specification globs and the `[test] root`.
- * @typedef {{readonly paths: readonly string[], readonly testRoot: string}} SpecConfig
+ * What the record says the check needs: the specification globs, the `[test] root` and the ground rule.
+ * @typedef {{readonly paths: readonly string[], readonly testRoot: string, readonly requireGround: boolean}} SpecConfig
  */
 
 /**
@@ -407,12 +420,23 @@ export function markerIsValid(marker) {
  * @returns {Requirement}
  */
 function _parseRequirement(number, line, text, rest) {
-  const base = { number, line, text, marker: "", athlosText: "", groups: [], malformed: false, athlosError: false };
+  const base = {
+    number,
+    line,
+    text,
+    marker: "",
+    athlosText: "",
+    title: "",
+    groups: [],
+    malformed: false,
+    athlosError: false,
+  };
   const body = REQUIREMENT_BODY.exec(rest);
   if (body === null) {
     return { ...base, malformed: true };
   }
   const parts = _splitTopLevel(body[1]);
+  const title = parts[0];
   let marker = "";
   let athlosText = "";
   if (parts.length === 2 && _athlosGroups(parts[1]) !== null) {
@@ -422,7 +446,14 @@ function _parseRequirement(number, line, text, rest) {
     athlosText = parts.slice(2).join(SEPARATOR);
   }
   const groups = athlosText ? _athlosGroups(athlosText) : [];
-  return { ...base, marker, athlosText, groups: groups ?? [], athlosError: athlosText !== "" && groups === null };
+  return {
+    ...base,
+    marker,
+    athlosText,
+    title,
+    groups: groups ?? [],
+    athlosError: athlosText !== "" && groups === null,
+  };
 }
 
 /**
@@ -475,12 +506,14 @@ function _parseScenario(match, line, text) {
   const groups = tagMatch ? _athlosGroups(tagMatch[1]) : null;
   const tag = groups ? groups.flat() : [];
   const body = tag.length > 0 && tagMatch ? text.slice(0, tagMatch.index) : text;
+  const title = SCENARIO_TITLE.exec(text);
   return {
     requirement: pyInt(match[1]),
     number: pyInt(match[2]),
     line,
     references: _parseReferences(body),
     tag,
+    title: title ? title[1] : "",
   };
 }
 
@@ -502,6 +535,51 @@ function _requirementNumbers(cell) {
 }
 
 /**
+ * A table line: the header answers its line number, a row is appended to `table`; `known` is the answer otherwise.
+ * @param {string} line
+ * @param {number} number
+ * @param {TableRow[]} table
+ * @param {number} known
+ * @returns {number}
+ */
+function _readTableLine(line, number, table, known) {
+  if (TABLE_HEADER.test(line)) {
+    return number;
+  }
+  const row = TABLE_ROW.exec(line);
+  if (row) {
+    table.push({ line: number, athlos: row[1], requirements: _requirementNumbers(row[2]) });
+  }
+  return known;
+}
+
+/**
+ * The `Design:` link a line holds, as written, or `""`.
+ * @param {string} line
+ * @returns {string}
+ */
+function _designLinkOf(line) {
+  const link = DESIGN_LINK.exec(line);
+  return link ? link[1] : "";
+}
+
+/**
+ * What a file name says: its stem and, for a delta, its id, its subject and the family a step qualifies with.
+ * @param {string} path
+ * @returns {{stem: string, delta: string, subject: string, family: string}}
+ */
+function _nameFields(path) {
+  const name = posix.basename(path);
+  const stem = name.replace(/\.md$/u, "");
+  const delta = DELTA_NAME.exec(name);
+  if (delta === null) {
+    return { stem, delta: "", subject: "", family: stem };
+  }
+  const subject = `${delta[1]}.spec.md`;
+  return { stem, delta: delta[2], subject, family: subject.replace(/\.md$/u, "") };
+}
+
+/**
  * A specification file as its stage, requirements, scenarios, table and open markers.
  * @param {string} path
  * @param {string} text
@@ -512,6 +590,7 @@ export function parseSpec(path, text) {
   let stage = "";
   let stageLine = 0;
   let tableLine = 0;
+  let design = "";
   /** @type {Requirement[]} */
   const requirements = [];
   /** @type {Scenario[]} */
@@ -524,7 +603,6 @@ export function parseSpec(path, text) {
     const head = REQUIREMENT_HEAD.exec(line);
     const scenario = SCENARIO_HEAD.exec(line);
     let found;
-    let row;
     if (head) {
       requirements.push(_parseRequirement(pyInt(head[1]), number, line, head[2]));
     } else if (scenario) {
@@ -532,17 +610,57 @@ export function parseSpec(path, text) {
     } else if (stage === "" && requirements.length === 0 && (found = STAGE_LINE.exec(line))) {
       stage = found[1];
       stageLine = number;
-    } else if (TABLE_HEADER.test(line)) {
-      tableLine = number;
-    } else if ((row = TABLE_ROW.exec(line))) {
-      table.push({ line: number, athlos: row[1], requirements: _requirementNumbers(row[2]) });
     }
-    for (const marker of line.replace(CODE_SPAN, "").matchAll(OPEN_MARKER)) {
-      opens.push([number, marker[1]]);
+    const link = requirements.length === 0 && design === "" ? _designLinkOf(line) : "";
+    if (link) {
+      design = link;
     }
+    tableLine = _readTableLine(line, number, table, tableLine);
+    opens.push(
+      ...[...line.replace(CODE_SPAN, "").matchAll(OPEN_MARKER)].map(
+        (marker) => /** @type {[number, string]} */ ([number, marker[1]]),
+      ),
+    );
   }
-  const stem = posix.basename(path).replace(/\.md$/u, "");
-  return { path, stem, stage, stageLine, requirements, scenarios, table, tableLine, opens };
+  return {
+    path,
+    ..._nameFields(path),
+    stage,
+    stageLine,
+    requirements,
+    scenarios,
+    table,
+    tableLine,
+    opens,
+    design,
+  };
+}
+
+/**
+ * Whether a file name ends as a delta's does, `.delta.spec.md`, parsed or not.
+ * @param {string} name
+ * @returns {boolean}
+ */
+export function isDeltaName(name) {
+  return name.endsWith(DELTA_SUFFIX);
+}
+
+/**
+ * @param {Spec} spec
+ * @returns {boolean}
+ */
+function _isDelta(spec) {
+  return isDeltaName(posix.basename(spec.path));
+}
+
+/**
+ * The ground an `ADDED (<ground>)` marker names, or `""` for any other marker.
+ * @param {string} marker
+ * @returns {string}
+ */
+export function markerGround(marker) {
+  const match = MARKER.exec(marker);
+  return match && match[1] === "ADDED" && match[2] ? match[2] : "";
 }
 
 /**
@@ -612,7 +730,7 @@ function _get(table, key, fallback) {
 }
 
 /**
- * `[spec] paths` and `[test] root` of the record, read strictly.
+ * `[spec] paths`, `[spec] require_ground` and `[test] root` of the record, read strictly.
  * @param {string} projectRoot
  * @param {SpecTexts} texts
  * @returns {SpecConfig}
@@ -633,7 +751,11 @@ function readConfig(projectRoot, texts) {
   if (typeof testRoot !== "string") {
     throw new SpecError(fill(texts.errors.test_root, { value: pyRepr(testRoot) }));
   }
-  return { paths, testRoot: testRoot.replace(/^\/+|\/+$/gu, "") };
+  const requireGround = _get(/** @type {Record<string, unknown>} */ (specTable), "require_ground", true);
+  if (typeof requireGround !== "boolean") {
+    throw new SpecError(fill(texts.errors.require_ground, { value: pyRepr(requireGround) }));
+  }
+  return { paths, testRoot: testRoot.replace(/^\/+|\/+$/gu, ""), requireGround };
 }
 
 /**
@@ -875,7 +997,7 @@ function _suffixHint(path, projectRoot) {
       return parts.slice(start).join("/");
     }
   }
-  return "<the path from the project root>";
+  return NO_HINT;
 }
 
 /**
@@ -1096,17 +1218,34 @@ function _checkStage(run, spec) {
 }
 
 /**
+ * The rule a bare `ADDED` answers to where one is due (in a specification, never in a delta), or `""`.
+ * @param {Run} run
+ * @param {Spec} spec
+ * @param {Requirement} requirement
+ * @returns {string}
+ */
+function _groundRule(run, spec, requirement) {
+  if (requirement.marker !== "ADDED" || _isDelta(spec)) {
+    return "";
+  }
+  return run.config.requireGround ? "ground-missing" : "ground-waiting";
+}
+
+/**
  * @param {Run} run
  * @param {Spec} spec
  * @param {Requirement} requirement
  */
 function _checkMarker(run, spec, requirement) {
   const values = { number: requirement.number, marker: requirement.marker };
+  const landed = spec.stage === "landed" && !_isDelta(spec);
   if (requirement.marker && !markerIsValid(requirement.marker)) {
     run.report.add("marker", spec.path, requirement.line, values);
-  } else if (requirement.marker && spec.stage === "landed") {
+  } else if (_groundRule(run, spec, requirement) && !landed) {
+    run.report.add(_groundRule(run, spec, requirement), spec.path, requirement.line, { number: requirement.number });
+  } else if (requirement.marker && landed) {
     run.report.add("landed-marker", spec.path, requirement.line, values);
-  } else if (!requirement.marker && spec.stage !== "landed") {
+  } else if (!requirement.marker && !landed) {
     run.report.add("marker", spec.path, requirement.line, { number: requirement.number, marker: "(none)" });
   }
 }
@@ -1232,7 +1371,7 @@ function _checkTable(run, spec) {
     }
   }
   if (!spec.tableLine) {
-    if (derived.size > 0) {
+    if (derived.size > 0 && !_isDelta(spec)) {
       const first = [...derived.keys()].sort(_compareAthloses)[0];
       run.report.add("table-missing", spec.path, 0, {
         athlos: first,
@@ -1279,6 +1418,26 @@ function _checkOpen(run, spec) {
 }
 
 /**
+ * What landing `spec` names in a fix: its path, or `A9.1 for x.spec.md` for a delta.
+ *
+ * A fix never carries a delta's path: the one-sentence check reads its `.A` as a sentence break.
+ * @param {Spec} spec
+ * @returns {string}
+ */
+function _landing(spec) {
+  return spec.delta ? `${spec.delta} for ${spec.subject}` : spec.path;
+}
+
+/**
+ * Where a fix points in `spec`: its path, or `the A9.1 delta of x.spec.md` for a delta.
+ * @param {Spec} spec
+ * @returns {string}
+ */
+function _where(spec) {
+  return spec.delta ? `the ${spec.delta} delta of ${spec.subject}` : spec.path;
+}
+
+/**
  * @param {Run} run
  * @param {Spec} spec
  */
@@ -1295,10 +1454,152 @@ function _checkModified(run, spec) {
       const other = byStem.get(posix.basename(match[1]));
       const number = pyInt(match[2]);
       if (other !== undefined && other.requirements.some((item) => item.number === number)) {
-        run.report.add("stale", spec.path, requirement.line, { number, other: other.path, spec: spec.path });
+        run.report.add("stale", spec.path, requirement.line, {
+          number,
+          other: other.path,
+          spec: spec.path,
+          landing: _landing(spec),
+        });
       }
     }
   }
+}
+
+/**
+ * A file name used by two specifications fails, naming both: the check finds one by its name (R7.3).
+ * @param {Run} run
+ */
+function _checkNames(run) {
+  /** @type {Map<string, string>} */
+  const first = new Map();
+  for (const spec of run.specs) {
+    const name = posix.basename(spec.path);
+    const known = first.get(name);
+    if (known === undefined) {
+      first.set(name, spec.path);
+    } else {
+      run.report.add("name-twice", spec.path, 0, { name, first: known, path: spec.path });
+    }
+  }
+}
+
+/**
+ * @param {Spec} spec
+ * @returns {Set<number>}
+ */
+function _addedNumbers(spec) {
+  return new Set(
+    spec.requirements.filter((requirement) => requirement.marker.startsWith("ADDED")).map((item) => item.number),
+  );
+}
+
+/**
+ * `Path(path).parent` as its components, for a comparison as `pathlib` makes it.
+ * @param {string} path
+ * @returns {string}
+ */
+function _parentKey(path) {
+  return _parts(path).slice(0, -1).join("/");
+}
+
+/**
+ * The deltas of `spec`'s subject beside it, `spec` among them.
+ * @param {Run} run
+ * @param {Spec} spec
+ * @param {Spec} base
+ * @returns {Spec[]}
+ */
+function _siblingDeltas(run, spec, base) {
+  const parent = _parentKey(spec.path);
+  return run.specs.filter(
+    (other) =>
+      other.delta && other.subject === spec.subject && other.path !== base.path && _parentKey(other.path) === parent,
+  );
+}
+
+/**
+ * The path of the specification or earlier delta that already holds `requirement`'s added number, or `""`,
+ * with what it holds (`R4`, or `R4 or a higher number` for the specification).
+ * @param {Spec} base
+ * @param {readonly Spec[]} earlier
+ * @param {Requirement} requirement
+ * @returns {{other: string, holds: string}}
+ */
+function _numberClash(base, earlier, requirement) {
+  const number = requirement.number;
+  const highest = Math.max(0, ...base.requirements.map((item) => item.number));
+  if (number <= highest) {
+    return { other: base.path, holds: `R${number} or a higher number` };
+  }
+  const found = earlier.find((other) => _addedNumbers(other).has(number));
+  return { other: found?.path ?? "", holds: `R${number}` };
+}
+
+/**
+ * Deltas in the order a plan names them: by athlos id, then by path.
+ * @param {Spec} left
+ * @param {Spec} right
+ * @returns {number}
+ */
+function _compareDeltas(left, right) {
+  return _compareAthloses(left.delta, right.delta) || codePointCompare(left.path, right.path);
+}
+
+/**
+ * The numbers of a delta against its specification and the deltas before it (R8).
+ * @param {Run} run
+ * @param {Spec} spec
+ * @param {Spec} base
+ */
+function _checkDeltaNumbers(run, spec, base) {
+  const deltas = _siblingDeltas(run, spec, base);
+  const held = new Set(base.requirements.map((requirement) => requirement.number));
+  const highest = Math.max(0, ...held);
+  const nextFree = Math.max(highest, ...deltas.flatMap((other) => [..._addedNumbers(other)])) + 1;
+  const earlier = deltas.filter((other) => _compareDeltas(other, spec) < 0).sort(_compareDeltas);
+  for (const requirement of spec.requirements) {
+    const number = requirement.number;
+    if (requirement.marker.startsWith("ADDED")) {
+      const { other, holds } = _numberClash(base, earlier, requirement);
+      if (other) {
+        run.report.add("delta-number", spec.path, requirement.line, {
+          number,
+          other,
+          path: spec.path,
+          holds,
+          next: nextFree,
+        });
+      }
+    } else if (/^(?:MODIFIED|REMOVED)/u.test(requirement.marker) && !held.has(number)) {
+      run.report.add("delta-change-unknown", spec.path, requirement.line, { number, spec: base.path });
+    }
+  }
+}
+
+/**
+ * The rules of a delta file (R8): its specification beside it and landed, its numbers, its own stage.
+ * @param {Run} run
+ * @param {Spec} spec
+ */
+function _checkDelta(run, spec) {
+  if (!spec.delta) {
+    run.report.add("delta-name", spec.path, 0, { name: posix.basename(spec.path) });
+    return;
+  }
+  if (spec.stage === "landed") {
+    run.report.add("delta-landed", spec.path, spec.stageLine);
+  }
+  const parent = _parentKey(spec.path);
+  const basePath = [...(parent ? [parent] : []), spec.subject].join("/");
+  const base = run.specs.find((other) => other.path === basePath);
+  if (base === undefined) {
+    run.report.add("delta-spec-missing", spec.path, 0, { spec: basePath });
+    return;
+  }
+  if (base.stage !== "landed") {
+    run.report.add("delta-spec-unlanded", spec.path, 0, { spec: base.path, stage: base.stage || "without a stage" });
+  }
+  _checkDeltaNumbers(run, spec, base);
 }
 
 // --------------------------------------------------------------------------------------
@@ -1331,7 +1632,34 @@ function _belonging(run) {
  * @returns {string}
  */
 function _stepText(spec, ident, qualified) {
-  return qualified ? `${spec.stem}#${ident}` : ident;
+  return qualified ? `${spec.family}#${ident}` : ident;
+}
+
+/**
+ * The distinct families of `specs` in their order: a delta and its specification are one.
+ * @param {readonly Spec[]} specs
+ * @returns {string[]}
+ */
+function _families(specs) {
+  return [...new Set(specs.map((spec) => spec.family))];
+}
+
+/**
+ * The specifications whose scenarios of `athlos` hold the step's id; within one family, the delta's (R8.1).
+ * @param {Step} step
+ * @param {string} athlos
+ * @param {readonly Spec[]} tagging
+ * @param {ReadonlyMap<string, ReadonlyMap<string, Scenario>>} belonging
+ * @returns {readonly Spec[]}
+ */
+function _stepMatches(step, athlos, tagging, belonging) {
+  const pool = tagging.filter((spec) => !step.spec || spec.family === step.spec);
+  const matches = pool.filter((spec) => belonging.get(_pairKey(spec.path, athlos))?.has(step.scenario));
+  if (matches.length > 1 && _families(matches).length === 1) {
+    const deltas = matches.filter((spec) => spec.delta);
+    return deltas.length > 0 ? deltas : matches;
+  }
+  return matches;
 }
 
 /**
@@ -1359,7 +1687,7 @@ function _checkOneAthlos(run, steps, tagging, belonging, checked) {
           id: ident,
           athlos,
           athlos_file: steps.file,
-          step: _stepText(spec, ident, tagging.length > 1),
+          step: _stepText(spec, ident, _families(tagging).length > 1),
         });
       }
     }
@@ -1385,11 +1713,11 @@ function _checkOneAthlos(run, steps, tagging, belonging, checked) {
 function _checkStepOf(context, step) {
   const { run, steps, tagging, belonging, covered } = context;
   const athlos = steps.athlos;
-  const pool = tagging.filter((spec) => !step.spec || spec.stem === step.spec);
-  const matches = pool.filter((spec) => belonging.get(_pairKey(spec.path, athlos))?.has(step.scenario));
-  const ambiguous = !step.spec && tagging.length > 1;
+  const matches = _stepMatches(step, athlos, tagging, belonging);
+  const families = _families(tagging);
+  const ambiguous = !step.spec && families.length > 1;
   if (ambiguous) {
-    const choices = tagging.map((spec) => `"${_stepText(spec, step.scenario, true)}"`).join(" or ");
+    const choices = families.map((family) => `"${family}#${step.scenario}"`).join(" or ");
     run.report.add("step-ambiguous", steps.file, step.line, { step: step.text, athlos, choices });
   } else if (matches.length === 0) {
     run.report.add("step-unknown", steps.file, step.line, { step: step.text, athlos });
@@ -1415,6 +1743,7 @@ function _markChecked(context, step, spec) {
       step: step.text,
       athlos: context.steps.athlos,
       spec: spec.path,
+      where: _where(spec),
       stage: spec.stage || "without a stage",
     });
   }
@@ -1485,6 +1814,7 @@ export function check(projectRoot, texts, { plans = readPlans } = {}) {
     report,
   };
   const checked = _checkPlans(run);
+  _checkNames(run);
   for (const spec of specs) {
     _checkStage(run, spec);
     _checkRequirements(run, spec);
@@ -1492,6 +1822,9 @@ export function check(projectRoot, texts, { plans = readPlans } = {}) {
     _checkTable(run, spec);
     _checkOpen(run, spec);
     _checkModified(run, spec);
+    if (_isDelta(spec)) {
+      _checkDelta(run, spec);
+    }
   }
   report.add("summary", "", 0, {
     specs: specs.length,
@@ -1501,22 +1834,256 @@ export function check(projectRoot, texts, { plans = readPlans } = {}) {
   return report.findings;
 }
 
-const USAGE = `usage: ${PROG} [-h] check [--root DIR] [--strict]
+// --------------------------------------------------------------------------------------
+// the way back from a test
+// --------------------------------------------------------------------------------------
+
+const SHOWN_KINDS = ["unit", "twin", "conf"];
+
+/**
+ * `posixpath.normpath`: a trailing slash dropped, `.` and `..` folded.
+ * @param {string} path
+ * @returns {string}
+ */
+function _normpath(path) {
+  const folded = posix.normalize(path);
+  return folded.length > 1 && folded.endsWith("/") ? folded.slice(0, -1) : folded;
+}
+
+const PARAMETER_ID = /\[[^\]]*\]$/u;
+
+/**
+ * A test reference's file, normalized from the project root, and its `::` chain (`""` for none).
+ *
+ * A pytest parameter id (`test_a[case-1]`) is dropped: a scenario names the test, not one case of it.
+ * @param {string} target
+ * @param {string} projectRoot
+ * @param {string} testRoot
+ * @returns {[string, string]}
+ * @throws {SpecReferenceError} the path breaks the project-root rule
+ */
+function _testKey(target, projectRoot, testRoot) {
+  const split = target.indexOf("::");
+  const pathText = split < 0 ? target : target.slice(0, split);
+  const rest = split < 0 ? "" : target.slice(split + 2);
+  const path = _resolveReference(pathText, projectRoot, testRoot);
+  return [_normpath(_relativeTo(path, projectRoot) ?? path), rest.replace(PARAMETER_ID, "")];
+}
+
+/**
+ * Whether a reference's key names the wanted test: the same file and chain, or its name without a class.
+ * @param {[string, string] | null} key
+ * @param {[string, string]} wanted
+ * @returns {boolean}
+ */
+function _namesTest(key, wanted) {
+  if (key === null || key[0] !== wanted[0]) {
+    return false;
+  }
+  const chain = key[1];
+  if (chain === wanted[1]) {
+    return true;
+  }
+  const last = wanted[1].slice(wanted[1].lastIndexOf("::") < 0 ? 0 : wanted[1].lastIndexOf("::") + 2);
+  return chain !== "" && !chain.includes("::") && last === chain;
+}
+
+/**
+ * The key of the test a reference names, or `null` for a kind `show` does not follow or a path that breaks the rule.
+ * @param {Reference} reference
+ * @param {string} projectRoot
+ * @param {string} testRoot
+ * @returns {[string, string] | null}
+ */
+function _scenarioKey(reference, projectRoot, testRoot) {
+  if (!SHOWN_KINDS.includes(reference.kind) || !reference.target) {
+    return null;
+  }
+  try {
+    return _testKey(reference.target, projectRoot, testRoot);
+  } catch (exc) {
+    if (!(exc instanceof SpecReferenceError)) {
+      throw exc;
+    }
+    return null;
+  }
+}
+
+/**
+ * The path of the design a specification's `Design:` link names, from the project root (`""` for none).
+ * @param {Spec} spec
+ * @returns {string}
+ */
+function _designPath(spec) {
+  if (!spec.design) {
+    return "";
+  }
+  return _normpath(posix.join(posix.dirname(spec.path), spec.design));
+}
+
+/**
+ * The lines `show --test` prints for one scenario: its id, its requirement, the ground, athloses, design.
+ * @param {Spec} spec
+ * @param {Scenario} scenario
+ * @param {string} design the design's path from the project root, `""` for none
+ * @param {Record<string, string>} texts the `show` texts
+ * @returns {string[]}
+ */
+function _shown(spec, scenario, design, texts) {
+  const requirement = spec.requirements.find((item) => item.number === scenario.requirement);
+  const none = texts.none;
+  /** @type {[string, Record<string, string | number>][]} */
+  const lines = [
+    ["scenario", { subject: spec.family.replace(/\.spec$/u, ""), id: scenarioId(scenario), title: scenario.title }],
+    ["requirement", { number: scenario.requirement, title: requirement ? requirement.title : none }],
+    ["ground", { ground: (requirement ? markerGround(requirement.marker) : "") || none }],
+    ["athloses", { athloses: (requirement ? requirement.athlosText : "") || none }],
+    ["design", { design: design || none }],
+    ["specification", { path: spec.path, line: scenario.line }],
+  ];
+  return lines.map(([key, values]) =>
+    fill(texts[key], Object.fromEntries(Object.entries(values).map(([name, value]) => [name, String(value)]))),
+  );
+}
+
+/**
+ * The lines of every scenario that names `test` (`<file>::<name>`, or a `conf` file), in file order.
+ *
+ * An empty list means no scenario names it.
+ * @param {string} projectRoot
+ * @param {string} test
+ * @param {SpecTexts} texts
+ * @returns {string[]}
+ * @throws {RecordError} the project's record does not parse
+ * @throws {SpecError} the record's values are unusable, or `test` breaks the project-root rule
+ */
+export function showTest(projectRoot, test, texts) {
+  const config = readConfig(projectRoot, texts);
+  let wanted;
+  try {
+    wanted = _testKey(test, projectRoot, config.testRoot);
+  } catch (exc) {
+    if (!(exc instanceof SpecReferenceError)) {
+      throw exc;
+    }
+    throw new SpecError(_testRefError(test, exc, projectRoot, texts));
+  }
+  const specs = specFiles(projectRoot, config, texts).map((path) =>
+    parseSpec(_relativeTo(path, projectRoot) ?? path, fs.readFileSync(path).toString("utf8").replace(/\r\n?/gu, "\n")),
+  );
+  const byPath = new Map(specs.map((spec) => [spec.path, spec]));
+  /** @type {string[]} */
+  const lines = [];
+  for (const spec of specs) {
+    const base = spec.delta ? byPath.get(posix.join(posix.dirname(spec.path), spec.subject)) : undefined;
+    const design = _designPath(base !== undefined && !spec.design ? base : spec);
+    for (const scenario of spec.scenarios) {
+      const keys = scenario.references.map((reference) => _scenarioKey(reference, projectRoot, config.testRoot));
+      if (keys.some((key) => _namesTest(key, wanted))) {
+        lines.push(..._shown(spec, scenario, design, texts.show));
+      }
+    }
+  }
+  return lines;
+}
+
+/**
+ * The one-line error for a `--test` path that breaks the project-root rule, its hint a whole `--test`.
+ * @param {string} test
+ * @param {SpecReferenceError} exc
+ * @param {string} projectRoot
+ * @param {SpecTexts} texts
+ * @returns {string}
+ */
+function _testRefError(test, exc, projectRoot, texts) {
+  const values = { ...exc.values };
+  if (exc.rule === "reference-absolute") {
+    const split = test.indexOf("::");
+    const chain = split < 0 ? "" : test.slice(split + 2);
+    if (values.hint === NO_HINT) {
+      return fill(texts.errors.test_outside, { test, root: projectRoot });
+    }
+    values.hint += chain ? `::${chain}` : "";
+  }
+  const why = fill(texts.rules[exc.rule].fix, values);
+  return fill(texts.errors.test_ref, { test, why });
+}
+
+/**
+ * @typedef {{command: "check" | "show", root: string | null, strict: boolean, test: string, help: boolean}} Options
+ */
+
+const USAGE = `usage: ${PROG} [-h] {check,show} ...
 
 Check a project's specifications.
 
 commands:
   check            Check every specification the record names.
+  show             Show the scenario a test serves and its intent.
 
 options:
   -h, --help       show this help message and exit
   --root DIR       Project root (also --project-root). Defaults to the nearest parent holding AGENTS.md beside the dev layer.
-  --strict         Warnings fail too.
+  --strict         Warnings fail too (check).
+  --test FILE::NAME  The test, written from the project root as in a reference (show, required).
 `;
 
 /**
+ * @param {"check" | "show"} command
+ * @param {{root?: string, "project-root"?: string, strict?: boolean, test?: string}} values
+ * @returns {Options}
+ */
+function _optionsOf(command, values) {
+  const root = values["project-root"] ?? values.root ?? null;
+  return { command, root, strict: values.strict === true, test: values.test ?? "", help: false };
+}
+
+/**
+ * The usage error the command and its arguments earn, or `null` when they are fine.
+ * @param {readonly string[]} positionals
+ * @param {{strict?: boolean, test?: string}} values
+ * @returns {{error: string, prog: string} | null}
+ */
+function _usageError(positionals, values) {
+  const command = positionals[0];
+  if (command === undefined) {
+    return { error: "the following arguments are required: command", prog: PROG };
+  }
+  if (command !== "check" && command !== "show") {
+    const error = `argument command: invalid choice: ${pyRepr(command)} (choose from 'check', 'show')`;
+    return { error, prog: PROG };
+  }
+  const stray = _strayArguments(command, positionals, values);
+  if (stray.length > 0) {
+    return { error: `unrecognized arguments: ${stray.join(" ")}`, prog: PROG };
+  }
+  if (command === "show" && values.test === undefined) {
+    return { error: "the following arguments are required: --test", prog: `${PROG} show` };
+  }
+  return null;
+}
+
+/**
+ * What the chosen command does not take: extra positionals and the other command's options.
+ * @param {"check" | "show"} command
+ * @param {readonly string[]} positionals
+ * @param {{strict?: boolean, test?: string}} values
+ * @returns {string[]}
+ */
+function _strayArguments(command, positionals, values) {
+  const stray = positionals.slice(1);
+  if (command === "check" && values.test !== undefined) {
+    stray.push("--test", values.test);
+  }
+  if (command === "show" && values.strict === true) {
+    stray.push("--strict");
+  }
+  return stray;
+}
+
+/**
  * @param {readonly string[]} argv
- * @returns {{root: string | null, strict: boolean, help: boolean} | string} the options, or the one-line usage error
+ * @returns {Options | {error: string, prog: string}} the options, or the one-line usage error and the parser that says it
  */
 function _parse(argv) {
   try {
@@ -1526,42 +2093,61 @@ function _parse(argv) {
         root: { type: "string" },
         "project-root": { type: "string" },
         strict: { type: "boolean" },
+        test: { type: "string" },
         help: { type: "boolean", short: "h" },
       },
       allowPositionals: true,
       tokens: true,
     });
     if (values.help === true) {
-      return { root: null, strict: false, help: true };
+      return { command: "check", root: null, strict: false, test: "", help: true };
     }
-    if (positionals.length === 0) {
-      return "the following arguments are required: command";
+    const refusal = _usageError(positionals, values);
+    if (refusal !== null) {
+      return refusal;
     }
-    if (positionals[0] !== "check") {
-      return `argument command: invalid choice: ${pyRepr(positionals[0])} (choose from 'check')`;
-    }
-    if (positionals.length > 1) {
-      return `unrecognized arguments: ${positionals.slice(1).join(" ")}`;
-    }
-    return { root: values["project-root"] ?? values.root ?? null, strict: values.strict === true, help: false };
+    return _optionsOf(/** @type {"check" | "show"} */ (positionals[0]), values);
   } catch (exc) {
     const code = /** @type {{code?: string}} */ (exc).code;
     if (typeof code !== "string" || !code.startsWith("ERR_PARSE_ARGS_")) {
       throw exc;
     }
-    return /** @type {Error} */ (exc).message.split("\n")[0];
+    return { error: /** @type {Error} */ (exc).message.split("\n")[0], prog: PROG };
   }
 }
 
 /**
- * CLI entry point: `check` prints the findings and exits by the shared contract; a failure to run exits 2.
+ * Print the lines of the scenarios that name the test; none found prints the stored sentence and answers 1.
+ * @param {Options} options
+ * @param {SpecTexts} texts
+ * @returns {number}
+ */
+function _runShow(options, texts) {
+  const { root, notice } = resolveProjectRoot(options.root);
+  if (notice) {
+    throw new SpecError(fill(texts.errors.root, { notice }));
+  }
+  const lines = showTest(root, options.test, texts);
+  if (lines.length === 0) {
+    const paths = readConfig(root, texts).paths.join(", ");
+    process.stdout.write(`${fill(texts.show.not_found, { test: options.test, paths })}\n`);
+    return 1;
+  }
+  process.stdout.write(`${lines.join("\n")}\n`);
+  return 0;
+}
+
+/**
+ * CLI entry point: `check` exits by the findings contract, `show` 1 when no scenario names the test.
+ *
+ * A failure to run exits 2.
  * @param {string[]} [argv] the arguments (default: the process's)
  * @returns {number}
  */
 export function main(argv = process.argv.slice(2)) {
   const options = _parse(argv);
-  if (typeof options === "string") {
-    process.stderr.write(`${PROG}: error: ${options}\n`);
+  if ("error" in options) {
+    process.stderr.write(`${options.prog}: error: ${options.error}\n`);
     return 2;
   }
   if (options.help) {
@@ -1570,6 +2156,9 @@ export function main(argv = process.argv.slice(2)) {
   }
   const texts = specTexts();
   try {
+    if (options.command === "show") {
+      return _runShow(options, texts);
+    }
     const { root, notice } = resolveProjectRoot(options.root);
     if (notice) {
       throw new SpecError(fill(texts.errors.root, { notice }));

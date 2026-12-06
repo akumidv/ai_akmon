@@ -27,7 +27,7 @@ the rows and git, and SHALL open no transcript and call no model.
   WHEN the roll-up runs · THEN its branch is `B2` and its row is named `stale`; GIVEN a live lease on `B3` · THEN
   the branch is `B3`. Test: `unit meta/tests/test_roadmap_ergon.py::test_binding_priority`; `unit meta/tests/test_park.py::test_athlos_doc_records_no_caller_branch`.
 
-### R2 — Overlaps and stale records are named · ADDED · A50.1
+### R2 — Overlaps and stale records are named · ADDED (D-A50-BINDING (a), ADR 0034/D15) · A50.1
 
 - **R2.1 — two live athloses changing one path are flagged with the path.** Test: `unit meta/tests/test_roadmap_ergon.py::test_overlap`.
 - **R2.2 — a lease without a checkpoint, a checkpoint without a lease, a worktree no athlos claims, a branch no worktree holds — each is listed.** Test: `unit meta/tests/test_roadmap_ergon.py::test_stale_kinds`.
@@ -46,7 +46,7 @@ the rows and git, and SHALL open no transcript and call no model.
 
 - **R5.1.** GIVEN three checkpoints, one `done` · THEN two are listed with harness, model, unit, worktree, state, next. Test: `unit meta/tests/test_roadmap_sessions.py::test_live_only`.
 
-### R6 — Gather prints the carry, in order, and loses nothing · ADDED · A50.3
+### R6 — Gather prints the carry, in order, and loses nothing · ADDED (ADR 0034/D15) · A50.3
 
 - **R6.1 — order by `after`; overlaps refused without an order.** Test: `unit meta/tests/test_roadmap_gather.py::test_order_and_overlap`.
 - **R6.2 — the squash commands are printed, nothing is run.** Test: `unit meta/tests/test_roadmap_gather.py::test_prints_only`.

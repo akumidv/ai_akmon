@@ -1,0 +1,40 @@
+id = "tools/spec-check-default-home"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:spec"]
+
+# R7.1: with no `[spec] paths` in the record the check reads `docs/specs/**/*.spec.md`: the specification under
+# `docs/specs/a/` is read, the broken one under `docs/design/a/` is not. There is no ergon root, so the plan
+# rules are skipped and the one `ok` line says so.
+
+[fixture]
+attach = "none"
+git = false
+
+[fixture.files]
+"_aitna/.akmon.toml" = ""
+"docs/specs/a/a.spec.md" = """
+# Specification — a fixture
+
+> **Stage: accepted.** Design: none.
+
+### R1 — One · ADDED (D-X (a)) · A9.1
+
+The check SHALL do one.
+
+- **R1.1 — first.** Test: `conf docs/specs/a/a.spec.md`.
+
+| Athlos | Requirements |
+|---|---|
+| A9.1 the athlos | R1 |
+"""
+"docs/design/a/broken.spec.md" = "no stage and no requirement here\n\n### R1 — Broken\n"
+
+[run]
+tool = "spec"
+argv = ["check", "--root", "."]
+
+[expected]
+exit = 0
+stderr = ""
+stdout = "OK spec.plans-skipped: no ergon root at _aitna/.ergon: the steps-against-scenarios and the declared-athlos rules are skipped → run the check where the ergon plans exist to apply those rules\nOK spec.summary: 1 specifications, 1 requirements and 1 scenarios read → keep every requirement with a scenario and every scenario with a test reference\n"

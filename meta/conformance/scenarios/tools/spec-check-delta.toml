@@ -1,0 +1,140 @@
+id = "tools/spec-check-delta"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:spec"]
+
+# R8.6: a landed specification and its delta files answer alike in both implementations. `x.A9.1` is a sound
+# delta whose step resolves in it; `x.A9.3` adds a number `x.A9.1` already adds, changes a number `x.spec.md`
+# lacks and says it is landed; `y.A9.1` has no specification beside it; `z.A9.1` changes an accepted one; a
+# bare ADDED in a delta passes, and one in the accepted `z.spec.md` names no ground.
+
+[fixture]
+attach = "none"
+git = false
+
+[fixture.files]
+"_aitna/.akmon.toml" = ""
+"tests/test_x.py" = "def test_a():\n    pass\n"
+"docs/specs/x.spec.md" = """
+# Specification — x
+
+> **Stage: landed.** Design: none.
+
+### R1 — One · A9.2
+
+The check SHALL do one.
+
+- **R1.1 — first.** Test: `unit tests/test_x.py::test_a`.
+
+### R2 — Two · A9.2
+
+The check SHALL do two.
+
+- **R2.1 — second.** Test: `unit tests/test_x.py::test_a`.
+
+| Athlos | Requirements |
+|---|---|
+| A9.2 the athlos | R1, R2 |
+"""
+"docs/specs/x.A9.1.delta.spec.md" = """
+# Delta — x, A9.1
+
+> **Stage: accepted.** Delta of: [x](x.spec.md).
+
+### R3 — Three · ADDED · A9.1
+
+The check SHALL do three.
+
+- **R3.1 — third.** Test: `unit tests/test_x.py::test_a`.
+"""
+"docs/specs/x.A9.3.delta.spec.md" = """
+# Delta — x, A9.3
+
+> **Stage: landed.** Delta of: [x](x.spec.md).
+
+### R3 — Three again · ADDED · A9.3
+
+The check SHALL do three again.
+
+- **R3.1 — third.** Test: `unit tests/test_x.py::test_a`.
+
+### R7 — Seven · MODIFIED (x.spec R7: the rule) · A9.3
+
+The check SHALL do seven.
+
+- **R7.1 — seventh.** Test: `unit tests/test_x.py::test_a`.
+"""
+"docs/specs/y.A9.1.delta.spec.md" = """
+# Delta — y
+
+> **Stage: proposed.** Delta of: [y](y.spec.md).
+
+### R1 — One · ADDED · A9.1
+
+The check SHALL do one.
+
+- **R1.1 — first.** Test: `unit tests/test_x.py::test_a`.
+"""
+"docs/specs/z.spec.md" = """
+# Specification — z
+
+> **Stage: accepted.** Design: none.
+
+### R1 — One · ADDED · A9.2
+
+The check SHALL do one.
+
+- **R1.1 — first.** Test: `unit tests/test_x.py::test_a`.
+
+| Athlos | Requirements |
+|---|---|
+| A9.2 the athlos | R1 |
+"""
+"docs/specs/z.A9.1.delta.spec.md" = """
+# Delta — z
+
+> **Stage: proposed.** Delta of: [z](z.spec.md).
+
+### R2 — Two · ADDED · A9.1
+
+The check SHALL do two.
+
+- **R2.1 — second.** Test: `unit tests/test_x.py::test_a`.
+"""
+"_aitna/.ergon/A9-demo/PLAN.md" = """
+---
+id: A9
+name: demo
+title: demo
+tasks: A9
+---
+# Plan
+
+## Athlos
+
+- A9.1 · the athlos · tasks A9 · result: done
+- A9.2 · the other athlos · tasks A9 · result: done
+- A9.3 · the third athlos · tasks A9 · result: done
+"""
+"_aitna/.ergon/A9-demo/1/ATHLOS.md" = """
+---
+id: A9
+name: demo
+next: x
+---
+
+## Steps
+
+- [x] x.spec#R3.1
+- [ ] y.spec#R1.1
+- [ ] z.spec#R2.1
+"""
+
+[run]
+tool = "spec"
+argv = ["check", "--root", "."]
+
+[expected]
+exit = 1
+stderr = ""
+stdout = "ERROR spec.delta-landed docs/specs/x.A9.3.delta.spec.md:3: the delta says it is landed, and landing deletes a delta → merge its requirements into its specification and delete the delta, or set its stage to proposed or accepted\nERROR spec.delta-number docs/specs/x.A9.3.delta.spec.md:5: R3 of docs/specs/x.A9.3.delta.spec.md is added while docs/specs/x.A9.1.delta.spec.md already holds R3 → renumber the added requirement R4, the next number free in the specification and its open deltas\nERROR spec.delta-change-unknown docs/specs/x.A9.3.delta.spec.md:11: R7 is changed by the delta and docs/specs/x.spec.md holds no R7 → name a number docs/specs/x.spec.md holds in the MODIFIED or REMOVED requirement, or mark a new one ADDED\nERROR spec.delta-spec-missing docs/specs/y.A9.1.delta.spec.md: the delta changes docs/specs/y.spec.md, which does not exist → put the delta beside the landed docs/specs/y.spec.md it changes, or write a new subject as a specification of its own\nERROR spec.delta-spec-unlanded docs/specs/z.A9.1.delta.spec.md: the delta changes docs/specs/z.spec.md, which is accepted, not landed → write the change in docs/specs/z.spec.md itself with its markers until it lands, and delete the delta\nERROR spec.ground-missing docs/specs/z.spec.md:5: requirement R1 is ADDED and names no ground → write the marker as ADDED (<decision>): the ADR block it comes from, such as ADDED (ADR 0034/D17), or a decision code with its option, such as ADDED (D-CODE (a))\nOK spec.summary: 6 specifications, 8 requirements and 8 scenarios read → keep every requirement with a scenario and every scenario with a test reference\n"

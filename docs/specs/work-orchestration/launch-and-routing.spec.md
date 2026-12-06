@@ -4,7 +4,7 @@
 > Notation: [ADR 0023/D08](../../adr/0023-project-documents-layout.md) — `R<n>` SHALL, scenarios
 > GIVEN / WHEN / THEN, each with its test (`unit`, `twin`, `conf`, `live`).
 
-### R1 — One launch layer owns the carrier, the model and the effort · ADDED · A85.1
+### R1 — One launch layer owns the carrier, the model and the effort · ADDED (D-A83-MERGE (a)) · A85.1
 
 Every process that starts another carrier SHALL resolve its target through one layer: the provider
 row with its local overlay, the `carrier:model@effort` grammar, alias and `default` resolution, the
@@ -32,7 +32,7 @@ effort check, and the carrier's argv.
   `common/model_ref` defines one (and its JavaScript twin), and the launch layer and verify import it.
   Test: `unit meta/tests/test_launch.py::test_grammar_has_one_owner`.
 
-### R2 — A write-capable launch runs only in a job worktree · ADDED · A85.2
+### R2 — A write-capable launch runs only in a job worktree · ADDED (ADR 0034/D09) · A85.2
 
 A launch whose mode may write SHALL run only inside a job worktree under its athlos lease, with the
 actor's access matrix carried to it.
@@ -46,7 +46,7 @@ actor's access matrix carried to it.
   the refusal says it is offered read-only and why.
   Test: `unit meta/tests/test_launch.py::test_unfenced_carrier_read_only`.
 
-### R3 — A dispatch names a validated target for an operation · ADDED · A85.1
+### R3 — A dispatch names a validated target for an operation · ADDED (ADR 0034/D01) · A85.1
 
 A dispatch SHALL be declared as data, addressable by id, layered shipped → project → local, and its
 target SHALL be validated by the launch layer when it is read.
@@ -81,7 +81,7 @@ model that served and the reason; the session's own carrier SHALL print none.
 
 - **R6.1.** Test: `conf meta/conformance/scenarios/cli/dispatch-substitution-notice.toml`; `unit meta/tests/test_launch.py::test_substitution_notice`.
 
-### R7 — A work item reaches a target permitted by the style · ADDED · A85.3
+### R7 — A work item reaches a target permitted by the style · ADDED (ADR 0031/D06) · A85.3
 
 The router SHALL send a work item only to a target the active style permits (design §3.3); a target
 the style reserves to the developer SHALL produce a recommendation and wait for the developer's
@@ -100,7 +100,7 @@ confirmation.
   the launch runs and the lease of the athlos is held for its duration.
   Test: `unit meta/tests/test_route.py::test_delegating_launches_under_lease` (launch faked).
 
-### R8 — Every answer returns as a file · ADDED · A85.2
+### R8 — Every answer returns as a file · ADDED (D-TRUNK-OUTPUT (a)) · A85.2
 
 The answer of every target SHALL land as a file the orchestrator reads — the carrier's report, or
 `answers/<session>.md` under the round record — and SHALL be named by the call's `call_id`.
@@ -113,7 +113,7 @@ The answer of every target SHALL land as a file the orchestrator reads — the c
 
 The live run of the trunk is [trunk.spec](trunk.spec.md) R1–R4, athlos A83.2, which comes after this one.
 
-### R9 — Live-session messaging is used only where measured · ADDED · A85.3
+### R9 — Live-session messaging is used only where measured · ADDED (ADR 0034/D12) · A85.3
 
 A live-session target SHALL be offered only for a harness whose session-messaging carrier has a
 `MEASUREMENTS.md` row on the version in use; elsewhere the router SHALL fall back to the printed
@@ -123,7 +123,7 @@ prompt and state the gap. A hand-over to a live session SHALL carry the checkpoi
 - **R9.1 — unmeasured harness falls back.** Test: `unit meta/tests/test_route.py::test_unmeasured_messaging_falls_back`.
 - **R9.2 — the probe.** Test: `live` — Claude Code, Codex, Qwen Code: list sessions, deliver one message, read the answer file.
 
-### R10 — One evaluation row per call, outcome rows later · ADDED · A85.2, A85.4
+### R10 — One evaluation row per call, outcome rows later · ADDED (ADR 0034/D08) · A85.2, A85.4
 
 Every routed call SHALL append one evaluation row with a `call_id`; its outcome SHALL be a separate
 appended row with the same `call_id` and a `label_source`; no row SHALL carry a timestamp; no row

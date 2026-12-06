@@ -1,0 +1,42 @@
+id = "tools/spec-check-ground-waiting"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:spec"]
+
+# R9.3: with `[spec] require_ground = false` a bare ADDED is not an error but the warning spec.ground-waiting, so the
+# check exits 0 and the missing ground stays visible. Both implementations warn alike.
+
+[fixture]
+attach = "none"
+git = false
+
+[fixture.files]
+"_aitna/.akmon.toml" = """
+[spec]
+require_ground = false
+"""
+"tests/test_x.py" = "def test_a():\n    pass\n"
+"docs/specs/x.spec.md" = """
+# Specification — x
+
+> **Stage: accepted.** Design: none.
+
+### R1 — One · ADDED · A9.1
+
+The check SHALL do one.
+
+- **R1.1 — first.** Test: `unit tests/test_x.py::test_a`.
+
+| Athlos | Requirements |
+|---|---|
+| A9.1 the athlos | R1 |
+"""
+
+[run]
+tool = "spec"
+argv = ["check", "--root", "."]
+
+[expected]
+exit = 0
+stderr = ""
+stdout = "OK spec.plans-skipped: no ergon root at _aitna/.ergon: the steps-against-scenarios and the declared-athlos rules are skipped → run the check where the ergon plans exist to apply those rules\nWARN spec.ground-waiting docs/specs/x.spec.md:5: requirement R1 is ADDED and names no ground, which [spec] require_ground = false lets wait → write the marker as ADDED (<decision>): the ADR block it comes from, such as ADDED (ADR 0034/D17), or a decision code with its option, such as ADDED (D-CODE (a))\nOK spec.summary: 1 specifications, 1 requirements and 1 scenarios read → keep every requirement with a scenario and every scenario with a test reference\n"

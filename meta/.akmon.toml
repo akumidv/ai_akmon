@@ -16,5 +16,6 @@ self-ci = "python3 meta/self_ci.py"
 spec = "python3 tools/spec.py check"
 
 [spec]
-# The specifications' home (ADR 0023/D08, R7.2); the tool's own default moves with R7.1 (A89.3).
-paths = ["docs/specs/**/*.spec.md"]
+# The paths are the tool's default, docs/specs/**/*.spec.md (R7.1). The ground rule (R9.1) stays off until every
+# ADDED requirement of akmon's specifications names its ground (D-A89-3-GROUND-MISSING, eight have none).
+require_ground = false

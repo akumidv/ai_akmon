@@ -4,7 +4,7 @@
 > coarsest scale. Notation: [ADR 0023/D08](../../adr/0023-project-documents-layout.md). Every scenario is a live
 > run, recorded as a measurement row when it is done.
 
-### R1 — One stage runs on another harness and model, from a brief · ADDED · A83.2
+### R1 — One stage runs on another harness and model, from a brief · ADDED (ADR 0034/D09) · A83.2
 
 From an orchestrating session, a brief SHALL start one read-only stage on another harness and model through B1's
 launch layer.
@@ -19,11 +19,11 @@ launch layer.
   parent.** Test: `live M<n>`.
 - **R2.2 — the report returns every accept-when id with its status and its test output.** Test: `live M<n>`.
 
-### R3 — The evaluation row is appended · ADDED · A83.2
+### R3 — The evaluation row is appended · ADDED (ADR 0034/D11) · A83.2
 
 - **R3.1 — one row per call, naming the harness, the model and the dispatch.** Test: `live M<n>`.
 
-### R4 — The roll-up lists the session · ADDED · A83.2
+### R4 — The roll-up lists the session · ADDED (ADR 0034/D15) · A83.2
 
 - **R4.1 — the ergon's roll-up shows the stage's session, its harness, its model, where it worked and what it
   changed.** Test: `live M<n>`.

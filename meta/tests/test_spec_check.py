@@ -1,4 +1,4 @@
-"""A89.1: ``tools/spec.py check`` — the specification check, one test per scenario of the spec's R1 to R5.
+"""A89.1, A89.3: ``tools/spec.py`` — the specification check, one test per scenario of the spec's R1 to R9.
 
 The scenarios are in ``docs/specs/work-orchestration/spec-notation.spec.md``. Each test builds a small
 project in a temporary folder (an ``AGENTS.md``-less ``_aitna`` layout with a record, specification
@@ -8,7 +8,9 @@ files and, where the rule reads plans, an ergon) and runs the check on it.
 from __future__ import annotations
 
 import importlib.util
+import re
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 
 import pytest
@@ -34,7 +36,7 @@ RECORD = "_aitna/.akmon.toml"
 MEASUREMENTS = "_aitna/MEASUREMENTS.md"
 TEST_FILE = "tests/test_x.py"
 GOOD_TEST = f"{TEST_FILE}::test_a"
-DEFAULT_BODY = f"""### R1 — One · ADDED · A9.1
+DEFAULT_BODY = f"""### R1 — One · ADDED (D-X (a)) · A9.1
 
 The check SHALL do one.
 
@@ -82,13 +84,13 @@ def _project(
     steps: dict[str, tuple[str, ...]] | None = None,
     files: dict[str, str] | None = None,
 ) -> Path:
-    """A project: specs under ``docs/design/``, the ergon ``A9-demo`` when ``steps`` is given, other files as named.
+    """A project: specs under ``docs/specs/``, the ergon ``A9-demo`` when ``steps`` is given, other files as named.
 
     ``files`` may carry the record (``RECORD``) and the measurements file (``MEASUREMENTS``) by their paths.
     """
     _write(root, RECORD, "")
     for name, text in (specs if specs is not None else {"a.spec.md": _spec_text()}).items():
-        _write(root, f"docs/design/{name}", text)
+        _write(root, f"docs/specs/{name}", text)
     _write(root, TEST_FILE, "def test_a():\n    pass\n")
     for name, text in (files or {}).items():
         _write(root, name, text)
@@ -153,7 +155,7 @@ def test_unchecked_step_exempt(tmp_path: Path) -> None:
 
 
 def test_existing_tests_pass(tmp_path: Path) -> None:
-    body = """### R1 — One · ADDED · A9.1
+    body = """### R1 — One · ADDED (D-X (a)) · A9.1
 
 The check SHALL do one.
 
@@ -334,7 +336,7 @@ def test_marker_findings(tmp_path: Path) -> None:
 
 
 def _modified_specs(stage: str) -> dict[str, str]:
-    modifying = DEFAULT_BODY.replace("ADDED", "MODIFIED (a.spec R1: the first rule)")
+    modifying = DEFAULT_BODY.replace("ADDED (D-X (a))", "MODIFIED (a.spec R1: the first rule)")
     return {"a.spec.md": _spec_text(), "b.spec.md": _spec_text(modifying, stage=stage)}
 
 
@@ -383,13 +385,13 @@ def test_finding_names_fix(tmp_path: Path) -> None:
     [finding] = _with(found, "requirement-no-scenario")
     file, _, line = finding.target.rpartition(":")
     text = (tmp_path / file).read_text(encoding="utf-8").split("\n")
-    assert file == "docs/design/a.spec.md"
+    assert file == "docs/specs/a.spec.md"
     assert text[int(line) - 1].startswith("### R2 ")
     assert 'add a line "- **R2.1 — ' in finding.fix
     assert all(item.fix for item in found)
     rendered = findings_module.render(finding)
     assert "spec.requirement-no-scenario" in rendered
-    assert "docs/design/a.spec.md" in rendered
+    assert "docs/specs/a.spec.md" in rendered
 
 
 def test_reference_from_project_root(tmp_path: Path) -> None:
@@ -434,6 +436,260 @@ def test_no_plans_skips_plan_rules(tmp_path: Path) -> None:
     assert _with(found, "step-missing") == []
     assert _with(found, "test-missing") == []  # no plans: every step reads as unchecked
     assert _with(found, "requirement-no-scenario")  # the other rules still run
+
+
+# R7 ------------------------------------------------------------------------------------
+
+
+def _design_link(text: str) -> str:
+    header = text.split("\n### ", 1)[0]
+    match = re.search(r"Design:\s*\[[^\]]*\]\(([^)]+)\)", header)
+    return match.group(1) if match else ""
+
+
+def test_specs_live_in_docs_specs() -> None:
+    assert sorted((_AKMON / "docs" / "design").rglob("*.spec.md")) == []
+    specs = sorted((_AKMON / "docs" / "specs").rglob("*.spec.md"))
+    assert specs
+    for spec in specs:
+        text = spec.read_text(encoding="utf-8")
+        link = _design_link(text)
+        assert link, f"{spec}: no Design: link"
+        design = (spec.parent / link).resolve()
+        assert design.is_file(), f"{spec}: Design: {link} does not resolve"
+        folder = spec.parent.relative_to(_AKMON / "docs" / "specs")
+        assert design.parent.relative_to(_AKMON / "docs" / "design") == folder, f"{spec}: not in its design's folder"
+        back = re.findall(r"\]\(([^)#]+\.spec\.md)", design.read_text(encoding="utf-8"))
+        assert any((design.parent / target).resolve() == spec for target in back), f"{design}: no link to {spec}"
+
+
+def test_spec_name_unique(tmp_path: Path) -> None:
+    found = _check(_project(tmp_path, specs={"a/x.spec.md": _spec_text(), "b/x.spec.md": _spec_text()}))
+    [finding] = _with(found, "name-twice")
+    assert "docs/specs/a/x.spec.md" in finding.message
+    assert "docs/specs/b/x.spec.md" in finding.message
+    assert findings_module.exit_code(found) == 1
+    assert _with(_check(_project(tmp_path / "u", specs={"a/x.spec.md": _spec_text()})), "name-twice") == []
+
+
+# R8 ------------------------------------------------------------------------------------
+
+
+def _numbered_body(numbers: Iterable[int], athlos: str, marker: str = "") -> str:
+    tail = f" · {marker}" if marker else ""
+    return "".join(
+        f"### R{number} — Rule {number}{tail} · {athlos}\n\nThe check SHALL do {number}.\n\n"
+        f"- **R{number}.1 — case.** Test: `unit {GOOD_TEST}`.\n\n"
+        for number in numbers
+    )
+
+
+def _landed_x(athlos: str = "A9.2") -> str:
+    return _spec_text(_numbered_body((1, 2, 3), athlos), stage="landed", table=f"| {athlos} the athlos | R1\u2013R3 |")
+
+
+def _delta_text(body: str, stage: str = "accepted") -> str:
+    return f"# Delta — a test\n\n> **Stage: {stage}.** Delta of: [x](x.spec.md).\n\n{body}"
+
+
+def test_delta_read_with_its_spec(tmp_path: Path) -> None:
+    delta = _delta_text(_numbered_body((4,), "A9.1", "ADDED"))
+    steps = {"A9.1": ("- [x] R4.1",), "A9.2": ("- [x] R1.1", "- [x] R2.1", "- [x] R3.1")}
+    found = _check(
+        _project(tmp_path / "a", specs={"x.spec.md": _landed_x(), "x.A9.1.delta.spec.md": delta}, steps=steps)
+    )
+    assert _errors(found) == []
+    assert _with(found, "step-unknown") == []
+    # the delta and its specification are one name for a step: a base that also tags A9.1 is no ambiguity
+    same = {"x.spec.md": _landed_x("A9.1"), "x.A9.1.delta.spec.md": delta}
+    both = {"A9.1": ("- [x] R1.1", "- [x] R2.1", "- [x] R3.1", "- [x] R4.1")}
+    assert _errors(_check(_project(tmp_path / "b", specs=same, steps=both))) == []
+    missing = _check(_project(tmp_path / "c", specs=same, steps={"A9.1": ("- [x] R1.1", "- [x] R2.1", "- [x] R3.1")}))
+    [step] = _with(missing, "step-missing")
+    assert "R4.1" in step.message
+    assert step.target.startswith("docs/specs/x.A9.1.delta.spec.md")
+
+
+def test_delta_needs_landed_spec(tmp_path: Path) -> None:
+    delta = _delta_text(_numbered_body((4,), "A9.1", "ADDED"))
+    alone = _check(_project(tmp_path / "a", specs={"x.A9.1.delta.spec.md": delta}))
+    [finding] = _with(alone, "delta-spec-missing")
+    assert "docs/specs/x.spec.md" in finding.message
+    body = _numbered_body((1, 2, 3), "A9.2", "ADDED (D-X (a))")
+    accepted = _spec_text(body, table="| A9.2 the athlos | R1\u2013R3 |")
+    unlanded = _check(_project(tmp_path / "b", specs={"x.spec.md": accepted, "x.A9.1.delta.spec.md": delta}))
+    [finding] = _with(unlanded, "delta-spec-unlanded")
+    assert "docs/specs/x.spec.md" in finding.message
+    assert "accepted" in finding.message
+
+
+def test_delta_numbers_unique(tmp_path: Path) -> None:
+    four = _delta_text(_numbered_body((4,), "A9.1", "ADDED"))
+    other = _delta_text(_numbered_body((4,), "A9.3", "ADDED"))
+    specs = {"x.spec.md": _landed_x(), "x.A9.1.delta.spec.md": four, "x.A9.3.delta.spec.md": other}
+    [finding] = _with(_check(_project(tmp_path / "a", specs=specs)), "delta-number")
+    assert "docs/specs/x.A9.1.delta.spec.md" in finding.message
+    assert "docs/specs/x.A9.3.delta.spec.md" in finding.message
+    assert "R5" in finding.fix
+    two = _delta_text(_numbered_body((2,), "A9.1", "ADDED"))
+    [finding] = _with(
+        _check(_project(tmp_path / "b", specs={"x.spec.md": _landed_x(), "x.A9.1.delta.spec.md": two})), "delta-number"
+    )
+    assert "docs/specs/x.spec.md" in finding.message
+    assert "docs/specs/x.A9.1.delta.spec.md" in finding.message
+    assert "R4" in finding.fix
+
+
+def test_delta_order_by_athlos(tmp_path: Path) -> None:
+    two = _delta_text(_numbered_body((4,), "A9.2", "ADDED"))
+    ten = _delta_text(_numbered_body((4,), "A9.10", "ADDED"))
+    specs = {"x.spec.md": _landed_x("A9.3"), "x.A9.2.delta.spec.md": two, "x.A9.10.delta.spec.md": ten}
+    [finding] = _with(_check(_project(tmp_path, specs=specs)), "delta-number")
+    assert finding.target.startswith("docs/specs/x.A9.10.delta.spec.md")
+    assert "holds R4" in finding.message
+    assert "higher" not in finding.message
+
+
+def test_delta_changes_an_existing_number(tmp_path: Path) -> None:
+    body = _numbered_body((9,), "A9.1", "MODIFIED (x.spec R9: the rule)") + _numbered_body(
+        (2,), "A9.1", "REMOVED (the rule of R2)"
+    )
+    found = _check(_project(tmp_path, specs={"x.spec.md": _landed_x(), "x.A9.1.delta.spec.md": _delta_text(body)}))
+    [finding] = _with(found, "delta-change-unknown")
+    assert "R9" in finding.message
+    assert "docs/specs/x.spec.md" in finding.message
+    assert findings_module.exit_code(found) == 1
+
+
+def test_delta_never_landed(tmp_path: Path) -> None:
+    delta = _delta_text(_numbered_body((4,), "A9.1"), stage="landed")
+    found = _check(_project(tmp_path, specs={"x.spec.md": _landed_x(), "x.A9.1.delta.spec.md": delta}))
+    [finding] = _with(found, "delta-landed")
+    assert "landing deletes" in finding.message + finding.fix
+    assert _with(found, "landed-marker") == []
+
+
+def _main_check(root: Path, capsys: pytest.CaptureFixture[str]) -> tuple[int, str]:
+    code = spec_tool.main(["check", "--root", str(root)])
+    return code, capsys.readouterr().out
+
+
+def test_delta_name_malformed_is_a_finding(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    delta = _delta_text(_numbered_body((4,), "A9.1", "ADDED"))
+    for index, name in enumerate(("x.delta.spec.md", "y.a9.delta.spec.md")):
+        root = _project(tmp_path / str(index), specs={"x.spec.md": _landed_x(), name: delta})
+        code, out = _main_check(root, capsys)
+        assert code == 1
+        assert "spec.delta-name" in out
+        assert name in out
+        assert "Traceback" not in out
+
+
+def test_delta_stale_fix_names_the_athlos(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    delta = _delta_text(_numbered_body((2,), "A9.1", "MODIFIED (x.spec R2: the rule)"))
+    root = _project(tmp_path, specs={"x.spec.md": _landed_x(), "x.A9.1.delta.spec.md": delta})
+    code, _ = _main_check(root, capsys)
+    assert code == 0
+    [finding] = _with(_check(root), "stale")
+    assert ".delta.spec.md" not in finding.fix
+    assert "A9.1" in finding.fix
+    assert "x.spec.md" in finding.fix
+
+
+def test_proposed_delta_checked_step_fix(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    delta = _delta_text(_numbered_body((4,), "A9.1", "ADDED"), stage="proposed")
+    steps = {"A9.1": ("- [x] R4.1",), "A9.2": ("- [x] R1.1", "- [x] R2.1", "- [x] R3.1")}
+    root = _project(tmp_path, specs={"x.spec.md": _landed_x(), "x.A9.1.delta.spec.md": delta}, steps=steps)
+    code, out = _main_check(root, capsys)
+    assert code == 1
+    assert "spec.step-unaccepted" in out
+    [finding] = _with(_check(root), "step-unaccepted")
+    assert ".delta.spec.md" not in finding.fix
+    assert "A9.1" in finding.fix
+    assert "x.spec.md" in finding.fix
+
+
+# R9 ------------------------------------------------------------------------------------
+
+
+def test_ground_required(tmp_path: Path) -> None:
+    bare = DEFAULT_BODY.replace("ADDED (D-X (a))", "ADDED")
+    found = _check(_project(tmp_path / "a", specs={"x.spec.md": _spec_text(bare)}))
+    [finding] = _with(found, "ground-missing")
+    assert "R1" in finding.message
+    assert "ADDED (<decision>)" in finding.fix
+    delta = _delta_text(_numbered_body((4,), "A9.1", "ADDED"))
+    in_delta = _check(_project(tmp_path / "b", specs={"x.spec.md": _landed_x(), "x.A9.1.delta.spec.md": delta}))
+    assert _with(in_delta, "ground-missing") == []
+    assert _with(_check(_project(tmp_path / "c")), "ground-missing") == []
+    off = _project(
+        tmp_path / "d", specs={"x.spec.md": _spec_text(bare)}, files={RECORD: "[spec]\nrequire_ground = false\n"}
+    )
+    assert _with(_check(off), "ground-missing") == []
+
+
+def test_ground_off_warns(tmp_path: Path) -> None:
+    bare = DEFAULT_BODY.replace("ADDED (D-X (a))", "ADDED")
+    off = _project(tmp_path, specs={"x.spec.md": _spec_text(bare)}, files={RECORD: "[spec]\nrequire_ground = false\n"})
+    found = _check(off)
+    assert findings_module.exit_code(found) == 0
+    warned = [item for item in found if item.severity == "warn" and "R1" in item.message]
+    assert len(warned) == 1
+    assert "ADDED (<decision>)" in warned[0].fix
+
+
+def test_show_test(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    body = DEFAULT_BODY.replace("ADDED (D-X (a))", "ADDED (ADR 0034/D17)")
+    text = _spec_text(body).replace("Design: none.", "Design: [x](../design/x.md).")
+    root = _project(tmp_path, specs={"x.spec.md": text})
+    assert spec_tool.main(["show", "--root", str(root), "--test", GOOD_TEST]) == 0
+    out = capsys.readouterr().out
+    for piece in ("x#R1.1", "first", "One", "ADR 0034/D17", "A9.1", "docs/design/x.md", "docs/specs/x.spec.md"):
+        assert piece in out
+    assert spec_tool.main(["show", "--root", str(root), "--test", f"{TEST_FILE}::test_other"]) == 1
+    assert "no scenario names" in capsys.readouterr().out
+
+
+def _class_test_project(root: Path, reference: str) -> Path:
+    body = DEFAULT_BODY.replace(f"unit {GOOD_TEST}", f"unit {reference}")
+    return _project(root, specs={"x.spec.md": _spec_text(body)})
+
+
+def test_show_test_pytest_ids(tmp_path: Path) -> None:
+    plain = _class_test_project(tmp_path / "a", GOOD_TEST)
+    assert spec_tool.show_test(plain, f"{GOOD_TEST}[case-1]", TEXTS)
+    assert spec_tool.show_test(plain, f"{TEST_FILE}::TestX::test_a", TEXTS)
+    held = _class_test_project(tmp_path / "b", f"{TEST_FILE}::TestA::test_a")
+    assert spec_tool.show_test(held, f"{TEST_FILE}::TestA::test_a[x]", TEXTS)
+    assert spec_tool.show_test(held, f"{TEST_FILE}::TestB::test_a", TEXTS) == []
+    assert spec_tool.show_test(held, GOOD_TEST, TEXTS) == []
+
+
+def test_show_test_absolute_hint(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root = _project(tmp_path)
+    assert spec_tool.main(["show", "--root", str(root), "--test", f"{root / TEST_FILE}::test_a"]) == 2
+    out = capsys.readouterr().out
+    assert f"write the path from the project root: {GOOD_TEST}" in out
+    assert spec_tool.main(["show", "--root", str(root), "--test", "/nowhere/y.py::test_b"]) == 2
+    assert "<" not in capsys.readouterr().out
+
+
+def test_show_test_delta_design(tmp_path: Path) -> None:
+    base = _landed_x().replace("Design: none.", "Design: [x](../design/x.md).")
+    delta = _delta_text(_numbered_body((4,), "A9.1", "ADDED"))
+    root = _project(tmp_path, specs={"x.spec.md": base, "x.A9.1.delta.spec.md": delta})
+    shown = [line for line in spec_tool.show_test(root, GOOD_TEST, TEXTS) if "design:" in line]
+    assert shown
+    assert all(line.endswith("docs/design/x.md") for line in shown)
+
+
+def test_design_link_keeps_table() -> None:
+    text = (
+        "# S\n\n| Athlos | Requirements |\n|---|---|\n| A9.1 the athlos, Design: [x](../d.md) | R1 |\n\n" + DEFAULT_BODY
+    )
+    spec = spec_tool.parse_spec("docs/specs/x.spec.md", text)
+    assert spec.design == "../d.md"
+    assert [row.athlos for row in spec.table] == ["A9.1"]
 
 
 # the command line ---------------------------------------------------------------------

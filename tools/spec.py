@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""The specification check: ``akmon tool spec check``.
+"""The specification check: ``akmon tool spec check``, and the way back from a test: ``spec show --test``.
 
 Reads every specification the project's record names (``[spec] paths``, default
-``docs/design/**/*.spec.md``) and the ergon plans under ``<dev root>/.ergon/``, and fails on every rule
-of the notation (``docs/design/work-orchestration/spec-notation.md`` §4 to §7, specification R1 to R5):
+``docs/specs/**/*.spec.md``) and the ergon plans under ``<dev root>/.ergon/``, and fails on every rule
+of the notation (``docs/design/work-orchestration/spec-notation.md`` §4 to §8, specification R1 to R9):
 
 - a requirement with no scenario, a scenario with no test reference;
 - a checked step whose test does not exist (a ``live M<n>`` whose measurement row is missing included);
@@ -12,18 +12,27 @@ of the notation (``docs/design/work-orchestration/spec-notation.md`` §4 to §7,
 - a step is checked in a specification that is not ``accepted`` or ``landed``; a ``landed`` one keeps a
   marker or a scenario without an existing test; a marker does not parse;
 - an ``accepted`` or ``landed`` specification keeps an ``[OPEN D-…]`` marker;
-- a test reference is an absolute path, or a bare file name where the record names no ``[test] root``.
+- a test reference is an absolute path, or a bare file name where the record names no ``[test] root``;
+- a file name is used twice;
+- a delta (``<subject>.<id>.delta.spec.md``) has no ``landed`` specification beside it, is ``landed`` itself,
+  adds a number its specification or another open delta of it holds, or changes one its specification lacks;
+- an ``ADDED`` requirement of a specification, not of a delta, names no ground (``[spec] require_ground``).
+
+``show --test <file>::<name>`` prints every scenario that names the test, with its requirement, the ground,
+the athloses and the design; none found exits 1.
 
 Where no ergon root exists the rules that read plans are skipped and one line names them. Every finding
 is a ``common.findings`` envelope whose ``fix`` says what makes it pass; all texts live in ``spec.json`` so
 the JavaScript twin shares them. Stdlib-only; it reads, never writes, and never runs git.
 
     python3 tools/spec.py check [--root DIR] [--strict]
+    python3 tools/spec.py show --test <file>::<name> [--root DIR]
 """
 
 from __future__ import annotations
 
 import argparse
+import posixpath
 import re
 import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -47,6 +56,10 @@ _ATHLOS_ID = r"(?:[A-Z]\d+|_T\d+)\.\d+"
 _REQUIREMENT_HEAD = re.compile(r"^###\s+R(\d+)\b(.*)$")
 _REQUIREMENT_BODY = re.compile(r"^ — (.+)$")
 _SCENARIO_HEAD = re.compile(r"^- \*\*R(\d+)\.(\d+)\b")
+_SCENARIO_TITLE = re.compile(r"^- \*\*R\d+\.\d+\s*—\s*(.*?)\.?\*\*")
+_DESIGN_LINK = re.compile(r"Design:\s*\[[^\]]*\]\(([^)\s]+)\)")
+_DELTA_NAME = re.compile(r"^(.+)\.((?:[A-Z]\d+|_T\d+)(?:\.\d+)?)\.delta\.spec\.md$")
+_DELTA_SUFFIX = ".delta.spec.md"
 _STAGE_LINE = re.compile(r"^>\s*\*\*Stage:\s*([^.*]*?)\s*\.?\*\*")
 _TABLE_HEADER = re.compile(r"^\|\s*Athlos\s*\|")
 _TABLE_ROW = re.compile(rf"^\|\s*({_ATHLOS_ID})\b[^|]*\|([^|]*)\|")
@@ -65,6 +78,7 @@ _MEASUREMENT_ID = re.compile(r"^M\d+$")
 _STEP = re.compile(r"^(?:([\w.-]+)#)?(R\d+(?:\.\d+)?)(?!\w)")
 _OTHER_SPEC = re.compile(r"([\w./-]+\.spec)(?:\.md)?(?:#|\s+)R(\d+)")
 _PLACEHOLDER_ID = "M<n>"
+_NO_HINT = "<the path from the project root>"
 _RANGE_RUN = 3  # a run of this many consecutive requirements is written as a range
 
 
@@ -114,6 +128,7 @@ class Requirement:
     text: str
     marker: str = ""
     athlos_text: str = ""
+    title: str = ""
     groups: tuple[tuple[str, ...], ...] = ()
     malformed: bool = False
     athlos_error: bool = False
@@ -128,6 +143,7 @@ class Scenario:
     line: int
     references: tuple[Reference, ...] = ()
     tag: tuple[str, ...] = ()
+    title: str = ""
 
 
 @dataclass(frozen=True)
@@ -141,7 +157,13 @@ class TableRow:
 
 @dataclass(frozen=True)
 class Spec:
-    """One specification file as parsed: stage, requirements, scenarios, table and open markers."""
+    """One specification file as parsed: stage, requirements, scenarios, table and open markers.
+
+    A delta (``<subject>.<id>.delta.spec.md``) parses alike: ``delta`` is its ``<id>`` (``""`` for a
+    specification), ``subject`` the file name of the specification it changes; ``family`` is the stem a
+    step qualifies an id with, the specification's for both. ``design`` is the header's ``Design:`` link
+    as written (``""`` when there is none).
+    """
 
     path: str
     stem: str
@@ -152,14 +174,19 @@ class Spec:
     table: tuple[TableRow, ...]
     table_line: int
     opens: tuple[tuple[int, str], ...]
+    design: str = ""
+    delta: str = ""
+    subject: str = ""
+    family: str = ""
 
 
 @dataclass(frozen=True)
 class SpecConfig:
-    """What the record says the check needs: the specification globs and the ``[test] root``."""
+    """What the record says the check needs: the specification globs, the ``[test] root`` and the ground rule."""
 
     paths: tuple[str, ...]
     test_root: str
+    require_ground: bool = True
 
 
 @dataclass(frozen=True)
@@ -318,6 +345,7 @@ def _parse_requirement(number: int, line: int, text: str, rest: str) -> Requirem
     if body is None:
         return Requirement(number, line, text, malformed=True)
     parts = _split_top_level(body.group(1))
+    title = parts[0]
     marker, athlos_text = "", ""
     if len(parts) == 2 and _athlos_groups_or_none(parts[1]) is not None:  # noqa: PLR2004 — title, athloses: a landed line
         athlos_text = parts[1]
@@ -326,7 +354,14 @@ def _parse_requirement(number: int, line: int, text: str, rest: str) -> Requirem
         athlos_text = " · ".join(parts[2:])
     groups = _athlos_groups_or_none(athlos_text) if athlos_text else ()
     return Requirement(
-        number, line, text, marker, athlos_text, groups or (), athlos_error=bool(athlos_text) and groups is None
+        number,
+        line,
+        text,
+        marker,
+        athlos_text,
+        title,
+        groups or (),
+        athlos_error=bool(athlos_text) and groups is None,
     )
 
 
@@ -359,7 +394,10 @@ def _parse_scenario(match: re.Match[str], line: int, text: str) -> Scenario:
     groups = _athlos_groups_or_none(tag_match.group(1)) if tag_match else None
     tag = tuple(athlos for group in groups for athlos in group) if groups else ()
     body = text[: tag_match.start()] if tag and tag_match else text
-    return Scenario(int(match.group(1)), int(match.group(2)), line, _parse_references(body), tag)
+    title = _SCENARIO_TITLE.match(text)
+    return Scenario(
+        int(match.group(1)), int(match.group(2)), line, _parse_references(body), tag, title.group(1) if title else ""
+    )
 
 
 def _requirement_numbers(cell: str) -> frozenset[int]:
@@ -378,6 +416,7 @@ def parse_spec(path: str, text: str) -> Spec:
     scenarios: list[Scenario] = []
     table: list[TableRow] = []
     opens: list[tuple[int, str]] = []
+    design = ""
     for index, (number, line) in enumerate(lines):
         head, scenario = _REQUIREMENT_HEAD.match(line), _SCENARIO_HEAD.match(line)
         if head:
@@ -386,15 +425,47 @@ def parse_spec(path: str, text: str) -> Spec:
             scenarios.append(_parse_scenario(scenario, number, _scenario_text(lines, index)))
         elif not stage and not requirements and (found := _STAGE_LINE.match(line)):
             stage, stage_line = found.group(1), number
-        elif _TABLE_HEADER.match(line):
+        if not requirements and not design and (link := _DESIGN_LINK.search(line)):
+            design = link.group(1)
+        if _TABLE_HEADER.match(line):
             table_line = number
         elif row := _TABLE_ROW.match(line):
             table.append(TableRow(number, row.group(1), _requirement_numbers(row.group(2))))
         opens.extend((number, code) for code in _OPEN_MARKER.findall(_CODE_SPAN.sub("", line)))
-    stem = Path(path).name.removesuffix(".md")
+    name = Path(path).name
+    stem = name.removesuffix(".md")
+    delta = _DELTA_NAME.match(name)
+    subject = f"{delta.group(1)}.spec.md" if delta else ""
     return Spec(
-        path, stem, stage, stage_line, tuple(requirements), tuple(scenarios), tuple(table), table_line, tuple(opens)
+        path,
+        stem,
+        stage,
+        stage_line,
+        tuple(requirements),
+        tuple(scenarios),
+        tuple(table),
+        table_line,
+        tuple(opens),
+        design,
+        delta.group(2) if delta else "",
+        subject,
+        subject.removesuffix(".md") if delta else stem,
     )
+
+
+def is_delta_name(name: str) -> bool:
+    """Whether a file name ends as a delta's does, ``.delta.spec.md``, parsed or not."""
+    return name.endswith(_DELTA_SUFFIX)
+
+
+def _is_delta(spec: Spec) -> bool:
+    return is_delta_name(Path(spec.path).name)
+
+
+def marker_ground(marker: str) -> str:
+    """The ground an ``ADDED (<ground>)`` marker names, or ``""`` for any other marker."""
+    match = _MARKER.match(marker)
+    return match.group(2) if match and match.group(1) == "ADDED" and match.group(2) else ""
 
 
 def scenario_id(scenario: Scenario) -> str:
@@ -446,7 +517,10 @@ def read_config(project_root: Path, texts: Mapping) -> SpecConfig:
     test_root = test_table.get("root", "") if isinstance(test_table, dict) else ""
     if not isinstance(test_root, str):
         raise SpecError(jsondata.fill(texts["errors"]["test_root"], {"value": repr(test_root)}))
-    return SpecConfig(tuple(paths), test_root.strip("/"))
+    require_ground = spec_table.get("require_ground", True)
+    if not isinstance(require_ground, bool):
+        raise SpecError(jsondata.fill(texts["errors"]["require_ground"], {"value": repr(require_ground)}))
+    return SpecConfig(tuple(paths), test_root.strip("/"), require_ground)
 
 
 def _unusable_glob(pattern: str) -> str:
@@ -554,7 +628,7 @@ def _suffix_hint(path: Path, project_root: Path) -> str:
     for start in range(len(parts)):
         if (project_root / Path(*parts[start:])).exists():
             return Path(*parts[start:]).as_posix()
-    return "<the path from the project root>"
+    return _NO_HINT
 
 
 def resolve_reference(path_text: str, project_root: Path, test_root: str) -> Path:
@@ -657,6 +731,19 @@ def _check_reference(run: _Run, spec: Spec, scenario: Scenario, reference: Refer
 # --------------------------------------------------------------------------------------
 
 
+def _landing(spec: Spec) -> str:
+    """What landing ``spec`` names in a fix: its path, or ``A9.1 for x.spec.md`` for a delta.
+
+    A fix never carries a delta's path: the one-sentence check reads its ``.A`` as a sentence break.
+    """
+    return f"{spec.delta} for {spec.subject}" if spec.delta else spec.path
+
+
+def _where(spec: Spec) -> str:
+    """Where a fix points in ``spec``: its path, or ``the A9.1 delta of x.spec.md`` for a delta."""
+    return f"the {spec.delta} delta of {spec.subject}" if spec.delta else spec.path
+
+
 def _check_stage(run: _Run, spec: Spec) -> None:
     if not spec.stage_line:
         run.report.add("stage-missing", spec.path)
@@ -665,13 +752,17 @@ def _check_stage(run: _Run, spec: Spec) -> None:
 
 
 def _check_marker(run: _Run, spec: Spec, requirement: Requirement) -> None:
+    landed = spec.stage == "landed" and not _is_delta(spec)
     if requirement.marker and not marker_is_valid(requirement.marker):
         run.report.add("marker", spec.path, requirement.line, number=requirement.number, marker=requirement.marker)
-    elif requirement.marker and spec.stage == "landed":
+    elif requirement.marker == "ADDED" and not landed and not _is_delta(spec):
+        rule = "ground-missing" if run.config.require_ground else "ground-waiting"
+        run.report.add(rule, spec.path, requirement.line, number=requirement.number)
+    elif requirement.marker and landed:
         run.report.add(
             "landed-marker", spec.path, requirement.line, number=requirement.number, marker=requirement.marker
         )
-    elif not requirement.marker and spec.stage != "landed":
+    elif not requirement.marker and not landed:
         run.report.add("marker", spec.path, requirement.line, number=requirement.number, marker="(none)")
 
 
@@ -735,7 +826,7 @@ def _check_table(run: _Run, spec: Spec) -> None:
         for athlos in scenario_athloses(spec, scenario):
             derived.setdefault(athlos, set()).add(scenario.requirement)
     if not spec.table_line:
-        if derived:
+        if derived and not _is_delta(spec):
             first = min(derived, key=_athlos_key)
             run.report.add("table-missing", spec.path, athlos=first, derived=_requirement_text(derived[first]))
         return
@@ -774,7 +865,76 @@ def _check_modified(run: _Run, spec: Spec) -> None:
             other = by_stem.get(Path(match.group(1)).name)
             number = int(match.group(2))
             if other is not None and any(item.number == number for item in other.requirements):
-                run.report.add("stale", spec.path, requirement.line, number=number, other=other.path, spec=spec.path)
+                run.report.add(
+                    "stale",
+                    spec.path,
+                    requirement.line,
+                    number=number,
+                    other=other.path,
+                    spec=spec.path,
+                    landing=_landing(spec),
+                )
+
+
+def _check_names(run: _Run) -> None:
+    """A file name used by two specifications fails, naming both: the check finds one by its name (R7.3)."""
+    first: dict[str, str] = {}
+    for spec in run.specs:
+        name = Path(spec.path).name
+        if name in first:
+            run.report.add("name-twice", spec.path, name=name, first=first[name], path=spec.path)
+        else:
+            first[name] = spec.path
+
+
+def _added_numbers(spec: Spec) -> set[int]:
+    return {requirement.number for requirement in spec.requirements if requirement.marker.startswith("ADDED")}
+
+
+def _check_delta(run: _Run, spec: Spec) -> None:
+    """The rules of a delta file (R8): its specification beside it and landed, its numbers, its own stage."""
+    if not spec.delta:
+        run.report.add("delta-name", spec.path, name=Path(spec.path).name)
+        return
+    if spec.stage == "landed":
+        run.report.add("delta-landed", spec.path, spec.stage_line)
+    base_path = (Path(spec.path).parent / spec.subject).as_posix()
+    base = next((other for other in run.specs if other.path == base_path), None)
+    if base is None:
+        run.report.add("delta-spec-missing", spec.path, spec=base_path)
+        return
+    if base.stage != "landed":
+        run.report.add("delta-spec-unlanded", spec.path, spec=base.path, stage=base.stage or "without a stage")
+    deltas = [other for other in run.specs if other.delta and other.subject == spec.subject and other.path != base.path]
+    deltas = [other for other in deltas if Path(other.path).parent == Path(spec.path).parent]
+    held = {requirement.number for requirement in base.requirements}
+    next_free = max(held | {number for other in deltas for number in _added_numbers(other)} | {0}) + 1
+    order = (_athlos_key(spec.delta), spec.path)
+    earlier = sorted(
+        (other for other in deltas if (_athlos_key(other.delta), other.path) < order),
+        key=lambda other: (_athlos_key(other.delta), other.path),
+    )
+    for requirement in spec.requirements:
+        number = requirement.number
+        if requirement.marker.startswith("ADDED"):
+            if number in held or number <= max(held, default=0):
+                other_path, holds = base.path, f"R{number} or a higher number"
+            else:
+                other_path = next((other.path for other in earlier if number in _added_numbers(other)), "")
+                holds = f"R{number}"
+            if other_path:
+                run.report.add(
+                    "delta-number",
+                    spec.path,
+                    requirement.line,
+                    number=number,
+                    other=other_path,
+                    path=spec.path,
+                    holds=holds,
+                    next=next_free,
+                )
+        elif requirement.marker.startswith(("MODIFIED", "REMOVED")) and number not in held:
+            run.report.add("delta-change-unknown", spec.path, requirement.line, number=number, spec=base.path)
 
 
 # --------------------------------------------------------------------------------------
@@ -793,7 +953,23 @@ def _belonging(run: _Run) -> dict[tuple[str, str], dict[str, Scenario]]:
 
 
 def _step_text(spec: Spec, ident: str, *, qualified: bool) -> str:
-    return f"{spec.stem}#{ident}" if qualified else ident
+    return f"{spec.family}#{ident}" if qualified else ident
+
+
+def _families(specs: Sequence[Spec]) -> list[str]:
+    """The distinct families of ``specs`` in their order: a delta and its specification are one."""
+    return list(dict.fromkeys(spec.family for spec in specs))
+
+
+def _step_matches(
+    step: Step, athlos: str, tagging: Sequence[Spec], belonging: Mapping[tuple[str, str], Mapping[str, Scenario]]
+) -> list[Spec]:
+    """The specifications whose scenarios of ``athlos`` hold the step's id; within one family, the delta's (R8.1)."""
+    pool = [spec for spec in tagging if not step.spec or spec.family == step.spec]
+    matches = [spec for spec in pool if step.scenario in belonging.get((spec.path, athlos), {})]
+    if len(matches) > 1 and len(_families(matches)) == 1:
+        return [spec for spec in matches if spec.delta] or matches
+    return matches
 
 
 def _check_one_athlos(
@@ -804,14 +980,14 @@ def _check_one_athlos(
     checked: set[tuple[str, str]],
 ) -> None:
     athlos, covered = steps.athlos, set()
+    families = _families(tagging)
     for step in steps.steps:
         if not step.scenario:
             continue  # free text (R3.6)
-        pool = [spec for spec in tagging if not step.spec or spec.stem == step.spec]
-        matches = [spec for spec in pool if step.scenario in belonging.get((spec.path, athlos), {})]
-        ambiguous = not step.spec and len(tagging) > 1
+        matches = _step_matches(step, athlos, tagging, belonging)
+        ambiguous = not step.spec and len(families) > 1
         if ambiguous:
-            choices = " or ".join(f'"{_step_text(spec, step.scenario, qualified=True)}"' for spec in tagging)
+            choices = " or ".join(f'"{family}#{step.scenario}"' for family in families)
             run.report.add("step-ambiguous", steps.file, step.line, step=step.text, athlos=athlos, choices=choices)
         elif not matches:
             run.report.add("step-unknown", steps.file, step.line, step=step.text, athlos=athlos)
@@ -826,6 +1002,7 @@ def _check_one_athlos(
                     step=step.text,
                     athlos=athlos,
                     spec=matches[0].path,
+                    where=_where(matches[0]),
                     stage=matches[0].stage or "without a stage",
                 )
     for spec in tagging:
@@ -838,7 +1015,7 @@ def _check_one_athlos(
                     id=ident,
                     athlos=athlos,
                     athlos_file=steps.file,
-                    step=_step_text(spec, ident, qualified=len(tagging) > 1),
+                    step=_step_text(spec, ident, qualified=len(families) > 1),
                 )
 
 
@@ -893,6 +1070,7 @@ def check(project_root: Path, texts: Mapping) -> list[findings.Finding]:
         report,
     )
     checked = _check_plans(run)
+    _check_names(run)
     for spec in specs:
         _check_stage(run, spec)
         _check_requirements(run, spec)
@@ -900,6 +1078,8 @@ def check(project_root: Path, texts: Mapping) -> list[findings.Finding]:
         _check_table(run, spec)
         _check_open(run, spec)
         _check_modified(run, spec)
+        if _is_delta(spec):
+            _check_delta(run, spec)
     report.add(
         "summary",
         "",
@@ -908,6 +1088,124 @@ def check(project_root: Path, texts: Mapping) -> list[findings.Finding]:
         scenarios=sum(len(spec.scenarios) for spec in specs),
     )
     return report.findings
+
+
+# --------------------------------------------------------------------------------------
+# the way back from a test
+# --------------------------------------------------------------------------------------
+
+
+_SHOWN_KINDS = ("unit", "twin", "conf")
+_PARAMETER_ID = re.compile(r"\[[^\]]*\]$")
+
+
+def _test_key(target: str, project_root: Path, test_root: str) -> tuple[str, str]:
+    """A test reference's file, normalized from the project root, and its ``::`` chain (``""`` for none).
+
+    A pytest parameter id (``test_a[case-1]``) is dropped: a scenario names the test, not one case of it.
+
+    Raises:
+        SpecReferenceError: the path breaks the project-root rule.
+    """
+    path_text, _, rest = target.partition("::")
+    path = resolve_reference(path_text, project_root, test_root)
+    return posixpath.normpath(path.relative_to(project_root).as_posix()), _PARAMETER_ID.sub("", rest)
+
+
+def _names_test(key: tuple[str, str] | None, wanted: tuple[str, str]) -> bool:
+    """Whether a reference's key names the wanted test: the same file and chain, or its name without a class."""
+    if key is None or key[0] != wanted[0]:
+        return False
+    chain = key[1]
+    if chain == wanted[1]:
+        return True
+    return bool(chain) and "::" not in chain and wanted[1].rpartition("::")[2] == chain
+
+
+def _scenario_key(reference: Reference, project_root: Path, test_root: str) -> tuple[str, str] | None:
+    if reference.kind not in _SHOWN_KINDS or not reference.target:
+        return None
+    try:
+        return _test_key(reference.target, project_root, test_root)
+    except SpecReferenceError:
+        return None
+
+
+def _design_path(spec: Spec) -> str:
+    if not spec.design:
+        return ""
+    return posixpath.normpath(posixpath.join(posixpath.dirname(spec.path), spec.design))
+
+
+def _shown(spec: Spec, scenario: Scenario, design: str, texts: Mapping) -> list[str]:
+    """The lines ``show --test`` prints for one scenario: its id, its requirement, the ground, athloses, design."""
+    requirement = next((item for item in spec.requirements if item.number == scenario.requirement), None)
+    none = texts["none"]
+    lines = (
+        (
+            "scenario",
+            {"subject": spec.family.removesuffix(".spec"), "id": scenario_id(scenario), "title": scenario.title},
+        ),
+        ("requirement", {"number": scenario.requirement, "title": requirement.title if requirement else none}),
+        ("ground", {"ground": (marker_ground(requirement.marker) if requirement else "") or none}),
+        ("athloses", {"athloses": (requirement.athlos_text if requirement else "") or none}),
+        ("design", {"design": design or none}),
+        ("specification", {"path": spec.path, "line": scenario.line}),
+    )
+    return [jsondata.fill(texts[key], {name: str(value) for name, value in values.items()}) for key, values in lines]
+
+
+def show_test(project_root: Path, test: str, texts: Mapping) -> list[str]:
+    """The lines of every scenario that names ``test`` (``<file>::<name>``, or a ``conf`` file), in file order.
+
+    An empty list means no scenario names it. Raises:
+        RecordError: the project's record does not parse.
+        SpecError: the record's values are unusable, or ``test`` breaks the project-root rule.
+    """
+    config = read_config(project_root, texts)
+    try:
+        wanted = _test_key(test, project_root, config.test_root)
+    except SpecReferenceError as exc:
+        raise SpecError(_test_ref_error(test, exc, project_root, texts)) from exc
+    specs = [
+        parse_spec(path.relative_to(project_root).as_posix(), path.read_text(encoding="utf-8", errors="replace"))
+        for path in spec_files(project_root, config, texts)
+    ]
+    by_path = {spec.path: spec for spec in specs}
+    lines: list[str] = []
+    for spec in specs:
+        base = by_path.get(posixpath.join(posixpath.dirname(spec.path), spec.subject)) if spec.delta else None
+        design = _design_path(base if base is not None and not spec.design else spec)
+        for scenario in spec.scenarios:
+            keys = [_scenario_key(reference, project_root, config.test_root) for reference in scenario.references]
+            if any(_names_test(key, wanted) for key in keys):
+                lines.extend(_shown(spec, scenario, design, texts["show"]))
+    return lines
+
+
+def _test_ref_error(test: str, exc: SpecReferenceError, project_root: Path, texts: Mapping) -> str:
+    """The one-line error for a ``--test`` path that breaks the project-root rule, its hint a whole ``--test``."""
+    values = {name: str(value) for name, value in exc.values.items()}
+    if exc.rule == "reference-absolute":
+        chain = test.partition("::")[2]
+        if values["hint"] == _NO_HINT:
+            return jsondata.fill(texts["errors"]["test_outside"], {"test": test, "root": str(project_root)})
+        values["hint"] += f"::{chain}" if chain else ""
+    why = jsondata.fill(texts["rules"][exc.rule]["fix"], values)
+    return jsondata.fill(texts["errors"]["test_ref"], {"test": test, "why": why})
+
+
+def _run_show(args: argparse.Namespace, texts: Mapping) -> int:
+    root, notice = resolve_project_root(args.root)
+    if notice:
+        raise SpecError(jsondata.fill(texts["errors"]["root"], {"notice": notice}))
+    lines = show_test(root, args.test, texts)
+    if not lines:
+        paths = ", ".join(read_config(root, texts).paths)
+        print(jsondata.fill(texts["show"]["not_found"], {"test": args.test, "paths": paths}))
+        return 1
+    print("\n".join(lines))
+    return 0
 
 
 def _run_check(args: argparse.Namespace, texts: Mapping) -> int:
@@ -934,14 +1232,23 @@ def _build_parser() -> argparse.ArgumentParser:
         "check", parents=[common], help="Check every specification the record names.", allow_abbrev=False
     )
     verb.add_argument("--strict", action="store_true", help="Warnings fail too.")
+    show = commands.add_parser(
+        "show", parents=[common], help="Show the scenario a test serves and its intent.", allow_abbrev=False
+    )
+    show.add_argument(
+        "--test", required=True, metavar="FILE::NAME", help="The test, written from the project root as in a reference."
+    )
     return parser
 
 
-_COMMANDS: Mapping[str, Callable[[argparse.Namespace, Mapping], int]] = {"check": _run_check}
+_COMMANDS: Mapping[str, Callable[[argparse.Namespace, Mapping], int]] = {"check": _run_check, "show": _run_show}
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """CLI entry point: ``check`` prints the findings and exits by the shared contract; a failure to run exits 2."""
+    """CLI entry point: ``check`` exits by the findings contract, ``show`` 1 when no scenario names the test.
+
+    A failure to run exits 2.
+    """
     args = _build_parser().parse_args(argv)
     texts = _texts()
     try:

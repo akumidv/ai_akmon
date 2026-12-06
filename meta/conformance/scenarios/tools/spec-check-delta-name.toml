@@ -1,0 +1,63 @@
+id = "tools/spec-check-delta-name"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:spec"]
+
+# R8.6: a delta file whose name does not read <subject>.<id>.delta.spec.md is one finding, spec.delta-name, with a
+# fix that names no delta path, and the check goes on to exit 1 — it does not stop with a crash. Both
+# implementations answer alike.
+
+[fixture]
+attach = "none"
+git = false
+
+[fixture.files]
+"_aitna/.akmon.toml" = ""
+"tests/test_x.py" = "def test_a():\n    pass\n"
+"docs/specs/x.spec.md" = """
+# Specification — x
+
+> **Stage: landed.** Design: none.
+
+### R1 — One · A9.3
+
+The check SHALL do one.
+
+- **R1.1 — first.** Test: `unit tests/test_x.py::test_a`.
+
+### R2 — Two · A9.3
+
+The check SHALL do two.
+
+- **R2.1 — second.** Test: `unit tests/test_x.py::test_a`.
+
+### R3 — Three · A9.3
+
+The check SHALL do three.
+
+- **R3.1 — third.** Test: `unit tests/test_x.py::test_a`.
+
+| Athlos | Requirements |
+|---|---|
+| A9.3 the athlos | R1–R3 |
+"""
+"docs/specs/x.delta.spec.md" = """
+# Delta — x, A9.1
+
+> **Stage: accepted.** Delta of: [x](x.spec.md).
+
+### R4 — Four · ADDED · A9.1
+
+The check SHALL do four.
+
+- **R4.1 — fourth.** Test: `unit tests/test_x.py::test_a`.
+"""
+
+[run]
+tool = "spec"
+argv = ["check", "--root", "."]
+
+[expected]
+exit = 1
+stderr = ""
+stdout = "OK spec.plans-skipped: no ergon root at _aitna/.ergon: the steps-against-scenarios and the declared-athlos rules are skipped → run the check where the ergon plans exist to apply those rules\nERROR spec.delta-name docs/specs/x.delta.spec.md: the delta file name x.delta.spec.md does not read <subject>.<id>.delta.spec.md → rename it <subject>.<athlos or task id>.delta.spec.md beside <subject>.spec.md, the id written as a plan writes it, such as A90.1 for trunk.spec.md\nOK spec.summary: 2 specifications, 4 requirements and 4 scenarios read → keep every requirement with a scenario and every scenario with a test reference\n"

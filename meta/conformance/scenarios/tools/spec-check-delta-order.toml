@@ -1,0 +1,74 @@
+id = "tools/spec-check-delta-order"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:spec"]
+
+# R8.6: deltas are ordered by the athlos id they carry, not by path text: `x.A9.2` comes before `x.A9.10`, so the
+# later one, A9.10, is the delta that adds R4 a second time, and its finding names the earlier delta. Both
+# implementations order alike.
+
+[fixture]
+attach = "none"
+git = false
+
+[fixture.files]
+"_aitna/.akmon.toml" = ""
+"tests/test_x.py" = "def test_a():\n    pass\n"
+"docs/specs/x.spec.md" = """
+# Specification — x
+
+> **Stage: landed.** Design: none.
+
+### R1 — One · A9.3
+
+The check SHALL do one.
+
+- **R1.1 — first.** Test: `unit tests/test_x.py::test_a`.
+
+### R2 — Two · A9.3
+
+The check SHALL do two.
+
+- **R2.1 — second.** Test: `unit tests/test_x.py::test_a`.
+
+### R3 — Three · A9.3
+
+The check SHALL do three.
+
+- **R3.1 — third.** Test: `unit tests/test_x.py::test_a`.
+
+| Athlos | Requirements |
+|---|---|
+| A9.3 the athlos | R1–R3 |
+"""
+"docs/specs/x.A9.2.delta.spec.md" = """
+# Delta — x, A9.2
+
+> **Stage: accepted.** Delta of: [x](x.spec.md).
+
+### R4 — Four · ADDED · A9.2
+
+The check SHALL do four.
+
+- **R4.1 — fourth.** Test: `unit tests/test_x.py::test_a`.
+"""
+"docs/specs/x.A9.10.delta.spec.md" = """
+# Delta — x, A9.10
+
+> **Stage: accepted.** Delta of: [x](x.spec.md).
+
+### R4 — Four · ADDED · A9.10
+
+The check SHALL do four.
+
+- **R4.1 — fourth.** Test: `unit tests/test_x.py::test_a`.
+"""
+
+[run]
+tool = "spec"
+argv = ["check", "--root", "."]
+
+[expected]
+exit = 1
+stderr = ""
+stdout = "OK spec.plans-skipped: no ergon root at _aitna/.ergon: the steps-against-scenarios and the declared-athlos rules are skipped → run the check where the ergon plans exist to apply those rules\nERROR spec.delta-number docs/specs/x.A9.10.delta.spec.md:5: R4 of docs/specs/x.A9.10.delta.spec.md is added while docs/specs/x.A9.2.delta.spec.md already holds R4 → renumber the added requirement R5, the next number free in the specification and its open deltas\nOK spec.summary: 3 specifications, 5 requirements and 5 scenarios read → keep every requirement with a scenario and every scenario with a test reference\n"

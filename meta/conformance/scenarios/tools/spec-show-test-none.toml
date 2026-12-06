@@ -1,0 +1,45 @@
+id = "tools/spec-show-test-none"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:spec"]
+
+# R9.2: a test no scenario names is said so, and `show --test` exits 1.
+
+[fixture]
+attach = "none"
+git = false
+
+[fixture.files]
+"_aitna/.akmon.toml" = ""
+"meta/tests/test_x.py" = "def test_a():\n    pass\n\n\ndef test_c():\n    pass\n"
+"docs/specs/x.spec.md" = """
+# Specification — x
+
+> **Stage: accepted.** Design: [x](../design/x.md).
+
+### R1 — One · ADDED (D-X (a)) · A9.2
+
+The check SHALL do one.
+
+- **R1.1 — first.** Test: `unit meta/tests/test_x.py::test_b`.
+
+### R2 — Two · ADDED (ADR 0034/D17) · A9.1
+
+The check SHALL do two.
+
+- **R2.1 — the way back.** GIVEN a · WHEN b · THEN c. Test: `unit meta/tests/test_x.py::test_a`; `twin js/x.test.mjs::a`.
+
+| Athlos | Requirements |
+|---|---|
+| A9.1 the athlos | R2 |
+| A9.2 the other athlos | R1 |
+"""
+
+[run]
+tool = "spec"
+argv = ["show", "--root", ".", "--test", "meta/tests/test_x.py::test_c"]
+
+[expected]
+exit = 1
+stderr = ""
+stdout = "no scenario names meta/tests/test_x.py::test_c in docs/specs/**/*.spec.md\n"
