@@ -165,7 +165,7 @@ subject; the git branch of the work is `_aitna/<id>-<name>`, the same string.
   PARK.md        # the plan holder's park note: typed header + the facts; exists after the first parking
   RESUME.md      # the generated, harness-neutral resume prompt; written with PARK.md
   <n>/                                 # one folder per athlos, made when the athlos is first held
-    ATHLOS.md    #   the athlos's steps with their done marks, and `done` once its result is met
+    ATHLOS.md    #   the athlos's steps with their done marks, and `done` once its result is met; it holds no `owned_paths`, its paths are its plan line's
     HOLDER  PARK.md  RESUME.md         #   the athlos's own lease, note and prompt
     briefs/  material/                 #   the athlos's own hand-overs and material
   briefs/<purpose>/<n>/                # hand-over rounds of the plan to other readers (§ Briefs)

@@ -88,7 +88,7 @@ import {
  * @property {{title: string, intro: string, steps: string[], next_heading: string, decisions_heading: string, decisions_none: string, retirement_heading: string, retirement: string[]}} resume
  * @property {{title: string}} note
  * @property {Record<string, string>} digest
- * @property {{line: string, unreadable: string, athlos_line: string, empty: string, no_match: string, warning_shared_paths: string}} list
+ * @property {{line: string, unreadable: string, athlos_line: string, empty: string, no_match: string, warning_shared_paths: string, warning_athlos_owned_paths: string}} list
  * @property {{none: string, line: string}} active
  * @property {{columns: string[], separator: string, yes: string, no: string, detached: string, kinds: {main: string, athlos: string, harness: string, branch_only: string}, states: {main: string, harness: string, working: string, ready: string, carried: string, backup: string, not_carried_backup: string}, command_worktree: string, command_branch: string, carry_cd: string, carry_squash: string, carry_commit: string, verdict_carried: string, verdict_not_carried: string, verdict_reverted: string, verdict_unreadable: string, verdict_missing: string, verdict_paths: number, verdict_more: string}} worktrees
  * @property {{uncommitted: string, unreadable: string}} takeover
@@ -652,11 +652,14 @@ function _scalarLine(key, value) {
 /**
  * The header of `fields`: the fenced `key: value` block that opens `PARK.md`.
  *
- * The fields are trusted here; `checkFields` is the gate that precedes every caller.
+ * The fields are trusted here; `checkFields` is the gate that precedes every caller. An athlos
+ * file is rendered without the `owned_paths` key (`withOwnedPaths` false): its paths are its plan
+ * line's.
  * @param {ParkFields} fields
+ * @param {boolean} [withOwnedPaths]
  * @returns {string}
  */
-export function renderHeader(fields) {
+export function renderHeader(fields, withOwnedPaths = true) {
   /** @type {Record<string, string>} */
   const scalars = {
     id: fields.id,
@@ -679,6 +682,9 @@ export function renderHeader(fields) {
   };
   const lines = [HEADER_FENCE];
   for (const key of HEADER_ORDER) {
+    if (key === "owned_paths" && !withOwnedPaths) {
+      continue;
+    }
     if (SCALAR_KEYS.includes(key)) {
       lines.push(_scalarLine(key, scalars[key]));
     } else {
@@ -1866,9 +1872,13 @@ export function athlosDocNextStep(doc) {
  * @param {AthlosDoc} doc
  * @param {ParkData} texts
  * @returns {string}
+ * @throws {ParkError} the header carries `owned_paths`; an athlos's paths are its plan line's
  */
 export function renderAthlosDoc(doc, texts) {
-  const lines = [rstripChars(renderHeader(doc.header), "\n"), "", STEPS_HEADING, ""];
+  if (doc.header.ownedPaths.length > 0) {
+    throw _error(texts, "athlos_owned_paths");
+  }
+  const lines = [rstripChars(renderHeader(doc.header, false), "\n"), "", STEPS_HEADING, ""];
   for (const [text, isDone] of doc.steps) {
     lines.push((isDone ? STEP_DONE : STEP_UNDONE) + text);
   }
@@ -1884,6 +1894,9 @@ export function renderAthlosDoc(doc, texts) {
 
 /**
  * The `AthlosDoc` a `ATHLOS.md` declares: its header, its steps and its done mark.
+ *
+ * A header that carries `owned_paths` is read, not refused: the value is dropped and one line on
+ * stderr names the file (an athlos's paths are its plan line's).
  * @param {string} text
  * @param {string} source
  * @param {ParkData} texts
@@ -1891,7 +1904,11 @@ export function renderAthlosDoc(doc, texts) {
  * @throws {ParkError} the file has no header, or a line is malformed
  */
 export function parseAthlosDoc(text, source, texts) {
-  const header = parseHeader(text, source, texts);
+  let header = parseHeader(text, source, texts);
+  if (header.ownedPaths.length > 0) {
+    process.stderr.write(`${fill(texts.list.warning_athlos_owned_paths, { path: source })}\n`);
+    header = Object.freeze({ ...header, ownedPaths: Object.freeze([]) });
+  }
   const { rest } = _splitNote(text, source, texts);
   /** @type {[string, boolean][]} */
   const steps = [];

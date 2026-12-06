@@ -3211,3 +3211,64 @@ def test_the_block_commit_is_in_no_record_and_the_tool_runs_no_git_add(tmp_path,
         assert BLOCK["heading"] not in text and "git commit" not in text and "Park it" not in text
     assert _git(main, "diff", "--cached", "--name-only") == ""
     assert _git(main, "rev-list", "--count", "HEAD") == "1"
+
+
+# --------------------------------------------------------------------------------------
+# C232: an athlos file holds no owned_paths; its paths are its plan line's
+# --------------------------------------------------------------------------------------
+
+
+def _athlos_text(*owned: str) -> str:
+    """An ATHLOS.md written by hand, as an agent once did, with the given ``owned_paths`` items."""
+    items = "".join(f"\n  - {item}" for item in owned)
+    return (
+        "---\nid: C9\nname: long\nplan: C9\nathlos: C9.1\nrow:\nbranch:\nrevisions:\n"
+        f"owned_paths:{items}\ntasks:\nnext: Next\nsessions:\norigin:\nreadiness:\nwritten:\n---\n\n"
+        "## Steps\n\n- [ ] first\n"
+    )
+
+
+def test_an_athlos_file_with_owned_paths_is_refused_on_render_and_on_write(tmp_path):
+    header = park.ParkFields(id="C9", name="long", next_action="Next", athlos="C9.1", owned_paths=("tools/park",))
+    doc = park.AthlosDoc(header, (("first", False),))
+    with pytest.raises(park.ParkError) as rendered:
+        park.render_athlos_doc(doc, TEXTS)
+    assert str(rendered.value) == (
+        "an athlos file holds no owned_paths: its paths are its plan line's `paths`; "
+        "write them on the athlos line of PLAN.md"
+    )
+    with pytest.raises(park.ParkError):
+        park.write_athlos_doc(tmp_path / "1", doc, TEXTS)
+    assert not (tmp_path / "1" / "ATHLOS.md").exists()
+
+
+def test_an_athlos_file_that_carries_owned_paths_is_read_with_one_warning_and_the_value_dropped(tmp_path, capsys):
+    path = tmp_path / "C9-long" / "1" / "ATHLOS.md"
+    path.parent.mkdir(parents=True)
+    path.write_text(_athlos_text("tools/park", "meta/tests"), encoding="utf-8")
+    doc = park.read_athlos_doc(path, TEXTS)
+    assert doc.header.owned_paths == ()
+    assert doc.steps == (("first", False),)
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == (
+        "warning: C9-long/1/ATHLOS.md carries owned_paths, which an athlos file does not hold: "
+        "remove the key, the plan line's `paths` own it\n"
+    )
+    assert "owned_paths" not in park.render_athlos_doc(doc, TEXTS)  # a rewrite of the old file works
+
+
+def test_the_ergon_note_keeps_owned_paths_in_its_header(tmp_path, capsys):
+    fields = park.ParkFields(id="C9", name="long", next_action="Next", owned_paths=("tools/park", "meta/tests"))
+    note = park.render_note(fields, park.ParkBody(goal="g"), TEXTS)
+    assert "owned_paths:\n  - tools/park\n  - meta/tests\n" in note
+    parsed, _body = park.parse_note(note, "PARK.md", TEXTS)
+    assert parsed.owned_paths == ("tools/park", "meta/tests")
+    assert capsys.readouterr().err == ""
+
+
+def test_an_empty_owned_paths_key_in_an_athlos_file_is_read_silently_and_not_written(capsys):
+    doc = park.parse_athlos_doc(_athlos_text(), "C9-long/1/ATHLOS.md", TEXTS)
+    assert doc.header.owned_paths == ()
+    assert capsys.readouterr().err == ""
+    assert "owned_paths" not in park.render_athlos_doc(doc, TEXTS)

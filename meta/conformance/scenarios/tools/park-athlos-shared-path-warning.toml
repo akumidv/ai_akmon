@@ -25,5 +25,5 @@ stdout = "_aitna/.ergon/C186-holders-units/3\n"
 stderr = "warning: athlos C186.1 C186.3 may run at once and share path tools/park/park.py\nwarning: athlos C186.2 C186.3 may run at once and share path tools/park/park.py\n"
 
 [expected.files]
-"_aitna/.ergon/C186-holders-units/3/ATHLOS.md" = "---\nid: C186\nname: holders-units\nplan: C186\nathlos: C186.3\nrow:\nbranch: main\nrevisions:\nowned_paths:\ntasks:\n  - C186\nnext: the docs say so\nsessions:\norigin:\nreadiness:\nwritten:\n---\n\n## Steps\n\n- [ ] say so\n"
+"_aitna/.ergon/C186-holders-units/3/ATHLOS.md" = "---\nid: C186\nname: holders-units\nplan: C186\nathlos: C186.3\nrow:\nbranch: main\nrevisions:\ntasks:\n  - C186\nnext: the docs say so\nsessions:\norigin:\nreadiness:\nwritten:\n---\n\n## Steps\n\n- [ ] say so\n"
 "_aitna/.ergon/C186-holders-units/3/HOLDER" = "---\nharness: claude\nsession: s1\nmachine: laptop\nworktree: {{root}}\nwritten: {{ts}}\n---\n"

@@ -1608,6 +1608,84 @@ test("an athlos file renders its steps and the done mark, and parses back", () =
   assert.throws(() => parseAthlosDoc("no header\n", "ATHLOS.md", TEXTS), parkError("ATHLOS.md: no header"));
 });
 
+/**
+ * An ATHLOS.md written by hand, as an agent once did, with the given `owned_paths` items.
+ * @param {string[]} owned
+ * @returns {string}
+ */
+function handWrittenAthlos(...owned) {
+  const items = owned.map((item) => `\n  - ${item}`).join("");
+  return (
+    "---\nid: C9\nname: long\nplan: C9\nathlos: C9.1\nrow:\nbranch:\nrevisions:\n" +
+    `owned_paths:${items}\ntasks:\nnext: Next\nsessions:\norigin:\nreadiness:\nwritten:\n---\n\n` +
+    "## Steps\n\n- [ ] first\n"
+  );
+}
+
+/**
+ * What `action` writes to stderr, with its result.
+ * @template T
+ * @param {() => T} action
+ * @returns {{result: T, stderr: string}}
+ */
+function captureStderr(action) {
+  let stderr = "";
+  const err = process.stderr.write;
+  process.stderr.write = /** @type {any} */ (
+    (/** @type {string} */ text) =>
+      ((stderr += text), true)
+  );
+  try {
+    return { result: action(), stderr };
+  } finally {
+    process.stderr.write = err;
+  }
+}
+
+test("an athlos file with owned_paths is refused on render and on write", () => {
+  const header = parkFields({ id: "C9", name: "long", nextAction: "Next", athlos: "C9.1", ownedPaths: ["tools/park"] });
+  const doc = { header, steps: /** @type {[string, boolean][]} */ ([["first", false]]), done: false };
+  const message =
+    "an athlos file holds no owned_paths: its paths are its plan line's `paths`; write them on the athlos line of PLAN.md";
+  assert.throws(() => renderAthlosDoc(doc, TEXTS), parkError(message));
+  const folder = path.join(tempDir("park-athlos-"), "1");
+  assert.throws(() => writeAthlosDoc(folder, doc, TEXTS), parkError(message));
+  assert.equal(fs.existsSync(path.join(folder, "ATHLOS.md")), false);
+});
+
+test("an athlos file that carries owned_paths is read with one warning and the value dropped", () => {
+  const file = path.join(tempDir("park-athlos-"), "C9-long", "1", "ATHLOS.md");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, handWrittenAthlos("tools/park", "meta/tests"));
+  const { result: doc, stderr } = captureStderr(() => readAthlosDoc(file, TEXTS));
+  assert.deepEqual(doc?.header.ownedPaths, []);
+  assert.deepEqual(doc?.steps, [["first", false]]);
+  assert.equal(
+    stderr,
+    "warning: C9-long/1/ATHLOS.md carries owned_paths, which an athlos file does not hold: " +
+      "remove the key, the plan line's `paths` own it\n",
+  );
+  assert.ok(doc !== null && !renderAthlosDoc(doc, TEXTS).includes("owned_paths"));
+});
+
+test("the ergon note keeps owned_paths in its header", () => {
+  const fields = parkFields({ id: "C9", name: "long", nextAction: "Next", ownedPaths: ["tools/park", "meta/tests"] });
+  const note = renderNote(fields, parkBody({ goal: "g" }), TEXTS);
+  assert.ok(note.includes("owned_paths:\n  - tools/park\n  - meta/tests\n"));
+  const { result: parsed, stderr } = captureStderr(() => parseNote(note, "PARK.md", TEXTS));
+  assert.deepEqual(parsed.fields.ownedPaths, ["tools/park", "meta/tests"]);
+  assert.equal(stderr, "");
+});
+
+test("an empty owned_paths key in an athlos file is read silently and not written", () => {
+  const { result: doc, stderr } = captureStderr(() =>
+    parseAthlosDoc(handWrittenAthlos(), "C9-long/1/ATHLOS.md", TEXTS),
+  );
+  assert.deepEqual(doc.header.ownedPaths, []);
+  assert.equal(stderr, "");
+  assert.ok(!renderAthlosDoc(doc, TEXTS).includes("owned_paths"));
+});
+
 test("a label in another script names no folder, so the athlos is still written", () => {
   const root = project();
   const ergon = ergonPath(root, "C1-demo");

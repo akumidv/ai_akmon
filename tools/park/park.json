@@ -63,6 +63,7 @@
     "empty": "no ergons in {{path}}",
     "no_match": "no ergon matches the filters",
     "warning_shared_paths": "warning: athlos {{athlos}} may run at once and share path {{path}}",
+    "warning_athlos_owned_paths": "warning: {{path}} carries owned_paths, which an athlos file does not hold: remove the key, the plan line's `paths` own it",
     "closed_prefix": "closed"
   },
   "active": {
@@ -159,6 +160,7 @@
     "no_athlos": "ergon {{ergon}} has no athlos {{athlos}}",
     "no_plan": "ergon {{ergon}} has no PLAN.md, so it has no athlos",
     "bad_plan": "ergon {{ergon}}: {{reason}}",
+    "athlos_owned_paths": "an athlos file holds no owned_paths: its paths are its plan line's `paths`; write them on the athlos line of PLAN.md",
     "athlos_label": "athlos {{id}} has no label on its plan line",
     "ergon_closed": "ergon {{ergon}} is closed and keeps its id and name; write under another id or name",
     "close_held": "{{unit}} is held by {{holder}}; close it after that session releases it, or ask the owner",

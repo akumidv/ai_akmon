@@ -484,10 +484,12 @@ def _scalar_line(key: str, value: str) -> str:
     return f"{key}: {value}" if value else f"{key}:"
 
 
-def render_header(fields: ParkFields) -> str:
+def render_header(fields: ParkFields, *, with_owned_paths: bool = True) -> str:
     """The header of ``fields``: the fenced ``key: value`` block that opens ``PARK.md``.
 
-    The fields are trusted here; ``check_fields`` is the gate that precedes every caller.
+    The fields are trusted here; ``check_fields`` is the gate that precedes every caller. An athlos
+    file is rendered without the ``owned_paths`` key (``with_owned_paths=False``): its paths are its
+    plan line's.
     """
     scalars = {
         "id": fields.id,
@@ -509,6 +511,8 @@ def render_header(fields: ParkFields) -> str:
     }
     lines = [_HEADER_FENCE]
     for key in _HEADER_ORDER:
+        if key == "owned_paths" and not with_owned_paths:
+            continue
         if key in scalars:
             lines.append(_scalar_line(key, scalars[key]))
         else:
@@ -1278,8 +1282,14 @@ def shared_path_warnings(plan: Plan, texts: Mapping) -> list[str]:
 
 
 def render_athlos_doc(doc: AthlosDoc, texts: Mapping) -> str:
-    """The whole ``ATHLOS.md``: its header, its steps and, once the result is met, the done mark."""
-    lines = [render_header(doc.header).rstrip("\n"), "", _STEPS_HEADING, ""]
+    """The whole ``ATHLOS.md``: its header, its steps and, once the result is met, the done mark.
+
+    Raises:
+        ParkError: the header carries ``owned_paths``; an athlos's paths are its plan line's.
+    """
+    if doc.header.owned_paths:
+        raise _error(texts, "athlos_owned_paths")
+    lines = [render_header(doc.header, with_owned_paths=False).rstrip("\n"), "", _STEPS_HEADING, ""]
     for text, is_done in doc.steps:
         lines.append((_STEP_DONE if is_done else _STEP_UNDONE) + text)
     if not doc.steps:
@@ -1294,10 +1304,16 @@ def render_athlos_doc(doc: AthlosDoc, texts: Mapping) -> str:
 def parse_athlos_doc(text: str, source: str, texts: Mapping) -> AthlosDoc:
     """The ``AthlosDoc`` a ``ATHLOS.md`` declares: its header, its steps and its done mark.
 
+    A header that carries ``owned_paths`` is read, not refused: the value is dropped and one line on
+    stderr names the file (an athlos's paths are its plan line's).
+
     Raises:
         ParkError: the file has no header, or a line is malformed.
     """
     header = parse_header(text, source, texts)
+    if header.owned_paths:
+        print(jsondata.fill(texts["list"]["warning_athlos_owned_paths"], {"path": source}), file=sys.stderr)
+        header = dataclasses.replace(header, owned_paths=())
     _lines, body = _split_note(text, source, texts)
     steps: list[tuple[str, bool]] = []
     done = False
