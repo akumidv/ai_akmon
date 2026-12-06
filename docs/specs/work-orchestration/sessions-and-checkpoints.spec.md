@@ -1,6 +1,6 @@
 # Specification — B2 sessions and checkpoints
 
-> **Stage: accepted.** Design: [sessions-and-checkpoints](sessions-and-checkpoints.md).
+> **Stage: accepted.** Design: [sessions-and-checkpoints](../../design/work-orchestration/sessions-and-checkpoints.md).
 > Notation: [ADR 0023/D08](../../adr/0023-project-documents-layout.md) — `R<n>` SHALL, scenarios
 > GIVEN / WHEN / THEN, each with its test (`unit`, `twin`, `conf`, `live`).
 

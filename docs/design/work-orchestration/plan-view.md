@@ -1,7 +1,7 @@
 # B3 — The plan view: the roadmap and the ergon roll-up
 
 > Block of the [work-orchestration track](README.md) · ergon **A50** (the roadmap, widened) ·
-> specification [plan-view.spec.md](plan-view.spec.md) · the roadmap's own design
+> specification [plan-view.spec.md](../../specs/work-orchestration/plan-view.spec.md) · the roadmap's own design
 > [roadmap-view](../roadmap-view.md) stays its owner for the graph and the focus line · decisions:
 > [ADR 0034/D15](../../adr/0034-work-orchestration.md), §7.
 

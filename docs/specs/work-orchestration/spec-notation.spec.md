@@ -1,6 +1,6 @@
 # Specification — B5 the specification: its lifecycle, its notation and its check
 
-> **Stage: accepted.** Design: [spec-notation](spec-notation.md). Notation:
+> **Stage: accepted.** Design: [spec-notation](../../design/work-orchestration/spec-notation.md). Notation:
 > [ADR 0023/D08](../../adr/0023-project-documents-layout.md) — `R<n>` SHALL, scenarios GIVEN / WHEN / THEN, each
 > with its test (`unit`, `twin`, `conf`, `live`). The tool ships (design §7), so every `unit` test here has its
 > node twin in `js/tools/spec.test.mjs`.
@@ -64,7 +64,7 @@ project's checks, and name the fix in every finding.
 - **R5.2 — akmon registers it.** GIVEN `meta/.akmon.toml` · WHEN `akmon check` runs · THEN the check is one of
   its checks. Test: `unit meta/tests/test_spec_check.py::test_registered_in_check_table`.
 - **R5.3 — the two implementations answer alike.** Test: `conf meta/conformance/scenarios/tools/spec-check-findings.toml`.
-- **R5.4 — the track's own specifications pass.** GIVEN `docs/design/work-orchestration/` · WHEN the check runs ·
+- **R5.4 — the track's own specifications pass.** GIVEN `docs/specs/work-orchestration/` · WHEN the check runs ·
   THEN it passes. Test: `unit meta/tests/test_spec_check.py::test_track_specs_pass`.
 - **R5.5 — every finding names the file, the line, the rule and its fix.** GIVEN a requirement with no scenario ·
   WHEN the check runs · THEN its finding says which line to add. Test: `unit meta/tests/test_spec_check.py::test_finding_names_fix`.
@@ -97,14 +97,24 @@ stages without restating them, and the tool SHALL show an athlos's state and lan
   step whose test passes, a checked one whose test is missing and an unchecked one · WHEN `akmon tool spec show
   <athlos>` runs · THEN it prints `done`, `failing` and `open` for them (design §5.2). Test:
   `conf meta/conformance/scenarios/tools/spec-show.toml`.
-- **R6.6 — `land <spec>` previews, and with `--apply` resolves the markers and commits nothing.** GIVEN an
-  accepted specification whose athloses are done · WHEN `land` runs · THEN it prints the resolution of design §6
-  steps 1 and 5; with `--apply` it writes them and prints the owner's commit. Test:
+- **R6.6 — `land <athlos>` previews, and with `--apply` lands that athlos only and commits nothing.** GIVEN an
+  accepted specification with requirements tagged `A9.1` and `A9.2`, A9.1 done · WHEN `land A9.1` runs · THEN it
+  prints the resolution of the markers tagged `A9.1` only, and the design sections and documents to follow
+  (design §6, §6.1); with `--apply` it writes them, leaves `A9.2`'s markers, sets `Stage: landed` only when no
+  marker is left, and prints the commit to make. Test:
   `unit meta/tests/test_spec_check.py::test_land_preview_and_apply`.
 - **R6.7 — `park hold` refuses an athlos that is not ready:** its specification not `accepted`, an athlos it comes
-  after not done, or no declared paths (the ready rule of [sessions-and-checkpoints](sessions-and-checkpoints.md)
+  after not done, or no declared paths (the ready rule of [sessions-and-checkpoints](../../design/work-orchestration/sessions-and-checkpoints.md)
   §3.7). GIVEN an athlos whose steps name a `proposed` specification · WHEN `park hold` takes its lease · THEN it refuses in one line naming the
   specification. Test: `unit meta/tests/test_park.py::test_hold_needs_accepted_spec`.
+- **R6.9 — a large change carries its specification first** (D-A89-SPEC-FIRST (a), design §6.3). GIVEN
+  `pipelines/spec-flow.md` · THEN its large row says the accepted specification reaches the target before the
+  implementation athloses, which branch from it. Test:
+  `unit meta/tests/test_spec_flow.py::test_pipeline_large_change_spec_first`.
+- **R6.10 — the implement stage starts clean** (D-A89-FRESH-SESSION (a), design §6.4). GIVEN
+  `pipelines/spec-flow.md` · THEN stage 3 says the accepted specification is committed first and the
+  implementation starts in a fresh session from the brief. Test:
+  `unit meta/tests/test_spec_flow.py::test_pipeline_implement_starts_fresh`.
 - **R6.8 — `akmon init` offers the check** to a consumer: its `[check]` gains the `spec` line, and `[spec] paths`
   its default. Test: `unit meta/tests/test_init.py::test_offers_spec_check`; `conf meta/conformance/scenarios/cli/init-spec-check.toml`.
 
@@ -146,8 +156,8 @@ merge a delta into its specification and delete it (design §4.2, §6).
   fails, saying that landing deletes it. Test: `unit meta/tests/test_spec_check.py::test_delta_never_landed`.
 - **R8.6 — the two implementations answer alike on deltas.** Test:
   `conf meta/conformance/scenarios/tools/spec-check-delta.toml`.
-- **R8.7 — `land` merges a delta and deletes it.** GIVEN an accepted delta whose athloses are done · WHEN `land
-  --apply` runs on it · THEN its requirements take their places in the specification in number order with their
+- **R8.7 — `land` merges a delta and deletes it.** GIVEN an accepted delta `x.A9.1.delta.spec.md`, A9.1 done ·
+  WHEN `land A9.1 --apply` runs · THEN its requirements take their places in the specification in number order with their
   markers resolved, the delta file is deleted, and nothing is committed. Test:
   `unit meta/tests/test_spec_check.py::test_land_merges_delta`. · A89.2
 
@@ -166,8 +176,72 @@ athloses, and the specification's design — read from the references, none writ
   `A9.1` and the design's path; for a test no scenario names it says so and exits 1. Test:
   `conf meta/conformance/scenarios/tools/spec-show-test.toml`.
 
+### R10 — No merge request before landing; a later change is fixed forward · ADDED (D-A89-LAND-UNIT (a), D-A89-LAND-LAST (a)) · A89.4
+
+`akmon tool spec pack <athlos>` SHALL fail a job branch whose athlos's requirements keep a marker or whose delta
+file remains, and a branch with a commit after its last landing commit that touches the contract — the
+specification, its delta, or a test a scenario of that athlos names; each finding SHALL name the fix forward and
+SHALL NOT propose rewriting history (design §6.1).
+
+- **R10.1 — an unlanded athlos is refused.** GIVEN a job branch of A9.1 whose `R4` still reads `ADDED` · WHEN
+  `spec pack A9.1` runs · THEN it fails, naming `R4` and `spec land A9.1`. Test:
+  `unit meta/tests/test_spec_pack.py::test_unlanded_athlos_refused`.
+- **R10.2 — a contract change after landing is fixed forward.** GIVEN a landing commit, then a commit that edits
+  a test a scenario of A9.1 names · WHEN `spec pack A9.1` runs · THEN it fails, its finding saying to mark the
+  requirement `MODIFIED` under `A9.1` and land again, and naming no reset, rebase or amend. Test:
+  `unit meta/tests/test_spec_pack.py::test_change_after_landing_fixed_forward`.
+- **R10.3 — ordinary commits after landing pass.** GIVEN a landing commit, then a merge of the target branch and a
+  commit touching no specification and no named test · WHEN `spec pack A9.1` runs · THEN it passes. Test:
+  `unit meta/tests/test_spec_pack.py::test_ordinary_commits_after_landing_pass`.
+
+### R11 — The review reads three texts against the target · ADDED (D-A89-PACK (a)) · A89.4
+
+`spec pack <athlos>` SHALL ask for the target branch to be merged in when its head is not an ancestor of the
+branch's head, SHALL carry each changed specification at the merge base, at the parent of the last landing commit
+with its delta, and at the head, and SHALL report a `MODIFIED` or `REMOVED` quote that differs from the target's
+text and an `ADDED` number the target already holds (design §6.2).
+
+- **R11.1 — a stale target is named.** GIVEN a target branch with a commit the job branch lacks · WHEN `spec
+  pack` runs · THEN it fails, asking to merge the target first. Test:
+  `unit meta/tests/test_spec_pack.py::test_stale_target_named`.
+- **R11.2 — the three texts are carried.** GIVEN a branch with a delta and its landing commit · WHEN `spec pack`
+  runs · THEN its output holds the specification at the merge base, the specification and the delta as reviewed,
+  and the landed one at the head. Test: `unit meta/tests/test_spec_pack.py::test_three_texts`.
+- **R11.3 — a change that the target already moved is a finding.** GIVEN a `MODIFIED` quote that no longer
+  matches the target's sentence, and an `ADDED R7` where the target holds `R7` · WHEN `spec pack` runs · THEN both
+  are findings, the second naming the next free number. Test:
+  `unit meta/tests/test_spec_pack.py::test_findings_against_target`.
+- **R11.4 — the two implementations answer alike.** Test: `conf meta/conformance/scenarios/tools/spec-pack.toml`.
+
+### R12 — A landed scenario's test changes only with a marker · ADDED (D-A89-DRIFT (a)) · A89.4
+
+`spec check --base <ref>` SHALL fail a test that a landed requirement's scenario names, changed or deleted since
+`<ref>`, while no requirement tagged with the branch's athlos (read from the branch name) marks that requirement
+`MODIFIED` or `REMOVED`; `<ref>` SHALL default to the merge base with the target branch; a Python test SHALL be
+compared by its function's source, any other by its file (design §7).
+
+- **R12.1 — a changed test without a marker fails.** GIVEN landed `R2.1` naming `unit
+  meta/tests/test_x.py::test_a`, and `test_a`'s body changed since the base · WHEN `spec check --base` runs on
+  branch `_aitna/A9-x.1` · THEN it fails, naming `R2`, the test and the marker to write. Test:
+  `unit meta/tests/test_spec_check.py::test_drift_without_marker`.
+- **R12.2 — the same change under a marker passes.** GIVEN `R2 · MODIFIED (…) · A9.1` · THEN it passes. Test:
+  `unit meta/tests/test_spec_check.py::test_drift_with_marker`.
+- **R12.3 — a neighbour's edit is not drift.** GIVEN a change to `test_b` in the same file only · THEN it passes.
+  Test: `unit meta/tests/test_spec_check.py::test_drift_function_scoped`.
+
+### R13 — A specification never runs ahead of its decision · ADDED (D-A89-GROUND-STAGE (a)) · A89.4
+
+The check SHALL fail an `accepted` or `landed` specification whose requirement names as its ground an ADR block
+that is not accepted, and SHALL NOT fail it under `proposed` (design §7).
+
+- **R13.1 — a ground on a proposed block fails once accepted.** GIVEN `ADDED (ADR 0099/D02)` where ADR 0099's
+  status does not accept D02, in an `accepted` specification · WHEN the check runs · THEN it fails, naming the
+  block. Test: `unit meta/tests/test_spec_check.py::test_ground_block_accepted`.
+- **R13.2 — under `proposed` it passes.** Test: `unit meta/tests/test_spec_check.py::test_ground_block_proposed_spec`.
+
 | Athlos | Requirements |
 |---|---|
 | A89.1 the check, shipped, with its twin and its registration | R1–R5 |
-| A89.2 the carriers: the pipeline, the roles, the skill, `show`, `land`, `park`'s gate (after A89.1) | R6, R8.7 |
+| A89.2 the carriers: the pipeline, the roles, the skill, `show`, `land <athlos>`, `park`'s gate (after A89.1) | R6, R8.7 |
 | A89.3 the home, the delta file and the trace: the move to `docs/specs/`, the delta rules, the ground, `show --test` (after A89.1) | R7, R8.1–R8.6, R9 |
+| A89.4 the change between branches: `pack`, the landing order, the drift of landed tests, the ground's stage (after A89.2) | R10–R13 |

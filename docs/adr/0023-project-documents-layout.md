@@ -10,7 +10,11 @@
   terms: D-A89-STEPS (a), D-A89-STATE (a), D-A89-ARCHIVE (a), D-SPEC-OPEN-MARKER (a), D-SPEC-EARS (a),
   D-A89-TESTREF (a); then where a specification lives, how a landed one changes and how a test traces back to
   its intent: D-A89-SPEC-HOME (a folder of its own, `docs/specs/`), D-A89-SPEC-LAYOUT (a), D-A89-SPEC-DELTA (b),
-  D-A89-SPEC-TRACE (a); and D-A89-REQ-FOLDER (b), which drops `requirements/` from **D06**.
+  D-A89-SPEC-TRACE (a); and D-A89-REQ-FOLDER (b), which drops `requirements/` from **D06**. Later the owner
+  amended **D08**'s landing: a piece of work writes a delta and lands it per athlos before its merge request
+  (D-A89-LAND-UNIT (a), D-A89-LAND-LAST (a), fixed forward, never by rewriting history), and decided the
+  checks around it: D-A89-DRIFT (a), D-A89-GROUND-STAGE (a), D-A89-PACK (a), D-A89-SPEC-FIRST (a),
+  D-A89-RENAMED (a).
 - **Owner:** akuminov@gmail.com
 - **Amends:** the `docs/dev/` split recommended in [CONCEPT](../../meta/CONCEPT.md) § Dev docs — the
   recommendation becomes this layout.
@@ -206,9 +210,17 @@ THEN** and names its test (a unit test, the JavaScript twin's test, a conformanc
 run recorded as a measurement). The file's one state is its **stage** — proposed, accepted, landed.
 An athlos step that implements a scenario carries only the scenario's id, and a brief's accept-when
 is that list; whether a scenario is green is derived — its step checked, its test existing and
-passing — never written. **Landing** resolves the markers at the statements they name, keeps the
-specification as the block's living contract and rewrites its design's current truth and the user's
-documentation from it. A change to a **landed** specification is a **delta**,
+passing — never written. A piece of work never edits the main specification's landed text: it writes its
+**delta** — requirements tagged with its athlos, in the specification while that one is not landed, in a delta
+file once it is — and the delta becomes the main specification **per athlos, before the merge request**.
+**Landing** resolves the markers of the requirements tagged with that athlos at the statements they name, keeps
+the specification as the block's living contract and rewrites its design's current truth and the user's
+documentation from it; it is the job branch's last commit that touches the contract, after the athlos's review
+and before the carry or the pull request, and a requirement with no marker is landed whatever the
+specification's stage, which becomes `landed` when no marker is left. A later change to the contract on the same
+branch is fixed forward — written as a marker under the athlos's tag and landed again — never by rewriting
+history. A large change carries its accepted specification into the target before its implementation
+athloses; a rename is `MODIFIED` quoting the old title, with no `RENAMED` marker. A change to a **landed** specification is a **delta**,
 `<subject>.<id>.delta.spec.md` beside it, `<id>` the athlos or task that brings it: the delta holds its own
 stage and markers, its `ADDED` requirements take numbers no other open delta of that specification holds, and
 a `MODIFIED` or `REMOVED` one keeps the number it changes; the landed file keeps no marker. Landing merges the
@@ -218,7 +230,12 @@ back to its intent: the scenario names the test, the requirement its athlos and 
 design; the way back from a test is computed from these references, never written in the test. A shipped check fails a requirement with no scenario, a checked step whose
 test does not exist, steps that differ from their athlos's scenarios, a step checked before the
 specification is accepted, a landed one that keeps a marker, a delta whose numbers collide or whose
-specification is not landed, and a requirement of a new specification with no ground. A question still open inside a specification
+specification is not landed, a requirement of a new specification with no ground, a ground on an ADR block
+that is not accepted under an accepted or landed specification, a test a landed scenario names that changed
+since a base with no marker under the branch's athlos, and a branch offered for its merge request whose
+athlos's requirements are not landed or whose contract changed after its landing; the review of such a
+branch reads the specification at the merge base, the delta as reviewed and the landed text, against the
+target merged in first. A question still open inside a specification
 is written where it stands, `[OPEN <code>: <question>]`, and an accepted or landed specification keeps none; the
 SHALL sentence may take an EARS form (`WHEN … THE SYSTEM SHALL …`), never required. A test reference names its
 file from the project root — the same in the repository and on disk — never by an absolute local path. The lifecycle around it — explore,

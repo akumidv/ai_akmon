@@ -1,7 +1,7 @@
 # B2 — Sessions and checkpoints
 
 > Block of the [work-orchestration track](README.md) · ergon **A86** · specification
-> [sessions-and-checkpoints.spec.md](sessions-and-checkpoints.spec.md) · decisions:
+> [sessions-and-checkpoints.spec.md](../../specs/work-orchestration/sessions-and-checkpoints.spec.md) · decisions:
 > [ADR 0034/D14](../../adr/0034-work-orchestration.md), §7.
 
 ## 1. The problem

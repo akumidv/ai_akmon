@@ -1,6 +1,6 @@
 # Specification — B4 the decision module
 
-> **Stage: accepted.** Design: [decision-module](decision-module.md) (the target: a separable
+> **Stage: accepted.** Design: [decision-module](../../design/work-orchestration/decision-module.md) (the target: a separable
 > module, akmon its first host). Notation: [ADR 0023/D08](../../adr/0023-project-documents-layout.md) —
 > `R<n>` SHALL, scenarios GIVEN / WHEN / THEN, each with its test (`unit`, `conf`, `twin`, `live`). Tests are named
 > as they will sit in the module's own suite (`metis/tests/`) or in akmon's host adapter

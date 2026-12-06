@@ -1,6 +1,6 @@
 """A85.2: the evaluation row — one test per scenario of the specification's R10.1, R10.2, R10.4 and R10.5.
 
-The scenarios are in ``docs/design/work-orchestration/launch-and-routing.spec.md``. The rows are the launch
+The scenarios are in ``docs/specs/work-orchestration/launch-and-routing.spec.md``. The rows are the launch
 layer's (``tools/model_routing/launch.py``); the JavaScript twin is ``js/tools/model_routing/launch.mjs``
 (``launch.test.mjs`` carries R10.1's twin). No test starts a real carrier.
 """

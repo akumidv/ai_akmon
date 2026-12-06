@@ -1,6 +1,6 @@
 # lemnos — the general repository, and where a new project starts
 
-> Task **A51** · specification [lemnos.spec.md](lemnos.spec.md) (accepted) · decision blocks
+> Task **A51** · specification [lemnos.spec.md](../specs/lemnos.spec.md) (accepted) · decision blocks
 > [ADR 0035](../adr/0035-lemnos-the-general-repository.md) · the name: [ADR 0008](../adr/0008-mythological-naming-aitna-akmon-kyklopes.md),
 > amendment "the reservoir gains lemnos". The outline in A51 is the owner's; this design writes it out and adapts
 > the other project's *workspace root*, which solved the same problem.
@@ -103,5 +103,5 @@ None.
 
 ## 10. Resume point
 
-**Written:** this design; the [specification](lemnos.spec.md) (accepted); [ADR 0035](../adr/0035-lemnos-the-general-repository.md).
+**Written:** this design; the [specification](../specs/lemnos.spec.md) (accepted); [ADR 0035](../adr/0035-lemnos-the-general-repository.md).
 **Built:** nothing. Depends on C1's parser for §6 and on B8 for §5.

@@ -1,7 +1,7 @@
 # B7 — development efficiency: cheaper in attention, wall time and tokens
 
 > Block of the [work-orchestration track](README.md) §6 · ergon **A91** · specification
-> [dev-efficiency.spec.md](dev-efficiency.spec.md) · decision block
+> [dev-efficiency.spec.md](../../specs/work-orchestration/dev-efficiency.spec.md) · decision block
 > [ADR 0034/D16](../../adr/0034-work-orchestration.md): every package is adopted, the delegation default
 > narrowed and `git stash` denied in favour of a proof that a test fails without the change. This design names
 > each package, the rule it changes and where that rule is owned, and the exact text of each change. No rule
@@ -247,5 +247,5 @@ None.
 
 ## 9. Resume point
 
-**Written:** this design and its [specification](dev-efficiency.spec.md), reviewed and accepted by the owner, every
+**Written:** this design and its [specification](../../specs/work-orchestration/dev-efficiency.spec.md), reviewed and accepted by the owner, every
 question answered. **Built:** nothing. Next: A91.2 (P0) runs first.

@@ -1,7 +1,7 @@
 # B4 — The decision module: a separable module, and akmon as its first host
 
 > Block of the [work-orchestration track](README.md) · ergon **A88** · specification
-> [decision-module.spec.md](decision-module.spec.md) · decisions: [ADR 0034](../../adr/0034-work-orchestration.md)
+> [decision-module.spec.md](../../specs/work-orchestration/decision-module.spec.md) · decisions: [ADR 0034](../../adr/0034-work-orchestration.md)
 > D02 (the decision point), D04 (the levels of the material), D05 (the bundle), D10 (several deciders, the
 > rule always holds), D11 (the review cycle and its policy), D13 (a separable module with its own contract), D19 (a
 > change is judged by a test, not a margin).
@@ -490,6 +490,6 @@ None for this design. The traces design records its own decisions ([decision-tra
 
 ## 13. Resume point
 
-**Written:** this target design; the [specification](decision-module.spec.md); ADR 0034 D02, D04, D05, D10, D11,
+**Written:** this target design; the [specification](../../specs/work-orchestration/decision-module.spec.md); ADR 0034 D02, D04, D05, D10, D11,
 D13, D19. **Built:** nothing. **Not verified:** every scenario of the specification is specified, not green; no
 embedding or decision-model adapter is probed.

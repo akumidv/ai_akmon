@@ -1,7 +1,7 @@
 # B1 — Launch and routing
 
 > Block of the [work-orchestration track](README.md) · ergon **A85** · specification
-> [launch-and-routing.spec.md](launch-and-routing.spec.md) · decisions: [ADR 0034](../../adr/0034-work-orchestration.md)
+> [launch-and-routing.spec.md](../../specs/work-orchestration/launch-and-routing.spec.md) · decisions: [ADR 0034](../../adr/0034-work-orchestration.md)
 > D01, D02 (the dispatch, the decision point), D09 (one launch layer), D12 (live-session messaging).
 
 ## 1. The problem
@@ -173,7 +173,7 @@ and is recorded as its `MEASUREMENTS.md` row when run.
 
 ## 7. Resume point
 
-**Written:** this design; the [specification](launch-and-routing.spec.md); ADR 0034 D01, D08, D09, D12.
+**Written:** this design; the [specification](../../specs/work-orchestration/launch-and-routing.spec.md); ADR 0034 D01, D08, D09, D12.
 
 **Built:** A85.1 and A85.2 — the launch layer, with the target grammar in `common/model_ref`; a write launch
 only in a job worktree under its lease with a declared write fence (none shipped yet); the report file; the stage

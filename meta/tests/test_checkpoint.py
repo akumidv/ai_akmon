@@ -1,6 +1,6 @@
 """A86.1: ``tools/park/checkpoint.py`` — one test per scenario of the specification's R1, R2 and R5.
 
-The scenarios are in ``docs/design/work-orchestration/sessions-and-checkpoints.spec.md``. Each test builds a
+The scenarios are in ``docs/specs/work-orchestration/sessions-and-checkpoints.spec.md``. Each test builds a
 small project (an ``AGENTS.md``, a dev root ``_aitna`` and an ergon folder) in a temporary folder.
 """
 

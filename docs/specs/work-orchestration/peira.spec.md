@@ -1,6 +1,6 @@
 # Specification — B8 peira: hypotheses tested before a design
 
-> **Stage: accepted.** Design: [peira](peira.md) · [ADR 0034/D18](../../adr/0034-work-orchestration.md). Notation:
+> **Stage: accepted.** Design: [peira](../../design/work-orchestration/peira.md) · [ADR 0034/D18](../../adr/0034-work-orchestration.md). Notation:
 > [ADR 0023/D08](../../adr/0023-project-documents-layout.md). The tool ships with its node twin (ADR 0020), so every
 > `unit` test has its twin in `js/tools/peira/peira.test.mjs`.
 

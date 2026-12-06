@@ -1,7 +1,7 @@
 # B9 — The task model: one way to describe, analyse and close a task, over any tracker
 
 > **Stage: accepted.** Task: A94. Decisions: [ADR 0036](../../adr/0036-the-task-model.md) D01–D07.
-> Specification: [task-model.spec.md](task-model.spec.md). Plan: `meta/.ergon/A94-task-model/PLAN.md`.
+> Specification: [task-model.spec.md](../../specs/work-orchestration/task-model.spec.md). Plan: `meta/.ergon/A94-task-model/PLAN.md`.
 
 ## 1. The problem
 

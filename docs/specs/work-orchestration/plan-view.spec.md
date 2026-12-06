@@ -1,6 +1,6 @@
 # Specification — B3 the plan view: the roadmap and the ergon roll-up
 
-> **Stage: accepted.** Design: [plan-view](plan-view.md). Notation:
+> **Stage: accepted.** Design: [plan-view](../../design/work-orchestration/plan-view.md). Notation:
 > [ADR 0023/D08](../../adr/0023-project-documents-layout.md).
 
 ### R1 — The roll-up is read by code, with no model · MODIFIED (D-A50-VERBS: `roadmap ergon <id>` is `roadmap show --ergon <id>`) · A50.1

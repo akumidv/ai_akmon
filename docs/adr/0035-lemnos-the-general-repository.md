@@ -8,7 +8,7 @@
   which reserved the name and left its behaviour to this record.
 - **Extends:** [0009](0009-packaging-package-carrier-and-mount-modes.md) (the mount modes stay as they are) ·
   [0034/D18](0034-work-orchestration.md) (peira, where a new project's design is tried).
-- **Design:** [lemnos](../design/lemnos.md) and its [specification](../design/lemnos.spec.md).
+- **Design:** [lemnos](../design/lemnos.md) and its [specification](../specs/lemnos.spec.md).
 
 ## Context
 

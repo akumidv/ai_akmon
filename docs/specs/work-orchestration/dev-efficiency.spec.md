@@ -1,6 +1,6 @@
 # Specification — B7 development efficiency
 
-> **Stage: accepted.** Design: [dev-efficiency](dev-efficiency.md) · [ADR 0034/D16](../../adr/0034-work-orchestration.md).
+> **Stage: accepted.** Design: [dev-efficiency](../../design/work-orchestration/dev-efficiency.md) · [ADR 0034/D16](../../adr/0034-work-orchestration.md).
 > Notation: [ADR 0023/D08](../../adr/0023-project-documents-layout.md). A tool or hook that ships has its node twin
 > (ADR 0020).
 

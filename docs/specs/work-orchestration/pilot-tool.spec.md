@@ -1,6 +1,6 @@
 # Specification — B6 the pilot tool
 
-> **Stage: accepted.** Design: [pilot-tool](pilot-tool.md).
+> **Stage: accepted.** Design: [pilot-tool](../../design/work-orchestration/pilot-tool.md).
 > Notation: [ADR 0023/D08](../../adr/0023-project-documents-layout.md) — `R<n>` SHALL, scenarios
 > GIVEN / WHEN / THEN, each with its test (`unit`, `twin`, `conf`, `live`).
 >

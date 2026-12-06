@@ -1,6 +1,6 @@
 # Specification — B9 the task model: one way to describe, analyse and close a task
 
-> **Stage: accepted.** Design: [task-model](task-model.md) · [ADR 0036](../../adr/0036-the-task-model.md). Notation:
+> **Stage: accepted.** Design: [task-model](../../design/work-orchestration/task-model.md) · [ADR 0036](../../adr/0036-the-task-model.md). Notation:
 > [ADR 0023/D08](../../adr/0023-project-documents-layout.md). Every part ships with its node twin (ADR 0020,
 > D-A94-TWIN (b)), the GitHub adapter included; every `unit` test has its twin in `js/tools/tasks/task.test.mjs`.
 

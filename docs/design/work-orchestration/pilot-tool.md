@@ -1,7 +1,7 @@
 # B6 — The pilot tool
 
 > Block of the [work-orchestration track](README.md) · ergon **A90** · specification
-> [pilot-tool.spec.md](pilot-tool.spec.md) · decisions: [ADR 0034](../../adr/0034-work-orchestration.md) D06
+> [pilot-tool.spec.md](../../specs/work-orchestration/pilot-tool.spec.md) · decisions: [ADR 0034](../../adr/0034-work-orchestration.md) D06
 > (the offline pilot tool travels with its JavaScript twin), D07 (its return half, defects closed here).
 
 ## 1. The problem
@@ -62,7 +62,7 @@ None.
 
 ## 7. Resume point
 
-**Written:** this design; the [specification](pilot-tool.spec.md).
+**Written:** this design; the [specification](../../specs/work-orchestration/pilot-tool.spec.md).
 
 **Built:** nothing here. The input half is read from the other project's parked routing branch when A90.1 starts;
 that branch is the source, and nothing in the tree names the other project.

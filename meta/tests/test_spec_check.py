@@ -1,6 +1,6 @@
 """A89.1: ``tools/spec.py check`` — the specification check, one test per scenario of the spec's R1 to R5.
 
-The scenarios are in ``docs/design/work-orchestration/spec-notation.spec.md``. Each test builds a small
+The scenarios are in ``docs/specs/work-orchestration/spec-notation.spec.md``. Each test builds a small
 project in a temporary folder (an ``AGENTS.md``-less ``_aitna`` layout with a record, specification
 files and, where the rule reads plans, an ergon) and runs the check on it.
 """

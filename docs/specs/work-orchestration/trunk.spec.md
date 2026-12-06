@@ -1,6 +1,6 @@
 # Specification — the trunk run
 
-> **Stage: accepted.** Design: [the track](README.md) § The trunk — the track's acceptance condition at its
+> **Stage: accepted.** Design: [the track](../../design/work-orchestration/README.md) § The trunk — the track's acceptance condition at its
 > coarsest scale. Notation: [ADR 0023/D08](../../adr/0023-project-documents-layout.md). Every scenario is a live
 > run, recorded as a measurement row when it is done.
 

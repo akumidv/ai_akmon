@@ -1,6 +1,6 @@
 # Specification — B1 launch and routing
 
-> **Stage: accepted.** Design: [launch-and-routing](launch-and-routing.md).
+> **Stage: accepted.** Design: [launch-and-routing](../../design/work-orchestration/launch-and-routing.md).
 > Notation: [ADR 0023/D08](../../adr/0023-project-documents-layout.md) — `R<n>` SHALL, scenarios
 > GIVEN / WHEN / THEN, each with its test (`unit`, `twin`, `conf`, `live`).
 
@@ -118,7 +118,7 @@ The live run of the trunk is [trunk.spec](trunk.spec.md) R1–R4, athlos A83.2, 
 A live-session target SHALL be offered only for a harness whose session-messaging carrier has a
 `MEASUREMENTS.md` row on the version in use; elsewhere the router SHALL fall back to the printed
 prompt and state the gap. A hand-over to a live session SHALL carry the checkpoint of
-[B2](sessions-and-checkpoints.md) and SHALL return a report ([ADR 0034/D12](../../adr/0034-work-orchestration.md#d12--live-session-messaging-is-a-measured-carrier-a-hand-over-is-a-checkpoint-and-a-report)).
+[B2](../../design/work-orchestration/sessions-and-checkpoints.md) and SHALL return a report ([ADR 0034/D12](../../adr/0034-work-orchestration.md#d12--live-session-messaging-is-a-measured-carrier-a-hand-over-is-a-checkpoint-and-a-report)).
 
 - **R9.1 — unmeasured harness falls back.** Test: `unit meta/tests/test_route.py::test_unmeasured_messaging_falls_back`.
 - **R9.2 — the probe.** Test: `live` — Claude Code, Codex, Qwen Code: list sessions, deliver one message, read the answer file.
@@ -140,7 +140,7 @@ SHALL be rewritten.
 
 Registration (every new tool is listed in `src/akmon/cli.json`, `tools/README.md`, `package.json`
 `exports`, the self-CI fixture and the pairing table) is carried by every athlos of this block, as the
-track's [README](README.md) § Registration states.
+track's [README](../../design/work-orchestration/README.md) § Registration states.
 
 | Athlos | Requirements |
 |---|---|

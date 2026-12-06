@@ -24,15 +24,15 @@ The owner's words, widened in three steps:
 
 | Block | Ergon | Design | Specification | Needs |
 |---|---|---|---|---|
-| **B1 launch and routing** — one launch layer, dispatches, targets by style, live-session messaging, evaluation rows | A85 | [launch-and-routing](launch-and-routing.md) | [spec](launch-and-routing.spec.md) | — |
-| **B2 sessions and checkpoints** — the session checkpoint, its return after compaction, the move to another harness or model, the stage brief and the report | A86 | [sessions-and-checkpoints](sessions-and-checkpoints.md) | [spec](sessions-and-checkpoints.spec.md) | — |
-| **B3 the plan view** — the roadmap (the backlog's graph, trunk, frontier, focus line) and the ergon roll-up (athloses, branches, worktrees, sessions, checkpoints, changed paths), and the gather into one working branch; one read-only tool, no model | A50 (the roadmap, widened) | [plan-view](plan-view.md) | [spec](plan-view.spec.md) | B2's checkpoint header |
-| **B4 the decision module** — a separable module at the repository's root with its own request, response and configuration; points, a registry of models behind adapters, the journal, the review cycle, the stores | A88 | [decision-module](decision-module.md) | [spec](decision-module.spec.md) | B1's evaluation rows |
-| **B5 the specification — its lifecycle (explore → specify → review → implement → verify → land → merge), its scale, its notation and its shipped check** | A89 | [spec-notation](spec-notation.md) | [spec](spec-notation.spec.md) | — |
-| **B6 the pilot tool** — the offline input contract for a paired measurement, both halves | A90 | [pilot-tool](pilot-tool.md) | [spec](pilot-tool.spec.md) | B1's launch layer |
-| **B7 development efficiency** — every package of the other project's concept, adopted | A91 | [dev-efficiency](dev-efficiency.md) | [spec](dev-efficiency.spec.md) | B2, B4 |
-| **B8 peira — hypotheses tried before a design: a claim, a bar before the first measurement, a verdict kept even when it is no; three forms by scale; new projects start in the lemnos** | A92 | [peira](peira.md) | [spec](peira.spec.md) | B5's carriers (A89.2) |
-| **B9 the task model** — one record and one description contract over any tracker (local, GitHub, later GitLab and Jira); readiness judged before a task is taken; a task's events read back as outcomes | A94 | [task-model](task-model.md) | [spec](task-model.spec.md) | B1's evaluation rows, B4's points, B5's specification |
+| **B1 launch and routing** — one launch layer, dispatches, targets by style, live-session messaging, evaluation rows | A85 | [launch-and-routing](launch-and-routing.md) | [spec](../../specs/work-orchestration/launch-and-routing.spec.md) | — |
+| **B2 sessions and checkpoints** — the session checkpoint, its return after compaction, the move to another harness or model, the stage brief and the report | A86 | [sessions-and-checkpoints](sessions-and-checkpoints.md) | [spec](../../specs/work-orchestration/sessions-and-checkpoints.spec.md) | — |
+| **B3 the plan view** — the roadmap (the backlog's graph, trunk, frontier, focus line) and the ergon roll-up (athloses, branches, worktrees, sessions, checkpoints, changed paths), and the gather into one working branch; one read-only tool, no model | A50 (the roadmap, widened) | [plan-view](plan-view.md) | [spec](../../specs/work-orchestration/plan-view.spec.md) | B2's checkpoint header |
+| **B4 the decision module** — a separable module at the repository's root with its own request, response and configuration; points, a registry of models behind adapters, the journal, the review cycle, the stores | A88 | [decision-module](decision-module.md) | [spec](../../specs/work-orchestration/decision-module.spec.md) | B1's evaluation rows |
+| **B5 the specification — its lifecycle (explore → specify → review → implement → verify → land → merge), its scale, its notation and its shipped check** | A89 | [spec-notation](spec-notation.md) | [spec](../../specs/work-orchestration/spec-notation.spec.md) | — |
+| **B6 the pilot tool** — the offline input contract for a paired measurement, both halves | A90 | [pilot-tool](pilot-tool.md) | [spec](../../specs/work-orchestration/pilot-tool.spec.md) | B1's launch layer |
+| **B7 development efficiency** — every package of the other project's concept, adopted | A91 | [dev-efficiency](dev-efficiency.md) | [spec](../../specs/work-orchestration/dev-efficiency.spec.md) | B2, B4 |
+| **B8 peira — hypotheses tried before a design: a claim, a bar before the first measurement, a verdict kept even when it is no; three forms by scale; new projects start in the lemnos** | A92 | [peira](peira.md) | [spec](../../specs/work-orchestration/peira.spec.md) | B5's carriers (A89.2) |
+| **B9 the task model** — one record and one description contract over any tracker (local, GitHub, later GitLab and Jira); readiness judged before a task is taken; a task's events read back as outcomes | A94 | [task-model](task-model.md) | [spec](../../specs/work-orchestration/task-model.spec.md) | B1's evaluation rows, B4's points, B5's specification |
 | the decision points' tuning on real material | A84 | — | — | B4 |
 
 The track's own ergon is **A83**: it owns this file, the order of the blocks, and the other
@@ -77,7 +77,7 @@ together:
 > checkpoint and its report; the evaluation row is appended; and the roll-up of the ergon lists that
 > session — its harness, its model, where it worked and what it changed.
 
-Order: **A89.1** (the shipped specification check, D-A89-FIRST (a)) → **A85.1–A85.2** ∥ **A86.1** (one launch layer, a live launch; the session checkpoint, the brief, the report) → **A50.1** (the roll-up view) → the trunk run **A83.2**, whose specification is [trunk.spec.md](trunk.spec.md) → then the branches: B1's targets and messaging, B2's compaction return, B3's gather, B4, B5, B6, B7, B8.
+Order: **A89.1** (the shipped specification check, D-A89-FIRST (a)) → **A85.1–A85.2** ∥ **A86.1** (one launch layer, a live launch; the session checkpoint, the brief, the report) → **A50.1** (the roll-up view) → the trunk run **A83.2**, whose specification is [trunk.spec.md](../../specs/work-orchestration/trunk.spec.md) → then the branches: B1's targets and messaging, B2's compaction return, B3's gather, B4, B5, B6, B7, B8.
 
 ## Decisions
 

@@ -1,7 +1,7 @@
 # B8 — peira: hypotheses tested before a design
 
 > Block of the [work-orchestration track](README.md) · ergon **A92** · specification
-> [peira.spec.md](peira.spec.md) · stage 0 of the specification's lifecycle ([spec-notation](spec-notation.md)
+> [peira.spec.md](../../specs/work-orchestration/peira.spec.md) · stage 0 of the specification's lifecycle ([spec-notation](spec-notation.md)
 > §3) · decision block [ADR 0034/D18](../../adr/0034-work-orchestration.md) · the name:
 > [ADR 0008](../../adr/0008-mythological-naming-aitna-akmon-kyklopes.md), amendment "the reservoir gains
 > peira". Adapted from the other project's incubator; what is taken and what is not is §9.
@@ -140,5 +140,5 @@ None.
 
 ## 12. Resume point
 
-**Written:** this design; the [specification](peira.spec.md) (accepted). **Built:** nothing. A92.1 is the
+**Written:** this design; the [specification](../../specs/work-orchestration/peira.spec.md) (accepted). **Built:** nothing. A92.1 is the
 manifest, `new`, `list` and the check; A92.2 graduation and the line form.

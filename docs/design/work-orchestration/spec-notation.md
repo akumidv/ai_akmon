@@ -1,7 +1,7 @@
 # B5 — The specification: its lifecycle, its notation and its check
 
 > Block of the [work-orchestration track](README.md) · ergon **A89** · specification
-> [spec-notation.spec.md](spec-notation.spec.md) · decision: [ADR 0023/D08](../../adr/0023-project-documents-layout.md)
+> [spec-notation.spec.md](../../specs/work-orchestration/spec-notation.spec.md) · decision: [ADR 0023/D08](../../adr/0023-project-documents-layout.md)
 > (a specification in `docs/specs/`, in OpenSpec's semantics, checked) and [ADR 0034/D17](../../adr/0034-work-orchestration.md)
 > (its carriers and its scale). The method is akmon's shipped
 > method, debugged on akmon first: everything here holds for every project akmon attaches to.
@@ -46,8 +46,8 @@ The owner's practice with OpenSpec, step by step, and where each step lives here
 | 2 | **review** | checked by yourself and by agents | review-flow over the spec: the check (§7), a second opinion from another model family (ADR 0024), the audit pass; the owner accepts the ADR blocks (design-flow 8) | review, owner | spec `Stage: accepted` |
 | 3 | **implement** | an agent implements what is written | an athlos per tag; its steps are scenario ids (§5); the brief's accept-when is that list; a choice outside the spec stops the stage | engineer | commits in the job worktree |
 | 4 | **verify** | checked by yourself and by agents; benchmarks | the named tests pass; review-flow against the spec; a `live` scenario is a measurement row `M<n>` | review | the report against the ids |
-| 5 | **land** | the spec turns into an ADR and documentation | §6: the markers are resolved, the design's current truth rewritten, the user's documentation updated | architect | spec `Stage: landed` |
-| 6 | **merge** | the merge request | the owner's squash into their branch (ADR 0029/D09), or an autonomous run's pull request | owner | — |
+| 5 | **land** | the spec turns into an ADR and documentation; the change's delta becomes the main specification before the merge request | §6: per athlos, the last own commit of its job branch, after its review and fixes (§6.1) — the athlos's markers resolved, its delta merged, the design's current truth and the user's documentation following | architect | the athlos's requirements landed; spec `Stage: landed` when no marker is left |
+| 6 | **merge** | the merge request; its review reads the change against the target | the owner's squash into their branch (ADR 0029/D09), or an autonomous run's pull request — only after stage 5 (§6.1); the review reads the three texts (§6.2) | owner | — |
 
 **One difference from the practice, kept on purpose:** in akmon the ADR comes at stage 2, before the code — a
 consequential choice is the owner's before it is built (the common guardrail). Stage 5 therefore turns the
@@ -85,7 +85,8 @@ ADR 0023/D08, with these lines fixed so a program can read them:
   naming the decision it comes from — `MODIFIED (<the
   statement it replaces, with its owner>)` or **`REMOVED (<the statement it removes>)`** — a removed requirement
   keeps its SHALL NOT sentence and a scenario that tests the absence until it lands. `<athloses>` is one id, a
-  list, or a range (`A88.1–A88.4`, every athlos in it).
+  list, or a range (`A88.1–A88.4`, every athlos in it). There is no `RENAMED` marker (D-A89-RENAMED (a)): a
+  rename is `MODIFIED` quoting the old title.
 - **Scenario:** `- **R<n>.<m> — <title>.** GIVEN … · WHEN … · THEN …` and its test. A scenario belongs to the
   athlos tagged at its end (`· A88.2`); untagged, to the first athlos its requirement names; under a range, to
   every athlos in the range.
@@ -185,10 +186,11 @@ runner owns the third. A scenario whose step is not checked is **exempt** from t
 an unbuilt requirement is allowed, without a marker to forget. The file-wide "specified, not green" header is
 replaced by the stage.
 
-## 6. Landing (D-A89-ARCHIVE (a))
+## 6. Landing (D-A89-ARCHIVE (a), D-A89-LAND-UNIT (a))
 
-When the last athlos of a specification is done, the architect lands it — OpenSpec's archive, in one file.
-A delta lands the same way into its specification: its requirements, markers resolved, take their places in
+Landing is OpenSpec's *sync* and *archive* in one commit. It is done **per athlos** (§6.1): an athlos lands the
+requirements tagged with it, and a specification becomes `landed` when the last of its athloses has landed and
+no marker is left. A delta lands the same way into its specification: its requirements, markers resolved, take their places in
 number order, and the delta file is deleted in the same commit. Git is the archive — no `changes/` or
 `archive/` folder is kept, and the landing commit names the athlos, from which its ergon and its task follow.
 
@@ -203,6 +205,70 @@ number order, and the delta file is deleted in the same commit. Git is the archi
 4. **The user's documentation follows** — the README, `tools/README.md`, a shipped pipeline or profile — and
    only now, from the landed text. This is the practice's "the spec becomes the documentation".
 5. **`Stage: landed`.** The check then requires no marker and an existing test for every scenario.
+
+### 6.1 The delta is the athlos's, and it lands before the merge request (D-A89-LAND-UNIT (a))
+
+A new piece of work against an accepted or landed specification does not edit the main specification: it
+writes its **delta** — the requirements it adds, modifies or removes, tagged with its athlos — in the
+specification itself while that one is not yet `landed`, in a delta file (§4.2) once it is. The main
+specification on the target branch therefore holds only what was built and checked. The delta becomes
+the main specification **at the end of the athlos, before the merge request**, never after it:
+
+1. **Order on the job branch:** implement → verify (the named tests pass) → the athlos's review and its
+   fixes → **land** → the carry (ADR 0029/D09) or an autonomous run's pull request. Landing is a commit of its
+   own and the branch's **last commit that touches the contract** — the specification, its delta, or a test
+   a scenario of the athlos names — so the review reads the delta and the merge request carries its result. A
+   later merge of the target branch does not count; a later commit that touches none of them is ordinary code.
+   **A change to the contract after landing is fixed forward** (D-A89-LAND-LAST (a), the owner's rule): it is
+   written as a marker under the athlos's tag and landed again, so the new landing commit is the last one.
+   History is never rewritten to put the landing commit back at the end.
+2. **What the athlos lands:** `akmon tool spec land <athlos>` resolves the markers of the requirements tagged
+   with that athlos only, merges and deletes the athlos's delta file, and prints which design sections and
+   user documents must follow (§6 steps 3–4), which the architect writes in the same commit.
+3. **Landed whatever the stage.** A requirement with no marker is landed even in a specification that is still
+   `accepted` because other athloses have not landed; a later change to it is `MODIFIED` under the new athlos's
+   tag, in place while the specification is not `landed`, in a delta after.
+4. **No merge request before landing.** `akmon tool spec pack <athlos>` — the entry of the review before a
+   carry or a pull request (§6.2) — refuses a branch whose athlos still holds a marker or a delta file, naming
+   `spec land <athlos>` as the fix; this is the practice's "archive before the PR": the target branch never
+   receives a delta as if it were the contract.
+5. **Git is the archive.** The landing commit names the athlos; the delta as reviewed is the parent of that
+   commit, so no `changes/archive/` folder and no date are kept.
+
+This replaces "when the last athlos of a specification is done, the architect lands it": with parallel job
+worktrees (ADR 0034) a specification-wide landing leaves every delta open until the slowest athlos ends, and
+the branches diverge on the contract for that long.
+
+### 6.2 Parallel changes meet at the merge — the three texts (D-A89-PACK (a))
+
+Two athloses may land into one specification. There is no landing lock: the second landing over an already
+landed text shows up as a git conflict in the specification, resolved against both athloses' requirements and
+tests; a contradiction that cannot be reconciled is the owner's decision, and in an autonomous run it is
+flagged on the pull request. An overlap in meaning without a textual conflict is the external review's — a
+person or another agent, never the implementing one (ADR 0024's second opinion). `akmon tool spec pack <athlos>`
+builds what that review reads, and review-flow names it:
+
+- **The target is merged in first.** When the target branch's head is not an ancestor of the job branch's
+  head, the pack asks to merge it; otherwise the review reads the specification against a stale target.
+- **Three texts:** the specification at the merge base, the specification and the delta at the parent of the
+  last landing commit (what was reviewed), the landed specification at the head (what the target receives). A
+  commit after the landing commit that touches the contract is a finding, fixed forward (§6.1 item 1).
+- **Against the target:** a `MODIFIED` or `REMOVED` quote that differs from the target's text, and an `ADDED`
+  number the target already holds, are findings.
+
+### 6.3 A large change merges its specification first (D-A89-SPEC-FIRST (a))
+
+A large change (§3.1) carries its design and its `accepted` specification into the target branch **before**
+its implementation athloses, and each athlos branches from it; a medium change keeps its requirements on its
+own job branch. The target then holds a contract the owner checked — first the accepted specification, then
+each athlos's landed requirements — and never a requirement that was neither accepted nor built.
+
+### 6.4 The implement stage starts clean (D-A89-FRESH-SESSION (a))
+
+The accepted specification is committed before stage 3, as a checkpoint, and the implementation starts in a
+fresh session in its job worktree, from the brief ([sessions-and-checkpoints](sessions-and-checkpoints.md) §3.7)
+— never in the session that discussed the specification, whose rejected options would leak into the code.
+`pipelines/spec-flow.md` carries it as one line of stage 3.
 
 ## 7. The check
 
@@ -223,6 +289,22 @@ A program reads every specification the project's record names and fails when:
 - an `ADDED` requirement of a new specification names no ground (§4);
 - *listed, not failed:* a requirement whose `unit` references span more than one test module;
 - a verification kind states no criterion, or names a kind the project's profile gives no tool for (§4.0).
+
+Added from the practice (§13):
+
+- **The drift of landed tests** (D-A89-DRIFT (a)): `spec check --base <ref>` (`<ref>` defaults to the merge
+  base with the target branch) fails when a test that a landed requirement's scenario names was changed or
+  deleted since `<ref>`, while no requirement tagged with the branch's athlos marks that requirement `MODIFIED`
+  or `REMOVED`. A Python test is compared by its function's source (`ast`), so an edit to a neighbour in the
+  same file is not drift; any other test by its file. Without it, a "small" fix can rewrite an accepted
+  contract silently: the test still passes, because it was changed to pass.
+- **The ground runs ahead of nothing** (D-A89-GROUND-STAGE (a)): an `accepted` or `landed` specification whose
+  ground names an ADR block that is not accepted is a finding — a specification is never ahead of the decision
+  it rests on.
+- **The landing commit is last** (D-A89-LAND-LAST (a)): `spec pack <athlos>` fails a branch whose athlos's
+  requirements keep a marker or whose delta file remains, and a commit after the last landing commit that
+  touches the contract (§6.1 item 1); each finding names the fix forward — mark the change under the athlos's
+  tag and run `spec land <athlos>` again — never a rewrite of history.
 
 **Where no plans exist** — CI, a fresh clone — the rules that read plans are skipped, and the check says so in one
 line (D-A89-NOPLANS (a)); it finds the plans through the shared ergon root, so a job worktree reads the main
@@ -293,6 +375,14 @@ contract is the grammar and its check, which §4 and §7 give here.
 | **D-SPEC-VERIFY-KINDS** | (a) the kinds `perf`, `proof`, `ub`, `fault` and `mutation`, each with its criterion; the profile names the tool; scale and risk decide when one is required; `mutation` first, after A91.3 | §4.0, §7, A89.3 |
 | **D-SPEC-TEST-MODULE** | (a) the `unit` tests of one requirement live in one module; the check lists a requirement whose tests span modules and does not fail it; `twin`, `conf` and `live` are not counted | §4, §7, A89.3 |
 | **D-A89-SCALE** | (a) the scale table as written: the signals are the athloses, a public contract, a rule for other work, the owner's decisions and an unchecked assumption — not the size of the diff | ADR 0034/D17, §3.1 |
+| **D-A89-LAND-UNIT** | (a) a piece of work writes a delta; it lands per athlos as the job branch's last commit touching the contract, after the athlos's review and before the carry or the pull request; a requirement without a marker is landed whatever the stage. Amends D-A89-ARCHIVE's "when the last athlos is done" | ADR 0023/D08, §6, §6.1 |
+| **D-A89-LAND-LAST** | (a) with the owner's rule: `spec pack` fails an unlanded athlos and a change to the contract after its landing; it is fixed forward — a marker under the athlos's tag and a new landing — never by rewriting history | ADR 0023/D08, §6.1, §7 |
+| **D-A89-PACK** | (a) the review of a branch that changes a specification reads three texts, with the target merged in first and its findings against the target | ADR 0023/D08, §6.2 |
+| **D-A89-SPEC-FIRST** | (a) a large change carries its accepted specification into the target before its implementation athloses | ADR 0023/D08, §6.3 |
+| **D-A89-DRIFT** | (a) `spec check --base` fails a landed scenario's test changed with no marker under the branch's athlos; a Python test compared by its function's source, any other by its file | ADR 0023/D08, §7 |
+| **D-A89-GROUND-STAGE** | (a) a ground on an ADR block that is not accepted fails under an accepted or landed specification | ADR 0023/D08, §7 |
+| **D-A89-FRESH-SESSION** | (a) the accepted specification is committed first; the implement stage starts in a fresh session from the brief | §6.4 |
+| **D-A89-RENAMED** | (a) no `RENAMED` marker: a rename is `MODIFIED` quoting the old title | ADR 0023/D08, §4 |
 
 ## 11. Open
 
@@ -300,6 +390,35 @@ None.
 
 ## 12. Resume point
 
-**Written:** this design; the [specification](spec-notation.spec.md). **Built:** A89.1, the check. **Next:** the
-specification's requirements for §4.1, §4.2 and the ground and `show --test` rules, then the move of every
-specification to `docs/specs/` after the trunk's open job branches are carried. A89.2 the carriers — the pipeline, the roles' stages, `show`, `land`, the skill and `park`'s gate (R6).
+**Written:** this design; the [specification](../../specs/work-orchestration/spec-notation.spec.md), with R10–R13 for §6.1–§6.4 and §7's
+additions; ADR 0023/D08 amended. **Built:** A89.1, the check; every specification moved to `docs/specs/` (R7.2).
+**Next:** A89.2 the carriers — the pipeline with §6.3 and §6.4, the roles' stages, `show`, `land <athlos>`, the
+skill and `park`'s gate (R6); A89.3 the default home, the delta file and the trace (R7.1, R7.3, R8, R9); A89.4
+the change between branches — landing order, `pack`, drift and the ground's stage (R10–R13).
+
+## 13. Review of the sources — the practice against this design
+
+Two sources were read against §3–§7: a public guide to OpenSpec's workflow
+([Habr, "What is OpenSpec"](https://habr.com/ru/companies/haulmont/articles/1085536/)), and the practice of
+running this cycle on tracker-driven tasks, where a task's delta lands before its merge request. What each
+brings, and where it goes here:
+
+| The practice | Here | Status |
+|---|---|---|
+| a change's delta specs are written against the main specs and become them before the merge request (*sync*, *archive*) | §6.1, per athlos, the job branch's last own commit | decided, D-A89-LAND-UNIT |
+| no PR before the change is synced and archived | §6.1 item 4; its check §7 | decided, D-A89-LAND-LAST |
+| the artifacts are reviewed in order — proposal, specs, design, tasks — before any code | stage 2, review-flow over the specification and the ADR blocks | already held |
+| the accepted artifacts are committed as a checkpoint; the implementation runs in a fresh session and its own worktree, so the propose discussion does not leak into it | the job worktree (ADR 0029/D09) and the brief (ADR 0034/D14); the fresh session, §6.4 | decided, D-A89-FRESH-SESSION (§6.4) |
+| the task list carries guardrail tasks — unit and integration tests, linters, architecture tests, coverage, mutation testing | the verification kinds (§4.0), the language profile's checks, the pre-commit gate | already held; `mutation` after A91.3 |
+| the code is reviewed by another agent than the one that wrote it | the second opinion (ADR 0024) | already held |
+| recurring corrections at the propose stage are written into the agents' instructions | the learning run | already held |
+| a rename is its own marker, `RENAMED` | `MODIFIED` quoting the old title | decided, D-A89-RENAMED |
+| parallel changes meet at the merge; the review reads the specification against the target | §6.2 | decided, D-A89-PACK |
+| a large change's accepted specification reaches the target before its implementation | §6.3 | decided, D-A89-SPEC-FIRST |
+| a test of a landed scenario changes only with a delta | §7, `--base` | decided, D-A89-DRIFT |
+| a specification waits for its ADR grounds | §7 | decided, D-A89-GROUND-STAGE |
+| a non-functional requirement is measurable — a bar, not an adjective | `perf` with its criterion (§4.0) | already held |
+
+**Not taken:** OpenSpec's `openspec/` tree and `changes/archive/<date>-<id>/` folders (ADR 0023/D08: git is the
+archive, and no date indexes a file); its CLI (§8 option (d)); a proposal file — the task row and the ergon's
+plan carry the intent.

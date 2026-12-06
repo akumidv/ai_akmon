@@ -1,6 +1,6 @@
 # Specification — lemnos, the general repository
 
-> **Stage: accepted.** Design: [lemnos](lemnos.md) · [ADR 0035](../adr/0035-lemnos-the-general-repository.md). Notation: [ADR 0023/D08](../adr/0023-project-documents-layout.md).
+> **Stage: accepted.** Design: [lemnos](../design/lemnos.md) · [ADR 0035](../adr/0035-lemnos-the-general-repository.md). Notation: [ADR 0023/D08](../adr/0023-project-documents-layout.md).
 > Every `unit` test has its node twin (ADR 0020).
 
 ### R1 — The archetype changes what `init` does · ADDED · A51.1
