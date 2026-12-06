@@ -1336,3 +1336,86 @@ test("the scanner keeps every word after api, options included", () => {
   const [action] = gitInvocations("gh repo sync o/r", "/s");
   assert.deepEqual([action.subcommand, [...action.arguments]], ["repo sync", ["o/r"]]);
 });
+
+// --------------------------------------------------------------------------------------
+// The record's [git] default_branch widens the guard's default branches (C241)
+// --------------------------------------------------------------------------------------
+
+/**
+ * A project root with an `AGENTS.md` and a record holding `record` (`null`: no record file).
+ * @param {string | null} record
+ * @returns {string}
+ */
+function recordedProject(record) {
+  const root = tempDir("akmon-default-branch-");
+  fs.writeFileSync(posix.join(root, "AGENTS.md"), "x\n");
+  fs.mkdirSync(posix.join(root, "_aitna"));
+  if (record === null) {
+    fs.writeFileSync(posix.join(root, ".aitna-root"), "_aitna\n");
+  } else {
+    fs.writeFileSync(posix.join(root, "_aitna", ".akmon.toml"), record);
+  }
+  return root;
+}
+
+/**
+ * The guard at `project`, as an `actor`, in a linked worktree on `branch`.
+ * @param {string} project
+ * @param {string} command
+ * @param {string} branch
+ * @param {import("../common/access_matrix.mjs").Actor} actor
+ */
+const recordedGuard = (project, command, branch, actor) =>
+  gitCommitGuardResult(data, command, {
+    directory: project,
+    permissionMode: "default",
+    actor,
+    repositoryAt: () => ({ linked: true, branch }),
+  });
+
+const DEVELOP_RECORD = '[git]\ndefault_branch = "develop"\n';
+
+test("a recorded default branch is guarded like main and is a default pull request base", () => {
+  const project = recordedProject(DEVELOP_RECORD);
+  const commit = recordedGuard(project, "git commit -m x", "develop", "developer");
+  assert.equal(commit?.permissionDecision, "ask");
+  assert.match(String(commit?.permissionReason), /\(on 'develop'\)/);
+  assert.notEqual(recordedGuard(project, "git commit -m x", "main", "developer"), null);
+  assert.equal(recordedGuard(project, "git commit -m x", "feat", "developer"), null);
+  assert.equal(recordedGuard(project, "gh pr create --base develop", "feat", "autonomous"), null);
+  assert.equal(recordedGuard(project, "gh pr create --base main", "feat", "autonomous"), null);
+  assert.equal(recordedGuard(project, "gh pr create --base staging", "feat", "autonomous")?.permissionDecision, "deny");
+});
+
+test("without a recorded default branch the guard answers as before", () => {
+  for (const record of [null, "", "[git]\n", '[git]\ndefault_branch = ""\n', "[test]\nrunner = 'x'\n"]) {
+    const project = recordedProject(record);
+    assert.equal(recordedGuard(project, "git commit -m x", "develop", "developer"), null);
+    assert.notEqual(recordedGuard(project, "git commit -m x", "main", "developer"), null);
+    assert.equal(
+      recordedGuard(project, "gh pr create --base develop", "feat", "autonomous")?.permissionDecision,
+      "deny",
+    );
+  }
+});
+
+test("a default branch that is not a string falls back to the built-in list", () => {
+  for (const record of ["[git]\ndefault_branch = 7\n", "[git]\ndefault_branch = ['develop']\n", "git = 'develop'\n"]) {
+    const project = recordedProject(record);
+    assert.equal(recordedGuard(project, "git commit -m x", "develop", "developer"), null);
+    assert.notEqual(recordedGuard(project, "git commit -m x", "main", "developer"), null);
+    assert.equal(
+      recordedGuard(project, "gh pr create --base develop", "feat", "autonomous")?.permissionDecision,
+      "deny",
+    );
+  }
+});
+
+test("a malformed record or a directory outside any project keeps the built-in list", () => {
+  const malformed = recordedProject("[git\ndefault_branch = = =\n\0");
+  assert.notEqual(recordedGuard(malformed, "git commit -m x", "main", "developer"), null);
+  assert.equal(recordedGuard(malformed, "git commit -m x", "develop", "developer"), null);
+  const missing = posix.join(recordedProject(null), "missing");
+  assert.notEqual(recordedGuard(missing, "git commit -m x", "main", "developer"), null);
+  assert.equal(recordedGuard(missing, "git commit -m x", "develop", "developer"), null);
+});

@@ -48,6 +48,7 @@ from common.project_root import (  # noqa: E402
     local_root,
     locate_project_root,
 )
+from common.record import recorded_table  # noqa: E402
 
 
 def akmon_runtime_root(project_root: Path) -> Path:
@@ -1045,25 +1046,62 @@ def repository_facts(directory: str) -> RepositoryFacts | None:
     return RepositoryFacts(linked=git_dir != common_dir, branch=(branch or "").strip())
 
 
+def _recorded_default_branch(directory: str | None) -> str | None:
+    """The ``[git] default_branch`` the project record at ``directory`` names, or ``None``.
+
+    ``None`` when there is no directory or project root, no record, table or key, or the value is not a
+    non-empty string: the guard then keeps its built-in default branches, as it does when the record cannot
+    be read at all.
+    """
+    if not directory:
+        return None
+    try:
+        root = locate_project_root(Path(directory))
+        if root is None:
+            return None
+        value = recorded_table(root, "git").get("default_branch")
+    except (OSError, ValueError, RuntimeError):
+        return None
+    return value if isinstance(value, str) and value else None
+
+
 class _Access:
     """What one actor may do: the matrix row, and the texts that say so (ADR 0031/D07).
 
     Built once per guard call from ``common/access_matrix.json`` and ``hook_core.json``.
     """
 
-    def __init__(self, actor: access_matrix.Actor, run_branch: str | None = None) -> None:
+    def __init__(self, actor: access_matrix.Actor, run_branch: str | None = None, directory: str | None = None) -> None:
         self.actor = access_matrix.Actor(actor)  # a plain string is read as the value it spells
         self.run_branch = run_branch
         self.texts = _hook_core_data()
         self._matrix = access_matrix.read_data()
         # The branches this actor is kept off as it is off the default branch: the default and its protected ones.
         self._protected = access_matrix.protected_branches(self._matrix, self.actor)
+        # The project the command starts in: its record may name one more default branch, read once on first use.
+        self._directory = directory
+        self._default_names: tuple[str, ...] | None = None
+
+    def _default_branch_names(self) -> tuple[str, ...]:
+        """The default branches: ``git_default_branches`` plus the record's ``[git] default_branch``.
+
+        The record only widens the list, never replaces it. An absent, unreadable or malformed record, a
+        missing or empty key, a value that is not a string and a directory with no project root leave the
+        built-in list as it is. The record is read at most once, the first time a branch is asked about.
+        """
+        if self._default_names is None:
+            names = tuple(self.texts["git_default_branches"])
+            recorded = _recorded_default_branch(self._directory)
+            self._default_names = names if recorded is None or recorded in names else (*names, recorded)
+        return self._default_names
+
+    def names_default_branch(self, branch: str) -> bool:
+        """Whether ``branch`` is one of the default branches by name (a pull request into it is the usual one)."""
+        return branch in self._default_branch_names()
 
     def is_default_branch(self, branch: str) -> bool:
         """Whether ``branch`` is a default branch or one the actor is kept off like it (``develop``, ``release/*``)."""
-        return branch in self.texts["git_default_branches"] or access_matrix.is_protected_branch(
-            self._protected, branch
-        )
+        return self.names_default_branch(branch) or access_matrix.is_protected_branch(self._protected, branch)
 
     def is_own_branch(self, branch: str) -> bool:
         """Whether ``branch`` is one the actor may write: for an autonomous run, its own run branch."""
@@ -1520,7 +1558,7 @@ def _forge_decision(invocation: GitInvocation, access: _Access) -> HookResult | 
     if action_class is None:
         return None
     base = _pull_request_base(invocation, data) if action_class == "pr_create" else None
-    if base is not None and base not in data["git_default_branches"]:
+    if base is not None and not access.names_default_branch(base):
         action_class = "pr_create_other_base"
     values = {"program": invocation.program, "subcommand": invocation.subcommand, "base": f"'{base}'"}
     return access.result(action_class, values)
@@ -1645,7 +1683,7 @@ def commit_guard_decision(
     invocations = git_invocations(command, start, home_directory=_home_directory())
     if trailer and any(invocation.program in _FORGE_PROGRAMS for invocation in invocations):
         return _ai_trailer_floor(run.actor)
-    access = _Access(run.actor, run.run_branch)
+    access = _Access(run.actor, run.run_branch, start)
     for invocation in invocations:
         decision = _invocation_decision(invocation, access, repository_at)
         if decision is not None:

@@ -84,6 +84,7 @@ import {
   decodeUtf8,
   exceptionClassName,
 } from "../common/pyvalue.mjs";
+import { recordedTable } from "../common/record.mjs";
 import { codePointSort } from "../common/sort.mjs";
 import {
   ACTORS,
@@ -1513,22 +1514,77 @@ export function guardCrashDenyDocument(data) {
   return hookForm(new Map([["hookSpecificOutput", output]]));
 }
 
+/**
+ * The `[git] default_branch` the project record at `directory` names, or `null`.
+ *
+ * `null` when there is no directory or project root, no record, table or key, or the value is not a
+ * non-empty string: the guard then keeps its built-in default branches, as it does when the record
+ * cannot be read at all.
+ * @param {string | null} directory
+ * @returns {string | null}
+ */
+function _recordedDefaultBranch(directory) {
+  if (directory === null || directory === "") {
+    return null;
+  }
+  try {
+    const root = locateProjectRoot(directory);
+    if (root === null) {
+      return null;
+    }
+    const value = dictGet(recordedTable(root, "git"), "default_branch");
+    return typeof value === "string" && value !== "" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 class _Access {
   /**
    * @param {HookData} data
    * @param {Actor} actor
    * @param {string | null} [runBranch] the branch an autonomous run owns (`AKMON_RUN_BRANCH`), if one is named
+   * @param {string | null} [directory] where the command starts: the project there may record one more default branch
    */
-  constructor(data, actor, runBranch = null) {
+  constructor(data, actor, runBranch = null, directory = null) {
     this.actor = actor;
     this.runBranch = runBranch;
     this.texts = data.core;
     this.matrix = data.accessMatrix;
     // The branches this actor is kept off as it is off the default branch: the default branches and its protected ones.
     /** @type {readonly string[]} */
-    this.defaultBranchNames = _core(data, "git_default_branches");
+    this.builtinDefaultNames = _core(data, "git_default_branches");
     /** @type {readonly string[]} */
     this.protectedNames = protectedBranches(this.matrix, actor);
+    this.directory = directory;
+    /** @type {readonly string[] | null} */
+    this.defaultNames = null;
+  }
+
+  /**
+   * The default branches: `git_default_branches` plus the record's `[git] default_branch`. The record
+   * only widens the list, never replaces it; anything it cannot say leaves the built-in list as it is. It
+   * is read at most once, the first time a branch is asked about.
+   * @returns {readonly string[]}
+   */
+  defaultBranchNames() {
+    if (this.defaultNames === null) {
+      const recorded = _recordedDefaultBranch(this.directory);
+      this.defaultNames =
+        recorded === null || this.builtinDefaultNames.includes(recorded)
+          ? this.builtinDefaultNames
+          : [...this.builtinDefaultNames, recorded];
+    }
+    return this.defaultNames;
+  }
+
+  /**
+   * Whether `branch` is one of the default branches by name (a pull request into it is the usual one).
+   * @param {string} branch
+   * @returns {boolean}
+   */
+  namesDefaultBranch(branch) {
+    return this.defaultBranchNames().includes(branch);
   }
 
   /**
@@ -1537,7 +1593,7 @@ class _Access {
    * @returns {boolean}
    */
   isDefaultBranch(branch) {
-    return this.defaultBranchNames.includes(branch) || isProtectedBranch(this.protectedNames, branch);
+    return this.namesDefaultBranch(branch) || isProtectedBranch(this.protectedNames, branch);
   }
 
   /**
@@ -2247,7 +2303,7 @@ function _forgeDecision(data, invocation, access) {
     return null;
   }
   const base = actionClass === "pr_create" ? _pullRequestBase(data, invocation) : null;
-  if (base !== null && !_core(data, "git_default_branches").includes(base)) {
+  if (base !== null && !access.namesDefaultBranch(base)) {
     actionClass = "pr_create_other_base";
   }
   return access.result(actionClass, {
@@ -2362,7 +2418,7 @@ export function gitCommitGuardResult(
   if (trailer && invocations.some((invocation) => _FORGE_PROGRAMS.includes(invocation.program))) {
     return _aiTrailerFloor(data, actor);
   }
-  const access = new _Access(data, actor, runBranch);
+  const access = new _Access(data, actor, runBranch, start);
   for (const invocation of invocations) {
     const decision = _invocationDecision(data, invocation, access, lookup);
     if (decision !== null) {

@@ -314,6 +314,9 @@ runner = "poetry run pytest"       # optional — the test env pinned at attach 
 
 [check]                            # what `akmon check` runs — the project's own commands
 ruff = "poetry run ruff check {files}"
+
+[git]
+default_branch = "develop"         # optional — the project's default branch, read by the guard hooks and by `spec`
 ```
 
 `[check]` names the project's checks — its linter, its type checker, anything it runs — and
@@ -322,6 +325,10 @@ under `--changed`, the changed files. `akmon init` writes it once: the project's
 flake8, pylint or mypy when it is configured for them, otherwise — offered, `--checks` to decide —
 ruff with akmon's Python rules through a standard `extend` of `profiles/ruff.toml` in the
 project's ruff configuration. Edit it freely afterwards; a realign never rewrites it.
+
+`[git] default_branch` is the project's default branch. The commit/push guard hooks add it to
+`main` and `master` (it only widens what they protect, never narrows it); `spec` takes it as the
+default target. A missing, empty or non-string value leaves the hooks on `main` and `master`.
 
 `akmon_version` comes from `git describe --tags`: **the tag is the anchor**. Describe appends
 `-N-gSHA` on its own when the submodule sits *between* tags, so the commit hash rides along only

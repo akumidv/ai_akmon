@@ -1607,3 +1607,101 @@ def test_a_hook_core_data_file_error_propagates_uncaught(monkeypatch):
     monkeypatch.setattr(common_jsondata, "read", broken)
     with pytest.raises(common_jsondata.DataFileError, match="missing"):
         privilege_escalation_guard_result("sudo x")
+
+
+# --------------------------------------------------------------------------------------
+# The record's [git] default_branch widens the guard's default branches (C241)
+# --------------------------------------------------------------------------------------
+
+
+def _project(tmp_path, record):
+    """A project root (``AGENTS.md`` and a record) whose record text is ``record`` (``None``: no record file)."""
+    (tmp_path / "AGENTS.md").write_text("x\n", encoding="utf-8")
+    (tmp_path / "_aitna").mkdir()
+    if record is None:
+        (tmp_path / ".aitna-root").write_text("_aitna\n", encoding="utf-8")
+    else:
+        (tmp_path / "_aitna" / ".akmon.toml").write_text(record, encoding="utf-8")
+    return str(tmp_path)
+
+
+def _in_worktree_on(branch):
+    return lambda _directory: hook_core.RepositoryFacts(linked=True, branch=branch)
+
+
+def _recorded_commit(project, branch, record_actor="developer"):
+    facts = hook_core.RunFacts(directory=project, permission_mode="default", actor=record_actor)
+    return commit_guard_decision("git commit -m x", facts, _in_worktree_on(branch))
+
+
+def _recorded_pull_request(project, command="gh pr create --base develop"):
+    facts = hook_core.RunFacts(directory=project, permission_mode="default", actor="autonomous")
+    return commit_guard_decision(command, facts, _lookup)
+
+
+_DEVELOP_RECORD = '[git]\ndefault_branch = "develop"\n'
+
+
+def test_a_recorded_default_branch_is_guarded_like_main(tmp_path):
+    project = _project(tmp_path, _DEVELOP_RECORD)
+    result = _recorded_commit(project, "develop")
+    assert result is not None
+    assert result.permission_decision == "ask"
+    assert "(on 'develop')" in result.permission_reason
+    assert _recorded_commit(project, "main") is not None  # the record widens the list, main stays in it
+    assert _recorded_commit(project, "feat") is None
+
+
+def test_a_recorded_default_branch_is_a_default_pull_request_base(tmp_path):
+    project = _project(tmp_path, _DEVELOP_RECORD)
+    assert _recorded_pull_request(project) is None
+    other = _recorded_pull_request(project, "gh pr create --base staging")
+    assert other is not None
+    assert other.permission_decision == "deny"
+    assert _recorded_pull_request(project, "gh pr create --base main") is None
+
+
+@pytest.mark.parametrize("record", [None, "", "[git]\n", '[git]\ndefault_branch = ""\n', "[test]\nrunner = 'x'\n"])
+def test_without_a_recorded_default_branch_the_guard_answers_as_before(tmp_path, record):
+    project = _project(tmp_path, record)
+    assert _recorded_commit(project, "develop") is None
+    assert _recorded_commit(project, "main") is not None
+    denied = _recorded_pull_request(project)
+    assert denied is not None
+    assert denied.permission_decision == "deny"
+
+
+@pytest.mark.parametrize(
+    "record", ["[git]\ndefault_branch = 7\n", "[git]\ndefault_branch = ['develop']\n", "git = 'develop'\n"]
+)
+def test_a_default_branch_that_is_not_a_string_falls_back_to_the_built_in_list(tmp_path, record):
+    project = _project(tmp_path, record)
+    assert _recorded_commit(project, "develop") is None
+    assert _recorded_commit(project, "main") is not None
+    assert _recorded_pull_request(project) is not None
+
+
+def test_a_malformed_record_neither_crashes_the_guard_nor_loosens_it(tmp_path):
+    project = _project(tmp_path, "[git\ndefault_branch = = =\n\x00")
+    assert _recorded_commit(project, "main") is not None
+    assert _recorded_commit(project, "develop") is None
+
+
+def test_a_directory_outside_any_project_keeps_the_built_in_list(tmp_path):
+    assert _recorded_commit(str(tmp_path / "missing"), "main") is not None
+    assert _recorded_commit(str(tmp_path / "missing"), "develop") is None
+
+
+def test_the_record_is_read_once_per_guard_call(tmp_path, monkeypatch):
+    project = _project(tmp_path, _DEVELOP_RECORD)
+    reads = []
+    real = hook_core.recorded_table
+    monkeypatch.setattr(hook_core, "recorded_table", lambda root, name: reads.append(name) or real(root, name))
+    facts = hook_core.RunFacts(directory=project, permission_mode="default", actor="autonomous")
+    commit_guard_decision(
+        "git commit -m x && git commit -m y && gh pr create --base develop", facts, _in_worktree_on("feat")
+    )
+    assert reads == ["git"]
+    reads.clear()
+    commit_guard_decision("git status", facts, _in_worktree_on("feat"))
+    assert reads == []  # a command that asks no branch question does not read the record

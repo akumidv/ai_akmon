@@ -1,0 +1,29 @@
+# C241: a pull request into the record's [git] default_branch is a pull request into the default branch,
+# which an autonomous run may open (any other base is denied).
+id = "hooks/git-commit-guard-recorded-default-branch-pr-base-silent"
+ecosystem = "shared"
+kind = "hook"
+covers = ["hook:git-commit-guard"]
+
+[fixture]
+branch = "feat"
+files = { "_aitna/.akmon.toml" = "mount = \"package\"\necosystem = \"{{ecosystem}}\"\nakmon_version = \"{{version}}\"\n\n[git]\ndefault_branch = \"trunk\"\n" }
+
+[env]
+AKMON_ACTOR = "autonomous"
+
+[run]
+script = "git-commit-guard"
+
+[run.payload]
+hook_event_name = "PreToolUse"
+tool_name = "Bash"
+session_id = "sess-gcm-db-2"
+permission_mode = "default"
+cwd = "{{root}}"
+tool_input = { command = "gh pr create --base trunk --fill" }
+
+[expected]
+exit = 0
+stderr = "akmon hook: a shell call may mutate the filesystem, but the path-keyed advisories cannot classify this route; hook-process stderr diagnostic only — role-on-code, analysis-guard and the path-keyed reminders receive no inferred target\n"
+stdout = ""
