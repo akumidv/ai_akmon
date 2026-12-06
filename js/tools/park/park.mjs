@@ -4220,8 +4220,9 @@ function _athlosToWrite(ergon, plan, number, texts, cwd) {
  * Write an athlos's own file: create it from the plan's athlos line, then add its steps.
  *
  * Everything that can be refused is checked before the lease is taken or a file is touched. The
- * first write into an athlos's folder takes its lease, so two sessions never write one file. The plan's
- * shared-path warnings go to stderr.
+ * first write into an athlos's folder takes its lease, so two sessions never write one file. A write
+ * that marks the athlos done releases the lease it took, since a done athlos holds nothing (C238). The
+ * plan's shared-path warnings go to stderr.
  * @param {ParsedArgs} args
  * @param {Run} run
  * @throws {ParkError} the ergon has no plan, the plan has no usable line for the athlos, or the athlos is held
@@ -4241,7 +4242,11 @@ function _writeAthlos(args, run) {
     ...doc.steps,
     ..._listOf(args, "step").map((text) => /** @type {[string, boolean]} */ ([text, false])),
   ];
-  writeAthlosDoc(folder, { header: doc.header, steps, done: doc.done || _switchOf(args, "done") }, texts);
+  const done = _switchOf(args, "done");
+  writeAthlosDoc(folder, { header: doc.header, steps, done: doc.done || done }, texts);
+  if (done) {
+    releaseLease(folder); // a done athlos holds nothing: the write's own lease goes with it
+  }
   _print(_displayPath(folder, root));
   for (const warning of sharedPathWarnings(plan, texts)) {
     process.stderr.write(`${warning}\n`);

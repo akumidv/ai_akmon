@@ -1855,6 +1855,17 @@ test("the athlos command creates an athlos's file from the plan's line and holds
     ["one", "two", "three"],
   );
   assert.equal(again.done, true);
+  assert.equal(readLease(folder, TEXTS), null); // a done athlos holds nothing: --done releases the lease (C238)
+});
+
+test("athlos --done into an athlos another session holds is refused and keeps that session's lease", () => {
+  const root = project();
+  const folder = path.join(ergonWithPlan(root), "1");
+  run(["athlos", "C1", "--number", "1", "--step", "one", ...CLAUDE, "--root", root]);
+  const refused = run(["athlos", "C1", "--number", "1", "--done", ...CODEX, "--root", root]);
+  assert.equal(refused.code, 1);
+  assert.equal(parseAthlosDoc(readUtf8(path.join(folder, "ATHLOS.md")), "ATHLOS.md", TEXTS).done, false);
+  assert.equal(readLease(folder, TEXTS)?.holder.sessionId, "s1");
 });
 
 test("the athlos command is refused into an athlos another session holds, and for an athlos the plan lacks", () => {

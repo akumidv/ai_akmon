@@ -2679,8 +2679,9 @@ def _write_athlos(run: _Run, args: argparse.Namespace) -> None:
     Everything that can be refused is checked before the lease is taken or a file is touched. The
     first write into an athlos's folder takes its lease, so two sessions never write one file. The
     file lands in the folder of the athlos's number; a record written in the retired ``jobs/``
-    layout is carried there by this write (ADR 0029 D11, D12). The plan's shared-path warnings go
-    to stderr.
+    layout is carried there by this write (ADR 0029 D11, D12). A write that marks the athlos done
+    releases the lease it took, since a done athlos holds nothing (C238). The plan's shared-path
+    warnings go to stderr.
 
     Raises:
         ParkError: the ergon has no plan, the plan has no usable line for the athlos, or the athlos
@@ -2703,6 +2704,8 @@ def _write_athlos(run: _Run, args: argparse.Namespace) -> None:
     acquire_lease(folder, _holder_of(args, run), texts, context)
     steps = doc.steps + tuple((text, False) for text in _stripped(args.step))
     write_athlos_doc(folder, AthlosDoc(header=doc.header, steps=steps, done=doc.done or args.done), texts)
+    if args.done:
+        release_lease(folder)  # a done athlos holds nothing: the write's own lease goes with it
     print(_display_path(folder, root))
     for warning in shared_path_warnings(plan, texts):
         print(warning, file=sys.stderr)

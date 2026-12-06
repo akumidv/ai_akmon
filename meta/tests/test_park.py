@@ -1583,6 +1583,25 @@ def test_athlos_done_writes_the_marker_once_and_keeps_it(project, capsys):
     assert (folder / "ATHLOS.md").read_text(encoding="utf-8").count("\ndone\n") == 1
 
 
+def test_athlos_done_releases_the_lease_the_write_took(project, capsys):
+    folder = _plan_ergon(project) / "1"
+    _athlos(project, 1, "--step", "only", session="s1")
+    assert (folder / "HOLDER").is_file()  # a plain write takes the lease
+    assert _athlos(project, 1, "--done", session="s1") == 0
+    assert park.read_athlos_doc(folder / "ATHLOS.md", TEXTS).done
+    assert not (folder / "HOLDER").exists()
+
+
+def test_athlos_done_refuses_an_athlos_another_session_holds_and_keeps_its_lease(project, capsys):
+    folder = _plan_ergon(project) / "1"
+    _athlos(project, 1, "--step", "only", session="s1")
+    capsys.readouterr()
+    assert _athlos(project, 1, "--done", session="s2") == 1
+    assert "held" in capsys.readouterr().err
+    assert not park.read_athlos_doc(folder / "ATHLOS.md", TEXTS).done
+    assert park.read_lease(folder, TEXTS).holder.session_id == "s1"
+
+
 def test_a_athlos_the_plan_does_not_name_is_refused(project, capsys):
     _plan_ergon(project)
     assert _athlos(project, 9) == 1
@@ -1939,8 +1958,7 @@ def test_list_shows_the_athlos_of_a_ergon_under_it_with_their_own_states(project
     ergon = _plan_ergon(project)
     _athlos(project, 1, "--step", "write the lease", session="s1")  # held: active
     _make_athlos(ergon, 2, "Athlos file", steps=("later",))  # no lease, no note: not started
-    _athlos(project, 3, "--done", session="s1")
-    park.release_lease(ergon / "3")  # done stays done whoever held it
+    _athlos(project, 3, "--done", session="s1")  # done releases the lease the write took
     lines = _listed(project, capsys)
     assert lines == [
         f"{ERGON_ID} | holders-units | active | - | - | 0 | - | -",  # a held athlos makes its ergon active
