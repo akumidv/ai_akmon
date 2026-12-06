@@ -257,8 +257,13 @@ branches clash and one renumbers, every citation that kept the old number carrie
    `A89.2-spec-carriers — the carriers (pipeline, roles, skill, tool verbs)` — and match by the number.
 6. **Inside its own specification** a bare `R14` or `R14.1` stays valid, and so do lists and ranges in the
    athlos table (`R10–R14`): the file is the context.
-7. **The task key** a number starts with — open as D-TASK-KEY-REF (§11): the record's `<resource>:<key>` (ADR
-   0036/D01) holds a `:`, which no git branch and no Windows file name may carry.
+7. **The task key** a number starts with (D-TASK-KEY-REF (a)): the key of the project's **primary tracker**,
+   named in its record, is written bare — `A89.2-spec-carriers` in akmon, `AI-27.2-fix-login` in a project run
+   from Jira; a key of any other tracker carries its resource, as ADR 0036/D01 names it — `github:135.1-fix-login`,
+   `jira:AI-27`, `local:A94`. In a **name** — a branch, a worktree folder, a delta file — the `:` becomes `_`
+   (`_aitna/github_135.1-fix-login`), since no git branch and no Windows file name may carry a `:`; the resource is
+   a known lowercase word, so the name reads back unambiguously. The key grammar is `[A-Z]\d+`, `_T\d+`,
+   `[A-Z][A-Z0-9_]*-\d+` or the digits of an issue number, optionally behind `<resource>:` or `<resource>_`.
 
 ## 5. The link to the plan, the athlos, the brief and the report
 
@@ -497,12 +502,13 @@ contract is the grammar and its check, which §4 and §7 give here.
 | **D-A89-REMOVED-STEPS** | (a) `land --apply` deletes a removed requirement's steps from the athlos files through `park` | §6.1 |
 | **D-A89-REQUIRE-GROUND** | (a) `[spec] require_ground = false` turns a missing ground into a warning, never into silence | §7 |
 | **D-A89-REQ-ID** | (a) V4: a requirement and an athlos have a number, a short name and a title, and are cited in one form everywhere, `<number>-<name>`; a requirement's citation is checked against its heading; tools match the number | ADR 0023/D08, §4, §4.3 |
+| **D-TASK-KEY-REF** | (a) the primary tracker's keys bare, another tracker's behind `<resource>:`; `:` becomes `_` in a name | ADR 0036/D01, §4.3 rule 7 |
 | **D-A89-REQ-ID-ADJUST** | (a) one token `<number>[.<sub>]-<name>`, the number first and whole, in the definition, steps, citations, branches and folders; the name checked in citations and steps, resolved by the longest known name; code, examples and archives out of scope; `spec rename`; branches matched by number | ADR 0023/D08, ADR 0028/D04, §4.3, §5.1 |
 | **D-A89-LAND-GROUND** | (a) landing keeps an `ADDED` requirement's ground as `· ground <decision>`; it is not a marker | ADR 0023/D08, §4, §6 |
 
 ## 11. Open
 
-- **D-TASK-KEY-REF** — how a tracker's key (`github:135`, a Jira `AI-27`) is written in a number, a branch and a file name (§4.3 rule 7).
+None.
 
 ## 12. Resume point
 

@@ -3,7 +3,8 @@
 - **Status:** Accepted for **D01–D07**. The owner answered each code in session under task A94:
   D-TASK-ID (a) with the short key for the project's own repository, D-TASK-RESOURCE (a), D-TASK-LABELS (a),
   D-TASK-CANONICAL (a), D-A94-TRUNK (a), D-A94-GH-CLIENT (a) with adapters registrable from outside,
-  D-A94-STATUS-LABELS (a).
+  D-A94-STATUS-LABELS (a). D01 was amended by D-TASK-KEY-REF (a) under A89: how the id is written inside a
+  number and a name.
 - **Owner:** akuminov@gmail.com
 - **Amends:** [0034/D08](0034-work-orchestration.md) (the label vocabulary of an evaluation row).
 - **Relates:** [decision traces](../design/work-orchestration/decision-traces.md) (`metis`, A88) ·
@@ -29,6 +30,12 @@ A task is named `<resource>:<key>` — `local:A94`, `github:134`. The same id go
 that task writes and into the `artifact` field of every `metis` ask about it; `call_id` and `ask_id` stay the keys of
 one call and one ask. For the project's own repository the key is the tracker's own number, with no owner or
 repository part. A project with several remotes is left open.
+
+*Amended by D-TASK-KEY-REF (a) ([spec notation](../design/work-orchestration/spec-notation.md) §4.3 rule 7): where the
+id is written as part of a number — an athlos, a citation, a branch, a folder — the keys of the project's primary
+tracker, named in its record, are written bare, and another tracker's carry `<resource>:`; in a branch, folder or
+file name the `:` becomes `_` (`_aitna/github_135.1-fix-login`). Data — an evaluation row, a `metis` ask — keeps
+the full `<resource>:<key>`.*
 
 ### D02 — The project declares its trackers in `.akmon.toml`
 
