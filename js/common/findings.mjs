@@ -78,11 +78,14 @@ export function severities(data = null) {
 }
 
 // A sentence terminator followed by more text — the mechanical half of "one sentence".
-// The uppercase lookahead catches the compact but still multi-sentence `Do this.Then that.`
-// form without rejecting dots inside ordinary paths such as `meta/CONCEPT.md`. `\s` and `\S` are
+// The lookahead catches the compact but still multi-sentence `Do this.Then that.` form: a dot
+// followed by a capitalized word that ends the text or meets a space, a punctuation mark or a
+// closing terminator. A dot inside a path is not one: `meta/CONCEPT.md`, `x.A9.1.delta.spec.md` or
+// `x.Readme.md` — the word after it runs on into a digit, a capital or another part (C236). `\s` and `\S` are
 // spelled out: the Python twin's are `re.ASCII`, and a JavaScript `\s` also matches U+00A0 and
 // every other Unicode space.
-const _SECOND_SENTENCE_RE = /[.!?](?:[ \t\n\r\f\v]+[^ \t\n\r\f\v]|(?=[A-Z]))/;
+const _SECOND_SENTENCE_RE =
+  /[.!?](?:[ \t\n\r\f\v]+[^ \t\n\r\f\v]|(?=[A-Z][a-z]*(?:[ \t\n\r\f\v,;:!?]|\.(?:[ \t\n\r\f\v]|$)|$)))/;
 
 // `str.splitlines` recognizes more separators than LF/CR. Any one of them would turn the
 // canonical one-record-per-line rendering into multiple apparent findings.

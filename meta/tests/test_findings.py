@@ -237,6 +237,9 @@ def test_a_multi_line_fix_is_rejected(fix):
         "Do this.Then do that.",
         "Do this?Then do that.",
         "Do this!Then do that.",
+        "Do this.Stop.",
+        "Do this.Stop",
+        "Do this.Then, do that.",
     ],
 )
 def test_a_multi_sentence_fix_is_rejected(fix):
@@ -251,6 +254,9 @@ def test_a_multi_sentence_fix_is_rejected(fix):
         "Restore meta/CONCEPT.md from git history.",
         "Add '*.env' and '!*.env.example' to .gitignore.",
         "Set the frontmatter name to demo.",
+        "Rename it trunk.A90.1.delta.spec.md beside trunk.spec.md.",
+        "Land docs/specs/x.A9.1.delta.spec.md with its athlos.",
+        "Rename x.Readme.md and keep foo.MD as it is.",
     ],
 )
 def test_ordinary_one_sentence_fixes_construct(fix):

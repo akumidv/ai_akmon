@@ -162,6 +162,19 @@ test("the validation messages quote with Python's repr", () => {
   });
 });
 
+test("a dot inside a path is not a sentence boundary; a capitalized word after a dot is (C236)", () => {
+  for (const fix of [
+    "Rename it trunk.A90.1.delta.spec.md beside trunk.spec.md.",
+    "Land docs/specs/x.A9.1.delta.spec.md with its athlos.",
+    "Rename x.Readme.md and keep foo.MD as it is.",
+  ]) {
+    assert.equal(finding("warn", { fix }).fix, fix);
+  }
+  for (const fix of ["Do this.Then do that.", "Do this.Stop.", "Do this.Stop", "Do this.Then, do that."]) {
+    assert.throws(() => finding("warn", { fix }), { name: "ValueError" }, fix);
+  }
+});
+
 test("the sentence boundary is ASCII whitespace: a no-break space after a full stop is text", () => {
   const nbsp = String.fromCharCode(0xa0);
   assert.equal(finding("warn", { fix: `Do this.${nbsp}then that` }).fix, `Do this.${nbsp}then that`);

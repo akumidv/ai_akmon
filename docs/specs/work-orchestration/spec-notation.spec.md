@@ -258,8 +258,8 @@ that is not accepted, and SHALL NOT fail it under `proposed` (design §7).
 ground; the check SHALL read `ground` as no marker, and `show --test` and the ground's stage (R13) SHALL read it as
 they read the marker's ground (design §4, §6).
 
-- **R14.1 — landing keeps the ground.** GIVEN `### R2 — … · ADDED (ADR 0034/D17) · A9.1` with every step of
-  `A9.1` done · WHEN `land A9.1 --apply` runs · THEN the line reads `### R2 — … · ground ADR 0034/D17 · A9.1`.
+- **R14.1 — landing keeps the ground.** GIVEN `### R2-keeps-ground — … · ADDED (ADR 0034/D17) · A9.1` with every step of
+  `A9.1` done · WHEN `land A9.1 --apply` runs · THEN the line reads `### R2-keeps-ground — … · ground ADR 0034/D17 · A9.1`.
   Test: `unit meta/tests/test_spec_check.py::test_land_keeps_ground`.
 - **R14.2 — a landed specification with a ground passes.** GIVEN `Stage: landed` and a requirement `· ground
   ADR 0034/D17 · A9.1` · WHEN the check runs · THEN it reports no marker left. Test: `unit
@@ -268,9 +268,43 @@ they read the marker's ground (design §4, §6).
   meta/tests/test_x.py::test_a` · WHEN `show --test meta/tests/test_x.py::test_a` runs · THEN it prints
   `ADR 0034/D17`. Test: `conf meta/conformance/scenarios/tools/spec-show-test-landed.toml`.
 
+### R15 — A requirement and an athlos are one token, number first, the name checked · ADDED (D-A89-REQ-ID (a), D-A89-REQ-ID-ADJUST (a)) · A89.5
+
+A requirement's heading SHALL carry the token `R<n>-<name>`, its name unique within its specification and its
+delta files; a citation and a step SHALL be the token `<number>[.<sub>]-<name>` or the bare number, and the check
+SHALL fail one whose name is not the definition's, resolving a token by the longest known name and skipping code,
+examples and archived records; `spec rename` SHALL rewrite a name everywhere; tools SHALL print a requirement and
+an athlos alike, the token and then the title, and SHALL match by the number only (design §4, §4.3, §5.1).
+
+- **R15.1 — a heading without a name fails.** GIVEN `### R2 — Title · ADDED (ADR 0034/D17) · A9.1` · WHEN the
+  check runs · THEN it fails, its fix naming the form `### R2-<name> — Title`. Test:
+  `unit meta/tests/test_spec_check.py::test_requirement_needs_name`.
+- **R15.2 — a name used twice in one specification fails.** GIVEN `R2-keeps-ground` in `x.spec.md` and
+  `R5-keeps-ground` in `x.A9.1.delta.spec.md` · WHEN the check runs · THEN it fails, naming both. Test:
+  `unit meta/tests/test_spec_check.py::test_requirement_name_unique`.
+- **R15.3 — a citation with the wrong name fails; compounds, code and archives do not.** GIVEN `docs/design/a.md`
+  citing x#R2-old-name, the R2 of `x.spec.md` named `keeps-ground` · WHEN the check runs · THEN it fails at that
+  line, its fix naming `x#R2-keeps-ground`; prose `x#R2-keeps-ground-related`, the same wrong citation inside a code
+  span or a fenced block, and one in an archived review pass; a citation of an unknown specification is a warning.
+  Test: `unit meta/tests/test_spec_check.py::test_citation_name_matches`.
+- **R15.4 — the tools print a requirement and an athlos alike.** GIVEN R15.1's specification with a name and an
+  athlos `A9.1` whose file is named `demo` and whose plan line reads `the demo` · WHEN `show A9.1` runs · THEN its
+  lines carry `A9.1-demo — the demo` and `R2-keeps-ground — Title`. Test:
+  `conf meta/conformance/scenarios/tools/spec-show-names.toml`.
+- **R15.5 — a step's name is checked, a bare step stays valid.** GIVEN the steps `- [x] R2.1-keeps-ground`,
+  `- [x] R2.2` and `- [ ] R2.3-old-name` · WHEN the check runs · THEN the first two match their scenarios and the
+  third fails, naming `R2.3-keeps-ground`. Test: `unit meta/tests/test_spec_check.py::test_step_name_checked`.
+- **R15.6 — `spec rename` rewrites a name everywhere.** GIVEN R2 named `keeps-ground`, cited in a design and
+  written in a step · WHEN `akmon tool spec rename x#R2 holds-ground --apply` runs · THEN the heading, the citation
+  and the step carry `R2-holds-ground`, nothing is committed, and the check passes. Test:
+  `unit meta/tests/test_spec_check.py::test_rename_rewrites_everywhere`.
+- **R15.7 — every requirement of akmon's specifications has its name.** GIVEN `docs/specs/**` · WHEN the check
+  runs · THEN no requirement lacks a name. Test: `unit meta/tests/test_spec_check.py::test_akmon_requirements_named`.
+
 | Athlos | Requirements |
 |---|---|
 | A89.1 the check, shipped, with its twin and its registration | R1–R5 |
 | A89.2 the carriers: the pipeline, the roles, the skill, `show`, `land <athlos>`, `park`'s gate (after A89.1) | R6, R8.7 |
 | A89.3 the home, the delta file and the trace: the move to `docs/specs/`, the delta rules, the ground, `show --test` (after A89.1) | R7, R8.1–R8.6, R9 |
 | A89.4 the change between branches: `pack`, the landing order, the drift of landed tests, the ground's stage, the ground kept at landing (after A89.2) | R10–R14 |
+| A89.5 the short name: in every heading, checked at every reference, printed by the tools; akmon's requirements named (after A89.2, A89.3) | R15 |

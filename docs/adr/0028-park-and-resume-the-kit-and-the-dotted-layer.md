@@ -206,6 +206,10 @@ owner's word; `deferred` keeps its meaning of a deliberate not-now.
 
 *Amended by **D11**: a job run in parallel has the branch `_aitna/<id>-<name>.<n>`.*
 
+*Amended by ADR 0023/D08 (D-A89-REQ-ID-ADJUST (a)): the job branch is the athlos's token, number first —
+`_aitna/<id>.<n>-<name>`, as in `_aitna/A89.2-spec-carriers` — matched by its number only; the old form is still
+read. The move is task C233.*
+
 The agent's own git branches live in the namespace `_aitna/`, and the branch of a piece of work is
 `_aitna/<id>-<name>` — the same string as its kit's folder name. The commit guard still passes any
 non-default branch; the namespace is a convention that the guard's message and the note repeat.

@@ -81,7 +81,10 @@ ADR 0023/D08, with these lines fixed so a program can read them:
 - **Header:** `> **Stage: proposed | accepted | landed.** Design: <link>.` The stage is a decision about the
   whole document — proposed by the architect, accepted with its ADR blocks by the owner, landed at §6 — and it
   is the only state the file holds (§5.2).
-- **Requirement:** `### R<n> — <title> · <marker> · <athloses>`. The marker is `ADDED` — or `ADDED (<its ground>)`,
+- **Requirement:** `### R<n>-<name> — <title> · <marker> · <athloses>`, as in `### R14-keeps-ground — A landed
+  requirement keeps its ground · ADDED (D-A89-LAND-GROUND (a)) · A89.4`. `<name>` is 2–4 lowercase words joined
+  by `-`, the first starting with a letter, unique within the specification (§4.3, D-A89-REQ-ID (a)); the number
+  is what tools match, the name is checked wherever it is written. The marker is `ADDED` — or `ADDED (<its ground>)`,
   naming the decision it comes from — `MODIFIED (<the
   statement it replaces, with its owner>)` or **`REMOVED (<the statement it removes>)`** — a removed requirement
   keeps its SHALL NOT sentence and a scenario that tests the absence until it lands. `<athloses>` is one id, a
@@ -105,7 +108,7 @@ ADR 0023/D08, with these lines fixed so a program can read them:
   it comes from — `ADDED (ADR 0034/D17)`, or a decision code where no block holds it. A delta's requirement
   may name one and need not: a medium change carries at most one decision. **The ground outlives its marker**
   (D-A89-LAND-GROUND (a)): landing turns `ADDED (ADR 0034/D17)` into `· ground ADR 0034/D17`, as in
-  `### R4 — <title> · ground ADR 0034/D17 · A89.2`, so the way back from a test (§8) does not end at the landing
+  `### R4-<name> — <title> · ground ADR 0034/D17 · A89.2`, so the way back from a test (§8) does not end at the landing
   commit. `ground` is not a marker: a landed specification keeps it, and the ground's stage (§7) reads it as it
   reads the marker's.
 
@@ -167,11 +170,103 @@ A landed specification keeps no marker (§6), so a change to it cannot be writte
 Until a specification lands, a change is written in the file itself, as before: every requirement there still
 carries its marker. A new subject is a new specification, never a delta.
 
+### 4.3 How a requirement is named — the variants (D-A89-REQ-ID (a): V4)
+
+**The problem, in the owner's words:** a reference such as `R6.11` is a number; in a session, a report or a
+design the owner cannot tell what it is about without opening the specification, nor see that two
+requirements say the same thing. OpenSpec answers this by making the heading the identity
+(`### Requirement: <name>`). Taken already, and not reopened here: the separator inside an athlos id stays `.`
+(`A89.2`); a requirement's number is the specification's, not the task's (`spec-notation#R6`); open requests
+keep no ledger (codes stay in the design or task); a kind is named by its letter — `R` a requirement, `D` a
+decision request, `G` an action request.
+
+**What others do.** OpenSpec and Gherkin identify by name (the heading, the `Scenario:` line); a rename is its
+own operation (OpenSpec's `RENAMED`). spec-kit (`FR-001`), Kiro ("Requirement 1") and EARS-based sets number
+and keep the statement beside the number. DOORS, Jama and Polarion keep the id and the title as two fields and
+show both wherever an id is shown. PEPs, Rust RFCs and KEPs pair a number with a short name
+(`1287-in-place-update-pod-resources`), and so do akmon's ADR files; a Stack Overflow address carries a slug
+the server ignores.
+
+The same requirement and scenario in each variant (today: `R14`, `R14.1`):
+
+| | V1 — the heading is the identity (OpenSpec) | V2 — number, title shown with it | V3 — a short name is the identity | V4 — number and short name |
+|---|---|---|---|---|
+| Heading | `### Requirement: A landed requirement keeps its ground` | `### R14 — A landed requirement keeps its ground` (as today) | `### keeps-ground — A landed requirement keeps its ground` | `### R14-keeps-ground — A landed requirement keeps its ground` |
+| Scenario | `#### Scenario: landing keeps the ground` | `R14.1 — landing keeps the ground` | `keeps-ground.1 — landing keeps the ground` | `R14.1 — landing keeps the ground` |
+| Step of an athlos | `- [ ] A landed requirement keeps its ground / landing keeps the ground` | `- [ ] R14.1 — landing keeps the ground` (the title written by the tool, ignored when matched) | `- [ ] keeps-ground.1` | `- [ ] R14.1 keeps-ground` |
+| Reference in prose | `spec-notation` « A landed requirement keeps its ground » | `spec-notation#R14` (a landed requirement keeps its ground) | `spec-notation#keeps-ground` | `spec-notation#R14-keeps-ground` |
+| Tool output (`show`, `check`) | the heading | number and title | name and title | number, name and title |
+| Matched by | the exact heading text | the number | the name | the number; the name is checked against the heading |
+
+**The cost of working with each** — what the owner and an agent pay every day, the build and the migration
+left out:
+
+| | V1 | V2 | V3 | V4 |
+|---|---|---|---|---|
+| Reading a reference in a session or a text | best: the meaning is the id | good where the title is written beside it; a bare `R14` in a commit message or a grep stays opaque | good: 2–4 words of meaning | good: order and meaning |
+| Length in steps, tests' docstrings, tables | 40–80 characters | 5 in the id, + the title where shown | 15–25 | 20–30 |
+| Rewording a requirement | changes its identity: every step and reference breaks; needs a `RENAMED` marker (rejected as D-A89-RENAMED) | free: the title copies are rewritten by the tool, the check flags a stale one | free: the name stays while the title changes; a name that no longer fits is renamed by `MODIFIED` | free for the title; a name change is flagged at every reference and rewritten by the tool |
+| Seeing that two requirements duplicate each other | by reading the headings | by reading the titles the tools print | a clash of names is a signal; near-duplicates still by reading | as V3 |
+| Two branches adding one at a time | collide only on the same heading — a real duplicate | collide on the number, a meaningless clash, renumbered at landing (R8.3) | collide only on the same name — usually a real duplicate | collide on the number, as V2 |
+| Typing and grepping | long and fragile: one typo breaks the match | short; `grep -F 'R14'` also finds `R140` | short and unique | the number or the name, both unique |
+| Who invents what | nobody — the heading is written anyway | nobody | the architect names each requirement | the architect names each requirement |
+| Fits the built check (A89.1–A89.3) | the parser, the steps, the tags, the delta rules all rewritten to names | as built, plus the title rule | the numbers become names everywhere; order by position | as built, plus the name in the heading and the name rule |
+
+**Reading.** V1 buys readability with fragility: an identity made of a sentence breaks on every rewording,
+which is why OpenSpec needs `RENAMED`. V2 is the cheapest to work with where tools print, and leaves a bare
+number wherever a person writes by hand. V3 gives every reference its meaning and turns a clash between
+branches into a duplicate signal, at the price of naming each requirement and of losing the order in the id.
+V4 keeps what the check already does (the number) and adds the meaning a person reads; the name is checked
+against the heading, so it cannot drift.
+
+**Decided — V4** (D-A89-REQ-ID (a)): the number stays the identity the tools match, the short name makes every
+reference readable without opening the file, and the check keeps the two together. The owner's reason for the
+name over a bare number: when two branches clash on a number, the short names show at once whether the
+specifications differ, so the conflict is easier to trace. The rules:
+
+Every numbered thing of the method has the same three parts — a **number** tools match, a **name** of 2–4
+lowercase words joined by `-` (the first starting with a letter), and a **title** — and is written as **one
+token everywhere**, the number first and whole: `<number>[.<sub>]-<name>`. The second opinion on this design
+(an independent audit) adjusted the first draft to this shape (D-A89-REQ-ID-ADJUST (a)); every tracker and
+spec tool it compared puts the whole number first and treats the name as decoration — this design keeps the
+order and checks the name, because a name that must match turns into a checksum on the number: after two
+branches clash and one renumbers, every citation that kept the old number carries the wrong name and fails.
+
+| Thing | Number | Name — where it lives | Title — where it lives | Token |
+|---|---|---|---|---|
+| requirement | `R14` | its heading | its heading | `R14-keeps-ground`; across specifications `spec-notation#R14-keeps-ground` |
+| scenario | `R14.1` | its requirement's | its line | `R14.1-keeps-ground` |
+| athlos | `A89.2` | the athlos file's `name` | its plan line | `A89.2-spec-carriers` |
+
+1. **The definition carries the token** — `### R14-keeps-ground — <title> · …`; a requirement without a name, or
+   two with one name in one specification (its delta files included), fail the check.
+2. **One token everywhere** — prose, reports, briefs, chat, tool output, steps (`- [ ] R14.1-keeps-ground`, the
+   bare `- [ ] R14.1` still valid), commit subjects, a branch (`_aitna/A89.2-spec-carriers`) and a worktree folder
+   (`.worktrees/A89.2-spec-carriers`; the move rides C233, ADR 0028/D04 amended). One `grep -F
+   R14-keeps-ground` finds the definition, every citation and every step.
+3. **The name is checked where a person wrote it** — a citation and a step: one whose name is not the
+   definition's fails, the fix naming the right one. A token is resolved by the longest known name of its
+   number, so prose such as `the R14-keeps-ground-related rule` is no false failure. **Out of the check's
+   scope:** code spans and fenced blocks (examples), archived reviews and experiment results (point-in-time
+   records), and a citation of an unknown specification, which is a warning. A branch and a folder are matched
+   by the number only: renaming an athlos never forces a branch rename.
+4. **A rename is a tool's job** — `akmon tool spec rename R14 <new-name>` rewrites the definition, every citation
+   and every step; while a delta that renames is open, both names pass, and after it lands only the new one.
+   `MODIFIED` quotes the old name with the old title.
+5. **Tools print the token, then the title** — `R14-keeps-ground — A landed requirement keeps its ground`,
+   `A89.2-spec-carriers — the carriers (pipeline, roles, skill, tool verbs)` — and match by the number.
+6. **Inside its own specification** a bare `R14` or `R14.1` stays valid, and so do lists and ranges in the
+   athlos table (`R10–R14`): the file is the context.
+7. **The task key** a number starts with — open as D-TASK-KEY-REF (§11): the record's `<resource>:<key>` (ADR
+   0036/D01) holds a `:`, which no git branch and no Windows file name may carry.
+
 ## 5. The link to the plan, the athlos, the brief and the report
 
 ### 5.1 Steps are scenario ids (D-A89-STEPS (a))
 
-An athlos step that implements a scenario carries **only its id**: `- [ ] R2.3`. Its text and its test are read
+An athlos step that implements a scenario carries its id, and may carry its requirement's name after it as one
+token (§4.3, amended by D-A89-REQ-ID-ADJUST (a)): `- [ ] R2.3` or `- [ ] R2.3-keeps-ground`; a name, when written,
+is checked. Its text and its test are read
 from the specification, which is their one owner. Numbers repeat across specifications (`R3.1` exists in more than one), so an
 id resolves in the specification that tags the athlos; an athlos tagged by two specifications writes the longer
 form `<spec>#R3.1` for every step. Steps outside the specification — a registration, a document
@@ -371,7 +466,7 @@ contract is the grammar and its check, which §4 and §7 give here.
 | Code | The owner's answer | Where |
 |---|---|---|
 | **D-ORCH-SPEC** | (a) the notation as akmon's own for every design, with its check | ADR 0023/D08 |
-| **D-A89-STEPS** | (a) a step carries only the scenario id; the check holds steps and scenarios equal | ADR 0023/D08, §5.1 |
+| **D-A89-STEPS** | (a) a step carries the scenario id, and may carry the name as one token, which is then checked (amended by D-A89-REQ-ID-ADJUST (a)); the check holds steps and scenarios equal | ADR 0023/D08, §5.1 |
 | **D-A89-STATE** | (a) state is derived: a checked step, an existing test, a passing run; no marker | ADR 0023/D08, §5.2 |
 | **D-A89-ARCHIVE** | (a) landing resolves the markers, keeps the specification as the living contract, rewrites the current truth and the documentation; `REMOVED` added | ADR 0023/D08, §6 |
 | **D-A89-FIRST** | (a) the check lands before the trunk; it ships, since the method is akmon's for every project | §7, the track README |
@@ -401,11 +496,13 @@ contract is the grammar and its check, which §4 and §7 give here.
 | **D-A89-MULTI-ATHLOS** | (a) a requirement tagged with several athloses lands with the last of them; the others keep its marker; clashes between branches are the orchestrator's at acceptance | §6.1 |
 | **D-A89-REMOVED-STEPS** | (a) `land --apply` deletes a removed requirement's steps from the athlos files through `park` | §6.1 |
 | **D-A89-REQUIRE-GROUND** | (a) `[spec] require_ground = false` turns a missing ground into a warning, never into silence | §7 |
+| **D-A89-REQ-ID** | (a) V4: a requirement and an athlos have a number, a short name and a title, and are cited in one form everywhere, `<number>-<name>`; a requirement's citation is checked against its heading; tools match the number | ADR 0023/D08, §4, §4.3 |
+| **D-A89-REQ-ID-ADJUST** | (a) one token `<number>[.<sub>]-<name>`, the number first and whole, in the definition, steps, citations, branches and folders; the name checked in citations and steps, resolved by the longest known name; code, examples and archives out of scope; `spec rename`; branches matched by number | ADR 0023/D08, ADR 0028/D04, §4.3, §5.1 |
 | **D-A89-LAND-GROUND** | (a) landing keeps an `ADDED` requirement's ground as `· ground <decision>`; it is not a marker | ADR 0023/D08, §4, §6 |
 
 ## 11. Open
 
-None.
+- **D-TASK-KEY-REF** — how a tracker's key (`github:135`, a Jira `AI-27`) is written in a number, a branch and a file name (§4.3 rule 7).
 
 ## 12. Resume point
 

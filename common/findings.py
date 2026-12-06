@@ -87,11 +87,13 @@ def severities(data: Mapping[str, Any] | None = None) -> tuple[str, ...]:
 
 
 # A sentence terminator followed by more text — the mechanical half of "one sentence".
-# The uppercase lookahead catches the compact but still multi-sentence ``Do this.Then that.``
-# form without rejecting dots inside ordinary paths such as ``meta/CONCEPT.md``.
+# The lookahead catches the compact but still multi-sentence ``Do this.Then that.`` form: a dot
+# followed by a capitalized word that ends the text or meets a space, a punctuation mark or a
+# closing terminator. A dot inside a path is not one: ``meta/CONCEPT.md``, ``x.A9.1.delta.spec.md``
+# or ``x.Readme.md`` — the word after it runs on into a digit, a capital or another part (C236).
 # ``re.ASCII``: ``\s`` is ``[ \t\n\r\f\v]``, the same class the JavaScript twin spells out, so a
 # no-break space after the terminator is text, not a boundary, on both sides (C105).
-_SECOND_SENTENCE_RE = re.compile(r"[.!?](?:\s+\S|(?=[A-Z]))", re.ASCII)
+_SECOND_SENTENCE_RE = re.compile(r"[.!?](?:\s+\S|(?=[A-Z][a-z]*(?:[\s,;:!?]|\.(?:\s|$)|$)))", re.ASCII)
 
 # ``str.splitlines`` recognizes more separators than LF/CR. Any one of them would turn the
 # canonical one-record-per-line rendering into multiple apparent findings.

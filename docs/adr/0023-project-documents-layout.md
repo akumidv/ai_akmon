@@ -14,7 +14,7 @@
   amended **D08**'s landing: a piece of work writes a delta and lands it per athlos before its merge request
   (D-A89-LAND-UNIT (a), D-A89-LAND-LAST (a), fixed forward, never by rewriting history), and decided the
   checks around it: D-A89-DRIFT (a), D-A89-GROUND-STAGE (a), D-A89-PACK (a), D-A89-SPEC-FIRST (a),
-  D-A89-RENAMED (a), D-A89-LAND-GROUND (a).
+  D-A89-RENAMED (a), D-A89-LAND-GROUND (a), D-A89-REQ-ID (a), D-A89-REQ-ID-ADJUST (a).
 - **Owner:** akuminov@gmail.com
 - **Amends:** the `docs/dev/` split recommended in [CONCEPT](../../meta/CONCEPT.md) § Dev docs — the
   recommendation becomes this layout.
@@ -224,7 +224,10 @@ athloses; a rename is `MODIFIED` quoting the old title, with no `RENAMED` marker
 `<subject>.<id>.delta.spec.md` beside it, `<id>` the athlos or task that brings it: the delta holds its own
 stage and markers, its `ADDED` requirements take numbers no other open delta of that specification holds, and
 a `MODIFIED` or `REMOVED` one keeps the number it changes; the landed file keeps no marker, but an `ADDED`
-requirement keeps its ground as `· ground <decision>`. Landing merges the
+requirement keeps its ground as `· ground <decision>`. A requirement and an athlos are one token, the whole number first and a short
+name after it — `R14-keeps-ground`, `R14.1-keeps-ground`, `A89.2-spec-carriers`, across specifications
+`spec-notation#R14-keeps-ground` — written so in the definition, steps, citations, branches and folders; the name
+is unique within its specification, checked wherever a person wrote it, renamed by the tool, and never matched. Landing merges the
 delta into its specification and deletes it — git is the archive, and no `changes/` or `archive/` folder is
 kept. A requirement of a new specification names its **ground**, the decision it comes from, so a test traces
 back to its intent: the scenario names the test, the requirement its athlos and its ground, the header its
