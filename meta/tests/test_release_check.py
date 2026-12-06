@@ -404,9 +404,25 @@ def test_the_project_version_is_read_without_tomllib_too(tmp_path, monkeypatch):
 # --- the live tree: P1.3's acceptance ----------------------------------------------------
 
 
+# The changelog window is a gate of the release itself: between two releases the version stays the last final
+# one while entries gather under `## Unreleased`, which the window rightly refuses until the release moves them
+# (C240). The release skill runs that gate; the live tree is held to everything else.
+_RELEASE_TIME_ONLY = frozenset({"release.changelog-window"})
+
+
 def test_the_live_tree_carries_a_consistent_version_pair():
     findings = release_check.check_release_versions(_AKMON)
-    assert [finding.code for finding in findings if finding.severity == "error"] == []
+    errors = [finding.code for finding in findings if finding.severity == "error"]
+    assert [code for code in errors if code not in _RELEASE_TIME_ONLY] == []
+    assert any(finding.code == "release.version-literals" for finding in findings), "the pair is read"
+
+
+def test_the_live_tree_check_still_fails_on_a_version_literal_mismatch(tmp_path, monkeypatch):
+    """The narrowing leaves the changelog window out, not the version pair (C240)."""
+    _tree(tmp_path, version="0.4.0", static="0.4.1", changelog="## Unreleased\n- in progress\n\n## v0.4.0\n")
+    errors = _codes(_check(tmp_path, monkeypatch, tags=("v0.4.0",)), "error")
+    assert "release.changelog-window" in errors
+    assert [code for code in errors if code not in _RELEASE_TIME_ONLY] == ["release.version-literals"]
 
 
 # --- the repairs outside the checker -----------------------------------------------------
