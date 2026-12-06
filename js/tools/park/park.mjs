@@ -1739,6 +1739,29 @@ export function parseAthlosLine(line, texts) {
 }
 
 /**
+ * The non-blank lines of a section, an indented line joined to the item above it with one space: a plan line
+ * wrapped over several lines is one athlos line, whose continuation would otherwise be skipped and its paths lost
+ * (C239).
+ * @param {readonly string[]} lines
+ * @returns {string[]}
+ */
+function _joinedItems(lines) {
+  /** @type {string[]} */
+  const items = [];
+  for (const line of lines) {
+    if (pyStrip(line) === "") {
+      continue;
+    }
+    if (items.length > 0 && /^\s/u.test(line)) {
+      items[items.length - 1] = `${items[items.length - 1].trimEnd()} ${pyStrip(line)}`;
+    } else {
+      items.push(line);
+    }
+  }
+  return items;
+}
+
+/**
  * A plan file as its header and its athlos lines.
  *
  * The section heading of the lines is read under its new name and the one a plan written before
@@ -1758,7 +1781,7 @@ export function parsePlan(text, texts) {
   };
   const sections = _sections(text);
   const lines = sections.get(ATHLOS_HEADING) ?? sections.get(LEGACY_ATHLOS_HEADING) ?? [];
-  const athlosLines = lines.filter((line) => pyStrip(line) !== "");
+  const athlosLines = _joinedItems(lines);
   const athlos = athlosLines.map((line) => parseAthlosLine(line, texts)).filter((line) => line !== null);
   return { header, athlos };
 }

@@ -1463,6 +1463,19 @@ def test_the_plan_header_and_the_athlos_section_are_parsed():
     assert plan.athlos[2].tasks == ("C187",)
 
 
+def test_an_athlos_line_wrapped_over_several_lines_keeps_every_field():
+    """An indented line continues the athlos line above it: a wrapped plan line loses no path (C239)."""
+    text = (
+        "---\nid: C1\nname: k\n---\n\n## Athlos\n\n"
+        "- C1.1 · A · tasks C1 · paths\n  tools/a.py, tools/b.py,\n  docs/c.md · result: r\n"
+        "- C1.2 · B · after C1.1 · paths docs/d.md\n"
+    )
+    first, second = park.parse_plan(text, TEXTS).athlos
+    assert first.paths == ("tools/a.py", "tools/b.py", "docs/c.md")
+    assert first.result == "r"
+    assert (second.after, second.paths) == (("C1.1",), ("docs/d.md",))
+
+
 def test_the_zone_of_an_athlos_line_sits_beside_its_tasks_and_is_empty_when_absent():
     line = park.parse_athlos_line("- C1.1 · A · tasks C1 · zone: docs · result: r", TEXTS)
     assert line is not None and (line.tasks, line.zone, line.result) == (("C1",), "docs", "r")

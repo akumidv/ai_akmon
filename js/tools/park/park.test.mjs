@@ -1662,6 +1662,18 @@ test("an athlos line that is not one is skipped", () => {
   assert.deepEqual(parseAthlosLine("- C1.1 · a · tasks C1, C2 · after C1.0", TEXTS)?.tasks, ["C1", "C2"]);
 });
 
+test("an athlos line wrapped over several lines keeps every field", () => {
+  // An indented line continues the athlos line above it: a wrapped plan line loses no path (C239).
+  const text =
+    "---\nid: C1\nname: k\n---\n\n## Athlos\n\n" +
+    "- C1.1 · A · tasks C1 · paths\n  tools/a.py, tools/b.py,\n  docs/c.md · result: r\n" +
+    "- C1.2 · B · after C1.1 · paths docs/d.md\n";
+  const [first, second] = parsePlan(text, TEXTS).athlos;
+  assert.deepEqual(first.paths, ["tools/a.py", "tools/b.py", "docs/c.md"]);
+  assert.equal(first.result, "r");
+  assert.deepEqual([second.after, second.paths], [["C1.1"], ["docs/d.md"]]);
+});
+
 test("the zone of an athlos line sits beside its tasks and is empty when absent", () => {
   assert.equal(parseAthlosLine("- C1.1 · a · tasks C1 · zone: docs · result: r", TEXTS)?.zone, "docs");
   assert.equal(parseAthlosLine("- C1.1 · a · tasks C1 · result: r", TEXTS)?.zone, "");

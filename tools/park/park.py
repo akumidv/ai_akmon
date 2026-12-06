@@ -1191,6 +1191,23 @@ def parse_athlos_line(line: str, texts: Mapping) -> AthlosLine | None:
     )
 
 
+def _joined_items(lines: Sequence[str]) -> list[str]:
+    """The non-blank lines of a section, an indented line joined to the item above it with one space.
+
+    A plan line wrapped over several lines is one athlos line: read line by line, its continuation would be
+    skipped and the paths on it silently lost (C239).
+    """
+    items: list[str] = []
+    for line in lines:
+        if not line.strip():
+            continue
+        if items and line[:1].isspace():
+            items[-1] = f"{items[-1].rstrip()} {line.strip()}"
+        else:
+            items.append(line)
+    return items
+
+
 def parse_plan(text: str, texts: Mapping) -> Plan:
     """A plan file as its header and its athlos lines.
 
@@ -1209,7 +1226,7 @@ def parse_plan(text: str, texts: Mapping) -> Plan:
     )
     sections = _sections(text)
     lines = sections.get(_ATHLOS_HEADING) or sections.get(_LEGACY_ATHLOS_HEADING) or []
-    athlos_lines = [line for line in lines if line.strip()]
+    athlos_lines = _joined_items(lines)
     athlos = [line for line in (parse_athlos_line(text_line, texts) for text_line in athlos_lines) if line is not None]
     return Plan(header=header, athlos=tuple(athlos))
 
