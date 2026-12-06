@@ -169,6 +169,10 @@ merge a delta into its specification and delete it (design §4.2, §6).
   WHEN `land A9.1 --apply` runs · THEN its requirements take their places in the specification in number order with their
   markers resolved, the delta file is deleted, and nothing is committed. Test:
   `unit meta/tests/test_spec_check.py::test_land_merges_delta`. · A89.2
+- **R8.8 — a delta is named by its athlos only** (D-A89-DELTA-BY-ERGON (a)). GIVEN `x.A9.delta.spec.md` beside a
+  landed `x.spec.md` · WHEN the check runs · THEN it fails with `delta-name`, its fix naming the form
+  `x.A9.1.delta.spec.md`; `x.A9.1.delta.spec.md` passes. Test:
+  `unit meta/tests/test_spec_check.py::test_delta_named_by_athlos`. · A89.4
 
 ### R9 — A test traces back to its intent · ADDED (D-A89-SPEC-TRACE (a)) · A89.3
 
@@ -306,5 +310,5 @@ an athlos alike, the token and then the title, and SHALL match by the number onl
 | A89.1 the check, shipped, with its twin and its registration | R1–R5 |
 | A89.2 the carriers: the pipeline, the roles, the skill, `show`, `land <athlos>`, `park`'s gate (after A89.1) | R6, R8.7 |
 | A89.3 the home, the delta file and the trace: the move to `docs/specs/`, the delta rules, the ground, `show --test` (after A89.1) | R7, R8.1–R8.6, R9 |
-| A89.4 the change between branches: `pack`, the landing order, the drift of landed tests, the ground's stage, the ground kept at landing (after A89.2) | R10–R14 |
+| A89.4 the change between branches: `pack`, the landing order, the drift of landed tests, the ground's stage, the ground kept at landing, the delta named by its athlos (after A89.2) | R8.8, R10–R14 |
 | A89.5 the short name: in every heading, checked at every reference, printed by the tools; akmon's requirements named (after A89.2, A89.3) | R15 |

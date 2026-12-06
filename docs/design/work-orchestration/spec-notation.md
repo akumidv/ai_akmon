@@ -154,7 +154,8 @@ name is unique across `docs/specs/`. `specs/` joins the folder names of ADR 0023
 
 A landed specification keeps no marker (§6), so a change to it cannot be written in it. It is written in a
 **delta**, `<subject>.<id>.delta.spec.md` beside it — `docs/specs/work-orchestration/trunk.A90.1.delta.spec.md`
-— `<id>` the athlos or task that brings it:
+— `<id>` the athlos that brings it (D-A89-DELTA-BY-ERGON (a): an athlos, never an ergon or a task id, since `land`
+works per athlos):
 
 - **Its own header and stage:** `> **Stage: proposed | accepted.** Delta of: <link to the specification>.` A
   delta is never `landed`: landing deletes it (§6).
@@ -502,6 +503,7 @@ contract is the grammar and its check, which §4 and §7 give here.
 | **D-A89-REMOVED-STEPS** | (a) `land --apply` deletes a removed requirement's steps from the athlos files through `park` | §6.1 |
 | **D-A89-REQUIRE-GROUND** | (a) `[spec] require_ground = false` turns a missing ground into a warning, never into silence | §7 |
 | **D-A89-REQ-ID** | (a) V4: a requirement and an athlos have a number, a short name and a title, and are cited in one form everywhere, `<number>-<name>`; a requirement's citation is checked against its heading; tools match the number | ADR 0023/D08, §4, §4.3 |
+| **D-A89-DELTA-BY-ERGON** | (a) a delta file is named by its athlos only; a name by an ergon or a task id is a `delta-name` finding | §4.2 |
 | **D-A89-LAND-BEFORE-R14** | (a) A89.2 and A89.3 carried without `land`; A89.4 builds R14 first, then lands them, fixed forward | §6.1, §12 |
 | **D-TASK-KEY-REF** | (a) the primary tracker's keys bare, another tracker's behind `<resource>:`; `:` becomes `_` in a name | ADR 0036/D01, §4.3 rule 7 |
 | **D-A89-REQ-ID-ADJUST** | (a) one token `<number>[.<sub>]-<name>`, the number first and whole, in the definition, steps, citations, branches and folders; the name checked in citations and steps, resolved by the longest known name; code, examples and archives out of scope; `spec rename`; branches matched by number | ADR 0023/D08, ADR 0028/D04, §4.3, §5.1 |

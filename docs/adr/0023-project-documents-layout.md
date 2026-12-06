@@ -221,7 +221,7 @@ specification's stage, which becomes `landed` when no marker is left. A later ch
 branch is fixed forward — written as a marker under the athlos's tag and landed again — never by rewriting
 history. A large change carries its accepted specification into the target before its implementation
 athloses; a rename is `MODIFIED` quoting the old title, with no `RENAMED` marker. A change to a **landed** specification is a **delta**,
-`<subject>.<id>.delta.spec.md` beside it, `<id>` the athlos or task that brings it: the delta holds its own
+`<subject>.<id>.delta.spec.md` beside it, `<id>` the athlos that brings it (D-A89-DELTA-BY-ERGON (a)): the delta holds its own
 stage and markers, its `ADDED` requirements take numbers no other open delta of that specification holds, and
 a `MODIFIED` or `REMOVED` one keeps the number it changes; the landed file keeps no marker, but an `ADDED`
 requirement keeps its ground as `· ground <decision>`. A requirement and an athlos are one token, the whole number first and a short
