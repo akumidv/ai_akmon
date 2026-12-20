@@ -516,8 +516,8 @@ None.
 ## 12. Resume point
 
 **Written:** this design; the [specification](../../specs/work-orchestration/spec-notation.spec.md), with R10–R13 for §6.1–§6.4 and §7's
-additions; ADR 0023/D08 amended. **Built:** A89.1, the check, landed (R1–R5, grounds kept); A89.2, the carriers, landed (R6, R8.7); A89.3, the home, the delta file and the trace, landed (R7, R8.1–R8.7, R9); A89.4, the change between branches, landed (R8, R10–R14: `spec pack`, drift, the ground's stage, the ground kept at landing, the delta named by its athlos); every specification moved to `docs/specs/` (R7.2).
-**Next:** A89.5, the short name of a requirement (R15), still a marker of the specification.
+additions; ADR 0023/D08 amended. **Built:** A89.1, the check, landed (R1–R5, grounds kept); A89.2, the carriers, landed (R6, R8.7); A89.3, the home, the delta file and the trace, landed (R7, R8.1–R8.7, R9); A89.4, the change between branches, landed (R8, R10–R14: `spec pack`, drift, the ground's stage, the ground kept at landing, the delta named by its athlos); A89.5, the short name, landed (R15: every heading `### R<n>-<name>`, the name unique in its specification and its delta files and checked in steps and citations, `spec rename`, `show` printing the token and then the title; akmon's 91 requirements named); every specification moved to `docs/specs/` (R7.2).
+**Next:** none of A89; the branch and folder form `_aitna/<id>.<n>-<name>` is C233, another tracker's key is C237.
 
 **Exception, D-A89-LAND-BEFORE-R14 (a):** A89.2 and A89.3 are carried without `land`, because `land` keeps
 the ground only once R14 is built; A89.4 builds R14 first and then lands A89.3 and A89.2, fixed forward.

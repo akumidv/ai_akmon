@@ -7,7 +7,7 @@
 > (`meta/tests/test_metis_host*.py`). Every requirement holds for both implementations (design §8.3, D-DM-TWIN (b)):
 > a `unit` test names the Python suite and has its node twin in `metis/js/`, and the `twin` leg is R16.
 
-### R1 — The contract is JSON named by kind, validated at the boundary · ADDED (ADR 0034/D13) · A88.1
+### R1-json-contract — The contract is JSON named by kind, validated at the boundary · ADDED (ADR 0034/D13) · A88.1
 
 The module SHALL take `metis.ask` and `metis.outcome`, return `metis.answer` or `metis.error`, refuse a kind it
 does not know, and ignore a field it does not know.
@@ -23,7 +23,7 @@ does not know, and ignore a field it does not know.
 - **R1.5 — an unknown field is ignored.** GIVEN a `metis.ask` with an extra field `"priority": "high"` · THEN the
   same `metis.answer` as without it. Test: `unit metis/tests/test_contract.py::test_unknown_field_ignored`.
 
-### R2 — One configuration file; nothing read of the module's own accord · ADDED (ADR 0034/D13) · A88.1
+### R2-one-configuration-file — One configuration file; nothing read of the module's own accord · ADDED (ADR 0034/D13) · A88.1
 
 - **R2.1 — paths are relative to the configuration file.** GIVEN a config in `/x/conf/` with `doxa = "r"` · WHEN an
   ask runs from another directory · THEN the journal is in `/x/conf/r/`. Test: `unit metis/tests/test_config.py::test_relative_paths`.
@@ -31,7 +31,7 @@ does not know, and ignore a field it does not know.
 - **R2.3 — a secret is read only from the named environment variable, and never written to the journal.** Test: `unit metis/tests/test_config.py::test_secret_by_env_name`.
 - **R2.4 — a decider that cannot answer the point's type is refused at load.** Test: `unit metis/tests/test_config.py::test_answer_type_checked`.
 
-### R3 — The rule always holds · ADDED (ADR 0034/D10) · A88.1
+### R3-rule-always-holds — The rule always holds · ADDED (ADR 0034/D10) · A88.1
 
 A point SHALL answer with its rule whenever its champion is absent, unconfigured, over budget or failing.
 
@@ -42,7 +42,7 @@ A point SHALL answer with its rule whenever its champion is absent, unconfigured
 - **R3.2 — the core runs under a bare interpreter.** GIVEN no third-party package installed · WHEN a point with a
   rule and lexical kNN is asked · THEN it answers. Test: `unit metis/tests/test_engine.py::test_core_standard_library_only`.
 
-### R4 — Several deciders, bounded by cost · ADDED (ADR 0034/D10) · A88.1, A88.2
+### R4-bounded-deciders — Several deciders, bounded by cost · ADDED (ADR 0034/D10) · A88.1, A88.2
 
 The champion SHALL answer every ask; challengers SHALL run in shadow within the point's sampling rate and the
 ask's and the session's budget, and every skip SHALL be listed in the answer and the journal.
@@ -58,20 +58,20 @@ ask's and the session's budget, and every skip SHALL be listed in the answer and
 - **R4.6 — every answer type is answered.** GIVEN one point per type (`choice`, `binary`, `number`, `probability`,
   `ranking`) and a decider for each · THEN each answer validates against its type. Test: `unit metis/tests/test_engine.py::test_answer_types`.
 
-### R5 — A failure is a deferral for that ask, not a verdict for the run · MODIFIED (the other project's probe-once rule) · A88.1
+### R5-failure-defers — A failure is a deferral for that ask, not a verdict for the run · MODIFIED (the other project's probe-once rule) · A88.1
 
 - **R5.1.** GIVEN a remote decider that fails once and then answers · WHEN ten asks run · THEN nine answers come from
   it; the circuit-breaker opens only after its consecutive-failure limit and closes after its pause.
   Test: `unit metis/tests/test_engine.py::test_failure_is_per_ask`.
 
-### R6 — The journal joins the outcome by `ask_id` and stores no case · ADDED · A88.1
+### R6-journal-joins-outcome — The journal joins the outcome by `ask_id` and stores no case · ADDED · A88.1
 
 - **R6.1 — three asks, three lines, each with the state hash and every decider's answer.** Test: `unit metis/tests/test_journal.py::test_journal_lines`.
 - **R6.2 — no line holds the case text or its features.** Test: `unit metis/tests/test_journal.py::test_journal_has_no_case`.
 - **R6.3 — an outcome labels its ask; a numeric outcome carries its value.** Test: `unit metis/tests/test_journal.py::test_outcome_labels_ask`.
 - **R6.4 — a torn last line is ignored.** Test: `unit metis/tests/test_journal.py::test_torn_tail`.
 
-### R7 — The registry reaches every model through a closed set of adapters · ADDED (ADR 0034/D13) · A88.2
+### R7-closed-adapters — The registry reaches every model through a closed set of adapters · ADDED (ADR 0034/D13) · A88.2
 
 - **R7.1 — `process`: a command in another language answers.** GIVEN a model whose command is a shell script that
   echoes an answer · WHEN asked · THEN its answer is listed. Test: `unit metis/tests/test_adapters.py::test_process_adapter`.
@@ -81,11 +81,11 @@ ask's and the session's budget, and every skip SHALL be listed in the answer and
 - **R7.4 — `library`: an object passed to `Engine` answers; no adapter is loaded by name.** Test: `unit metis/tests/test_adapters.py::test_library_adapter_explicit`.
 - **R7.5 — the built-in kinds `linear` and `probabilistic` fit and answer under a bare interpreter.** Test: `unit metis/tests/test_models.py::test_linear_and_probabilistic`.
 
-### R8 — Parameters change only in the review cycle · MODIFIED (design R8 "rows never create a binding") · A88.3
+### R8-review-cycle-parameters — Parameters change only in the review cycle · MODIFIED (design R8 "rows never create a binding") · A88.3
 
 - **R8.1 — a thousand asks change nothing.** Test: `unit metis/tests/test_review.py::test_asks_do_not_train`.
 
-### R9 — Only external labels promote; a trusted verifier is external · ADDED (ADR 0034/D11) · A88.3
+### R9-external-labels-promote — Only external labels promote; a trusted verifier is external · ADDED (ADR 0034/D11) · A88.3
 
 - **R9.1 — self-graded evidence does not promote.** GIVEN a challenger that beats the champion only on `delegate`
   outcomes · WHEN the review runs · THEN no promotion is proposed, and the report names the label source.
@@ -109,7 +109,7 @@ ask's and the session's budget, and every skip SHALL be listed in the answer and
   review, and the refit differs from the current version on 10 holdout cases · WHEN the refit is right on 8 of them
   · THEN it is neither applied nor proposed, and the report gives `b = 8`, `c = 2` and the p-value. Test: `unit metis/tests/test_review.py::test_refit_is_a_challenger`.
 
-### R10 — The policy decides apply or propose · ADDED (ADR 0034/D11, ADR 0034/D19) · A88.3
+### R10-policy-decides — The policy decides apply or propose · ADDED (ADR 0034/D11, ADR 0034/D19) · A88.3
 
 - **R10.1 — `auto`: applied, one notice with old → new and the numbers.** Test: `unit metis/tests/test_review.py::test_auto_applies_with_notice`.
 - **R10.2 — `propose`: nothing applied; a proposal with an id is written.** Test: `unit metis/tests/test_review.py::test_propose_writes_proposal`.
@@ -128,26 +128,26 @@ ask's and the session's budget, and every skip SHALL be listed in the answer and
   WHEN the review runs · THEN nothing is applied, and a proposal is written that names the calibration; WHEN the
   interval holds zero · THEN the change applies. Test: `unit metis/tests/test_review.py::test_calibration_guard`.
 
-### R11 — The reminder is one line per session · ADDED (ADR 0034/D11) · A88.3, A88.4
+### R11-one-line-reminder — The reminder is one line per session · ADDED (ADR 0034/D11) · A88.3, A88.4
 
 - **R11.1.** GIVEN `review.finding_real` with 40 new labelled outcomes and an undecided proposal · WHEN `metis
   status` runs · THEN one line names the point and the command; an ask never prints it.
   Test: `unit metis/tests/test_review.py::test_status_line`.
 - **R11.2 — akmon prints it at session start, once.** Test: `unit meta/tests/test_metis_host.py::test_reminder_once_per_session`; `conf meta/conformance/scenarios/cli/session-start-metis-reminder.toml`. · A88.4
 
-### R12 — Stores by level: `doxa` local, `episteme` by scope · ADDED (D-ORCH-STORE (a)) · A88.4
+### R12-stores-by-level — Stores by level: `doxa` local, `episteme` by scope · ADDED (D-ORCH-STORE (a)) · A88.4
 
 - **R12.1 — journals, outcomes and caches are written only in the `doxa` store.** Test: `unit metis/tests/test_stores.py::test_raw_material_local`.
 - **R12.2 — read precedence `doxa` → project `episteme` → user `episteme` → shipped, per point.** Test: `unit metis/tests/test_stores.py::test_precedence`.
 - **R12.3 — a `user`-scoped point writes parameters to the user `episteme`, a `project`-scoped one to the project `episteme`.** Test: `unit metis/tests/test_stores.py::test_scope_targets`.
 - **R12.4 — akmon's host adapter maps the stores to ADR 0034/D04's levels.** Test: `unit meta/tests/test_metis_host.py::test_store_mapping`.
 
-### R13 — The bundle travels; an import binds nothing · ADDED (ADR 0034/D05) · A88.4
+### R13-bundle-travels — The bundle travels; an import binds nothing · ADDED (ADR 0034/D05) · A88.4
 
 - **R13.1 — exported from one checkout, read in another.** Test: `unit metis/tests/test_stores.py::test_bundle_roundtrip`.
 - **R13.2 — an import changes no champion and no eligibility.** Test: `unit metis/tests/test_stores.py::test_import_is_evidence`.
 
-### R14 — The module is separable · ADDED (ADR 0034/D13) · A88.1, A88.4
+### R14-module-separable — The module is separable · ADDED (ADR 0034/D13) · A88.1, A88.4
 
 - **R14.1 — it imports nothing from akmon.** GIVEN the module's sources · THEN no import names `akmon`, `tools` or a
   path outside `metis/`. Test: `unit metis/tests/test_separation.py::test_no_host_import`.
@@ -157,7 +157,7 @@ ask's and the session's budget, and every skip SHALL be listed in the answer and
   akmon's node or Python side asks `route.target` · THEN the style's rule answers.
   Test: `unit meta/tests/test_metis_host.py::test_absent_module_rule_answers`; `conf meta/conformance/scenarios/tools/metis-absent.toml`. · A88.4
 
-### R15 — An unlabelled ask can be labelled later, by a labeller outside the module · ADDED (ADR 0034/D13) · A88.3
+### R15-later-labelling — An unlabelled ask can be labelled later, by a labeller outside the module · ADDED (ADR 0034/D13) · A88.3
 
 The module SHALL list every ask with no outcome, with its `artifact`, and SHALL join an outcome to its ask whenever it
 comes, ranking repeated outcomes by source.
@@ -172,7 +172,7 @@ comes, ranking repeated outcomes by source.
 - **R15.4 — a dispute is left out and listed.** GIVEN `owner` and a trusted `verifier` disagreeing on one ask ·
   THEN the review leaves it out and names it. Test: `unit metis/tests/test_labeller.py::test_disputed_ask_listed`.
 
-### R16 — Two implementations answer alike · ADDED (D-DM-TWIN (b)) · A88.1–A88.4
+### R16-twins-answer-alike — Two implementations answer alike · ADDED (D-DM-TWIN (b)) · A88.1–A88.4
 
 - **R16.1 — the conformance corpus passes on both command lines.** GIVEN every scenario in `metis/conformance/` ·
   WHEN it runs against `metis` from the Python package and from the node package · THEN both pass, or the

@@ -47,7 +47,7 @@ const RECORD = "_aitna/.akmon.toml";
 const MEASUREMENTS = "_aitna/MEASUREMENTS.md";
 const TEST_FILE = "tests/test_x.py";
 const GOOD_TEST = `${TEST_FILE}::test_a`;
-const DEFAULT_BODY = `### R1 — One · ADDED (D-X (a)) · A9.1
+const DEFAULT_BODY = `### R1-rule-1 — One · ADDED (D-X (a)) · A9.1
 
 The check SHALL do one.
 
@@ -152,7 +152,7 @@ function run(argv) {
 // R1 ------------------------------------------------------------------------------------
 
 test("requirement_without_scenario", () => {
-  const body = `${DEFAULT_BODY}\n### R2 — Two · ADDED · A9.1\n\nThe check SHALL do two.\n`;
+  const body = `${DEFAULT_BODY}\n### R2-rule-2 — Two · ADDED · A9.1\n\nThe check SHALL do two.\n`;
   const found = check(project({ specs: { "a.spec.md": specText(body) } }), TEXTS);
   const [finding, ...rest] = withRule(found, "requirement-no-scenario");
   assert.equal(rest.length, 0);
@@ -191,7 +191,7 @@ test("unchecked_step_exempt", () => {
 });
 
 test("existing_tests_pass", () => {
-  const body = `### R1 — One · ADDED (D-X (a)) · A9.1
+  const body = `### R1-rule-1 — One · ADDED (D-X (a)) · A9.1
 
 The check SHALL do one.
 
@@ -250,14 +250,14 @@ test("step_without_scenario", () => {
 });
 
 test("tag_resolution", () => {
-  const body = `### R1 — One · ADDED · A9.1, A9.2
+  const body = `### R1-rule-1 — One · ADDED · A9.1, A9.2
 
 The check SHALL do one.
 
 - **R1.1 — untagged: the first athlos.** Test: \`unit a.py::test_a\`.
 - **R1.2 — tagged.** Test: \`unit a.py::test_a\`. · A9.2
 
-### R2 — Two · ADDED · A9.1–A9.3
+### R2-rule-2 — Two · ADDED · A9.1–A9.3
 
 The check SHALL do two.
 
@@ -330,7 +330,7 @@ test("step_before_acceptance", () => {
   assert.deepEqual(errors(check(project({ specs: proposed, steps: { "A9.1": ["- [ ] R1.1"] } }), TEXTS)), []);
 });
 
-const LANDED_BODY = `### R1 — One · A9.1
+const LANDED_BODY = `### R1-rule-1 — One · A9.1
 
 The check SHALL do one.
 
@@ -364,7 +364,7 @@ test("markers", () => {
   assert.ok(!invalid.some((marker) => markerIsValid(marker)));
   const parsed = parseSpec(
     "a.spec.md",
-    "### R1 — T · MODIFIED (the rule · of (the other) doc) · A9.1\n### R2 — T · WRONG · A9.1\n",
+    "### R1-rule-1 — T · MODIFIED (the rule · of (the other) doc) · A9.1\n### R2-rule-2 — T · WRONG · A9.1\n",
   );
   assert.deepEqual(
     parsed.requirements.map((item) => item.marker),
@@ -432,7 +432,7 @@ test("track_specs_pass", () => {
 });
 
 test("finding_names_fix", () => {
-  const body = `\n${DEFAULT_BODY}\n### R2 — Two · ADDED · A9.1\n\nThe check SHALL do two.\n`;
+  const body = `\n${DEFAULT_BODY}\n### R2-rule-2 — Two · ADDED · A9.1\n\nThe check SHALL do two.\n`;
   const root = project({ specs: { "a.spec.md": specText(body) } });
   const found = check(root, TEXTS);
   const [finding, ...rest] = withRule(found, "requirement-no-scenario");
@@ -442,7 +442,7 @@ test("finding_names_fix", () => {
   const line = Number(finding.target.slice(cut + 1));
   const text = fs.readFileSync(path.join(root, file), "utf8").split("\n");
   assert.equal(file, "docs/specs/a.spec.md");
-  assert.ok(text[line - 1].startsWith("### R2 "));
+  assert.ok(text[line - 1].startsWith("### R2-"));
   assert.ok(finding.fix.includes('add a line "- **R2.1 — '));
   assert.ok(found.every((item) => item.fix));
   const rendered = render(finding);
@@ -452,7 +452,7 @@ test("finding_names_fix", () => {
 
 test("reference_from_project_root", () => {
   const absolute = `/home/me/repo/${TEST_FILE.replace("tests/", "meta/tests/")}::test_a`;
-  const body = `### R1 — One · A9.1
+  const body = `### R1-rule-1 — One · A9.1
 
 The check SHALL do one.
 
@@ -480,7 +480,7 @@ The check SHALL do one.
 });
 
 test("no_plans_skips_plan_rules", () => {
-  const body = `${DEFAULT_BODY.replace(GOOD_TEST, `${TEST_FILE}::test_missing`)}\n### R2 — Two · ADDED · A9.1\n\nSHALL.\n`;
+  const body = `${DEFAULT_BODY.replace(GOOD_TEST, `${TEST_FILE}::test_missing`)}\n### R2-rule-2 — Two · ADDED · A9.1\n\nSHALL.\n`;
   const found = check(
     project({ specs: { "a.spec.md": specText(body, { table: "| A9.1 the athlos | R1 |" }) } }),
     TEXTS,
@@ -570,7 +570,7 @@ function numberedBody(numbers, athlos, marker = "") {
   return [...numbers]
     .map(
       (number) =>
-        `### R${number} — Rule ${number}${tail} · ${athlos}\n\nThe check SHALL do ${number}.\n\n` +
+        `### R${number}-rule-${number} — Rule ${number}${tail} · ${athlos}\n\nThe check SHALL do ${number}.\n\n` +
         `- **R${number}.1 — case.** Test: \`unit ${GOOD_TEST}\`.\n\n`,
     )
     .join("");
@@ -910,19 +910,19 @@ const LAND_SPEC = `# Specification — a land test
 
 > **Stage: accepted.** Design: [the design](../design/x.md).
 
-### R1 — One · ADDED (D-X (a)) · A9.1
+### R1-rule-1 — One · ADDED (D-X (a)) · A9.1
 
 The check SHALL do one.
 
 - **R1.1 — first.** GIVEN a · WHEN b · THEN c. Test: \`unit ${GOOD_TEST}\`.
 
-### R2 — Two · MODIFIED (other.spec R5: the old sentence) · A9.2
+### R2-rule-2 — Two · MODIFIED (other.spec R5: the old sentence) · A9.2
 
 The check SHALL do two.
 
 - **R2.1 — second.** GIVEN a · WHEN b · THEN c. Test: \`unit ${GOOD_TEST}\`.
 
-### R3 — Three · REMOVED (the old rule) · A9.1
+### R3-rule-3 — Three · REMOVED (the old rule) · A9.1
 
 The check SHALL NOT do three.
 
@@ -969,7 +969,7 @@ test("land_preview_and_apply", () => {
   assert.equal(applied.code, 0);
   assert.ok(applied.stdout.includes("git commit") && applied.stdout.includes("A9.1"));
   const text = fs.readFileSync(file, "utf8");
-  assert.ok(text.includes("### R1 — One · ground D-X (a) · A9.1") && !text.includes("ADDED"));
+  assert.ok(text.includes("### R1-rule-1 — One · ground D-X (a) · A9.1") && !text.includes("ADDED"));
   assert.ok(!text.split("| Athlos")[0].includes("R3"), "the removed requirement and its scenario leave the file");
   assert.ok(text.includes("MODIFIED (other.spec R5: the old sentence)"), "the other athlos's marker stays");
   assert.ok(text.includes("Stage: accepted"), "the stage stays while a marker is left");
@@ -991,7 +991,7 @@ const DELTA = `# Delta — a land test
 
 > **Stage: accepted.** Delta of: [x](x.spec.md).
 
-### R4 — Four · ADDED · A9.3
+### R4-rule-4 — Four · ADDED · A9.3
 
 The check SHALL do four.
 
@@ -1070,7 +1070,7 @@ function landedSpec() {
 test("land_rewrites_only_the_rows_that_differ", () => {
   let extra = "";
   for (const n of [4, 5, 6]) {
-    extra += `### R${n} — N${n} · A9.3\n\nThe check SHALL do ${n}.\n\n`;
+    extra += `### R${n}-rule-${n} — N${n} · A9.3\n\nThe check SHALL do ${n}.\n\n`;
     extra += `- **R${n}.1 — s.** GIVEN a · WHEN b · THEN c. Test: \`unit ${GOOD_TEST}\`.\n\n`;
   }
   const text =
@@ -1104,7 +1104,7 @@ const SHARED_SPEC = `# Specification — a shared requirement
 
 > **Stage: accepted.** Design: [the design](../design/x.md).
 
-### R1 — One · ADDED · A9.1, A9.2
+### R1-rule-1 — One · ADDED · A9.1, A9.2
 
 The check SHALL do one.
 
@@ -1130,13 +1130,16 @@ test("land_shared_requirement_waits", () => {
   assert.ok(first.stdout.includes("R1 waits for A9.2"));
   const file = path.join(root, "specs/x.spec.md");
   let text = fs.readFileSync(file, "utf8");
-  assert.ok(text.includes("### R1 — One · ADDED · A9.1, A9.2"), "the marker stays");
+  assert.ok(text.includes("### R1-rule-1 — One · ADDED · A9.1, A9.2"), "the marker stays");
   assert.ok(text.includes("Stage: accepted"), "the stage is not landed");
 
   write(root, `${ERGON}/2/ATHLOS.md`, athlosText(["- [x] R1.2"]));
   assert.equal(run(["land", "A9.2", "--apply", "--root", root]).code, 0);
   text = fs.readFileSync(file, "utf8");
-  assert.ok(text.includes("### R1 — One · A9.1, A9.2") && !text.includes("ADDED"), "the last athlos resolves it");
+  assert.ok(
+    text.includes("### R1-rule-1 — One · A9.1, A9.2") && !text.includes("ADDED"),
+    "the last athlos resolves it",
+  );
   assert.ok(text.includes("Stage: landed"));
 });
 
@@ -1152,14 +1155,17 @@ test("land_counts_the_athlos_of_a_scenario_tag", () => {
   assert.equal(first.code, 0);
   assert.ok(first.stdout.includes("R1 waits for A9.2"));
   const file = path.join(root, "specs/x.spec.md");
-  assert.ok(fs.readFileSync(file, "utf8").includes("### R1 — One · ADDED · A9.1"), "the marker stays");
+  assert.ok(fs.readFileSync(file, "utf8").includes("### R1-rule-1 — One · ADDED · A9.1"), "the marker stays");
 
   write(root, `${ERGON}/2/ATHLOS.md`, athlosText(["- [x] R1.2"]));
   const second = run(["land", "A9.2", "--apply", "--root", root]);
   assert.equal(second.code, 0);
   assert.ok(!second.stdout.includes("nothing to land"));
   const text = fs.readFileSync(file, "utf8");
-  assert.ok(text.includes("### R1 — One · A9.1") && !text.includes("ADDED"), "the scenario's athlos resolves it");
+  assert.ok(
+    text.includes("### R1-rule-1 — One · A9.1") && !text.includes("ADDED"),
+    "the scenario's athlos resolves it",
+  );
   assert.ok(text.includes("Stage: landed"));
 });
 
@@ -1167,7 +1173,7 @@ const DELTA_REMOVING = `# Delta — a removal
 
 > **Stage: accepted.** Delta of: [x](x.spec.md).
 
-### R3 — Three · REMOVED (the old rule) · A9.3
+### R3-rule-3 — Three · REMOVED (the old rule) · A9.3
 
 The check SHALL NOT do three.
 
@@ -1247,13 +1253,13 @@ test("land_delta_modified_and_removed", () => {
 
 > **Stage: accepted.** Delta of: [x](x.spec.md).
 
-### R2 — Two changed · MODIFIED (other.spec R5: the old sentence) · A9.3
+### R2-rule-2 — Two changed · MODIFIED (other.spec R5: the old sentence) · A9.3
 
 The check SHALL do two differently.
 
 - **R2.1 — second.** GIVEN a · WHEN b · THEN c. Test: \`unit ${GOOD_TEST}\`.
 
-### R3 — Three · REMOVED (the old rule) · A9.3
+### R3-rule-3 — Three · REMOVED (the old rule) · A9.3
 
 The check SHALL NOT do three.
 
@@ -1304,7 +1310,7 @@ test("land_keeps_ground", () => {
   const root = landProject({ files: { "specs/x.spec.md": LAND_SPEC.replace("ADDED (D-X (a))", `ADDED (${GROUND})`) } });
   applyLanding(root, TEXTS, "A9.1");
   const text = fs.readFileSync(path.join(root, "specs/x.spec.md"), "utf8");
-  assert.ok(text.includes(`### R1 — One · ground ${GROUND} · A9.1\n`));
+  assert.ok(text.includes(`### R1-rule-1 — One · ground ${GROUND} · A9.1\n`));
   assert.ok(!text.includes("ADDED"));
   assert.deepEqual(errors(check(root, TEXTS)), [], "the landed line is no marker for the check");
 });
@@ -1327,7 +1333,7 @@ const driftSpec = (/** @type {string} */ marker) => `# Specification — drift
 
 > **Stage: accepted.** Design: none.
 
-### R2 — Two${marker} · A9.1
+### R2-rule-2 — Two${marker} · A9.1
 
 The check SHALL do two.
 
@@ -1464,7 +1470,7 @@ const TEST_BODY = "def test_a():\n    pass\n";
 function requirementBlock(number, marker, sentence = "The check SHALL do it") {
   const tail = marker ? ` · ${marker}` : "";
   return (
-    `### R${number} — Rule ${number}${tail} · A9.1\n\n${sentence}.\n\n` +
+    `### R${number}-rule-${number} — Rule ${number}${tail} · A9.1\n\n${sentence}.\n\n` +
     `- **R${number}.1 — case.** GIVEN a · WHEN b · THEN c. Test: \`unit ${TEST_FILE}::test_a\`.\n\n`
   );
 }
@@ -1657,6 +1663,21 @@ test("findings_against_target", () => {
   assert.ok(found.get("spec.pack-quote-moved")?.message.includes("R2"));
   assert.ok(found.get("spec.pack-number-held")?.message.includes("R7"));
   assert.ok(found.get("spec.pack-number-held")?.fix.includes("R8"), "it names the next free number");
+});
+
+test("branch_edit_of_a_held_requirement_is_no_new_number", () => {
+  // A89.5: a branch that rewrites the heading of an ADDED requirement the merge base and the target hold alike
+  // (naming it, R15.7) adds no number; only a number the target holds differently is pack-number-held
+  const unnamed = requirementBlock(1, "ADDED (D-X (a))").replace("### R1-rule-1 —", "### R1 —");
+  const root = packRepo(packSpec([unnamed]));
+  commit(root, "A9.1: work", { [SPEC_FILE]: packSpec([requirementBlock(1, "ADDED (D-X (a))")]) });
+  commit(root, "A9.1: land x", { [SPEC_FILE]: packSpec([requirementBlock(1, "ground D-X (a)")]) });
+  const codes = (/** @type {string} */ at) => packed(at).findings.map((item) => item.code);
+  assert.ok(!codes(root).includes("spec.pack-number-held"));
+  git(root, "checkout", "-q", "main");
+  commit(root, "the target moves R1", { [SPEC_FILE]: packSpec([unnamed.replace("SHALL do it", "SHALL do more")]) });
+  git(root, "checkout", "-q", JOB);
+  assert.ok(codes(root).includes("spec.pack-number-held"), "a number the target changed since the base still clashes");
 });
 
 // the target branch (D-A89-4-TARGET): --target, the record's key, the remote's HEAD, the local fallback ---------
@@ -1871,4 +1892,193 @@ test("park_imports_the_leaf_and_spec_re_exports_it", () => {
     [],
     "the leaf imports neither park nor the tool",
   );
+});
+
+// R15 the short name (A89.5) ------------------------------------------------------------------------
+
+/**
+ * `x.spec.md`: R1 named `does-one` and R2 named `keeps-ground`, with three scenarios, tagged A9.1.
+ * @param {string} [stage]
+ * @returns {string}
+ */
+function namedX(stage = "accepted") {
+  const body =
+    `### R1-does-one — One · ADDED (D-X (a)) · A9.1\n\nThe check SHALL do one.\n\n` +
+    `- **R1.1 — first.** Test: \`unit ${GOOD_TEST}\`.\n\n` +
+    `### R2-keeps-ground — Title · ADDED (D-X (a)) · A9.1\n\nThe check SHALL keep it.\n\n` +
+    `- **R2.1 — first.** Test: \`unit ${GOOD_TEST}\`.\n` +
+    `- **R2.2 — second.** Test: \`unit ${GOOD_TEST}\`.\n` +
+    `- **R2.3 — third.** Test: \`unit ${GOOD_TEST}\`.\n`;
+  return specText(body, { stage, table: "| A9.1 the athlos | R1, R2 |" });
+}
+
+test("requirement_needs_name", () => {
+  // R15.1: a heading without a name fails, its fix naming the form `### R2-<name> — Title`.
+  const body =
+    `### R2 — Title · ADDED (ADR 0034/D17) · A9.1\n\nThe check SHALL do two.\n\n` +
+    `- **R2.1 — first.** Test: \`unit ${GOOD_TEST}\`.\n`;
+  const table = "| A9.1 the athlos | R2 |";
+  const found = check(project({ specs: { "x.spec.md": specText(body, { table }) } }), TEXTS);
+  const [finding, ...rest] = withRule(found, "name-missing");
+  assert.equal(rest.length, 0);
+  assert.equal(finding.severity, "error");
+  assert.equal(finding.target, "docs/specs/x.spec.md:5");
+  assert.ok(finding.fix.includes("### R2-<name> — Title"));
+  assert.equal(exitCode(found), 1);
+  // a name that is not 2 to 4 lowercase words joined by - fails too, and a good one passes
+  for (const name of ["Keeps-Ground", "keeps", "a-b-c-d-e", "2nd-rule"]) {
+    const wrong = specText(body.replace("### R2 —", `### R2-${name} —`), { table });
+    const [bad] = withRule(check(project({ specs: { "x.spec.md": wrong } }), TEXTS), "name-form");
+    assert.ok(bad.message.includes(name), name);
+  }
+  const named = specText(body.replace("### R2 —", "### R2-keeps-ground —"), { table });
+  assert.deepEqual(errors(check(project({ specs: { "x.spec.md": named } }), TEXTS)), []);
+});
+
+test("requirement_name_unique", () => {
+  // R15.2: a name two requirements of one specification and its delta files carry fails, naming both.
+  const base = specText(
+    `### R2-keeps-ground — Two · A9.2\n\nThe check SHALL do two.\n\n- **R2.1 — case.** Test: \`unit ${GOOD_TEST}\`.\n`,
+    { stage: "landed", table: "| A9.2 the athlos | R2 |" },
+  );
+  const delta = deltaText(
+    `### R5-keeps-ground — Five · ADDED · A9.1\n\nThe check SHALL do five.\n\n- **R5.1 — case.** Test: \`unit ${GOOD_TEST}\`.\n`,
+  );
+  const found = check(project({ specs: { "x.spec.md": base, "x.A9.1.delta.spec.md": delta } }), TEXTS);
+  const [finding, ...rest] = withRule(found, "requirement-name-twice");
+  assert.equal(rest.length, 0);
+  for (const piece of ["keeps-ground", "docs/specs/x.spec.md", "docs/specs/x.A9.1.delta.spec.md", "R2", "R5"]) {
+    assert.ok(finding.message.includes(piece), piece);
+  }
+  assert.equal(exitCode(found), 1);
+  // a MODIFIED requirement keeps its number's name: no clash
+  const modified = deltaText(
+    `### R2-keeps-ground — Two again · MODIFIED (it says more) · A9.1\n\nThe check SHALL do two.\n\n- **R2.1 — case.** Test: \`unit ${GOOD_TEST}\`.\n`,
+  );
+  const kept = check(project({ specs: { "x.spec.md": base, "x.A9.1.delta.spec.md": modified } }), TEXTS);
+  assert.deepEqual(withRule(kept, "requirement-name-twice"), []);
+  // two in one file
+  const twice = specText(
+    `### R1-keeps-ground — One · ADDED (D-X (a)) · A9.1\n\nThe check SHALL do one.\n\n- **R1.1 — case.** Test: \`unit ${GOOD_TEST}\`.\n\n` +
+      `### R2-keeps-ground — Two · ADDED (D-X (a)) · A9.1\n\nThe check SHALL do two.\n\n- **R2.1 — case.** Test: \`unit ${GOOD_TEST}\`.\n`,
+    { table: "| A9.1 the athlos | R1, R2 |" },
+  );
+  const [again] = withRule(check(project({ specs: { "x.spec.md": twice } }), TEXTS), "requirement-name-twice");
+  assert.equal(again.target, "docs/specs/x.spec.md:11");
+});
+
+test("citation_name_matches", () => {
+  // R15.3: a citation with the wrong name fails; compounds, code, examples and archives do not.
+  const design = [
+    "# A design",
+    "",
+    "It rests on x#R2-old-name.", // line 3: wrong
+    "The x#R2-keeps-ground-related rule and x#R2-keeps-ground and x.spec#R2.1-keeps-ground pass.",
+    "In a span `x#R2-old-name` it is an example.",
+    "```\nx#R2-old-name\n```",
+    "A scenario x#R2.3-old-name fails too.", // line 9: wrong
+    "A bare x#R2 is a number only.",
+    "Another y#R2-keeps-ground is a citation of no specification.", // line 11: warning
+    "",
+  ].join("\n");
+  const files = {
+    "docs/design/a.md": design,
+    "_aitna/reviews/old.md": "# Old review\n\nIt cited x#R2-old-name.\n",
+    "_aitna/experiments/e1.md": "# Results\n\nx#R2-old-name\n",
+  };
+  const found = check(project({ specs: { "x.spec.md": namedX() }, files }), TEXTS);
+  const wrong = withRule(found, "citation-name");
+  assert.deepEqual(
+    wrong.map((item) => item.target),
+    ["docs/design/a.md:3", "docs/design/a.md:9"],
+  );
+  assert.ok(wrong[0].fix.includes("x#R2-keeps-ground"));
+  assert.ok(wrong[1].fix.includes("x#R2.3-keeps-ground"));
+  assert.ok(wrong.every((item) => item.severity === "error"));
+  const [unknown, ...rest] = withRule(found, "citation-unknown");
+  assert.equal(rest.length, 0);
+  assert.equal(unknown.severity, "warn");
+  assert.equal(unknown.target, "docs/design/a.md:11");
+  assert.ok(unknown.message.includes("y#R2-keeps-ground"));
+});
+
+test("step_name_checked", () => {
+  // R15.5: a step's name is checked, a bare step stays valid.
+  const steps = { "A9.1": ["- [x] R1.1", "- [x] R2.1-keeps-ground", "- [x] R2.2", "- [ ] R2.3-old-name"] };
+  const found = check(project({ specs: { "x.spec.md": namedX() }, steps }), TEXTS);
+  const [finding, ...rest] = withRule(found, "step-name");
+  assert.equal(rest.length, 0);
+  assert.ok(finding.target.endsWith("ATHLOS.md:12"), finding.target);
+  assert.ok(finding.message.includes("R2.3-old-name"));
+  assert.ok(finding.fix.includes("R2.3-keeps-ground"));
+  assert.deepEqual(withRule(found, "step-unknown"), []);
+  assert.deepEqual(withRule(found, "step-missing"), []);
+  assert.deepEqual(
+    errors(found).map((item) => item.code),
+    ["spec.step-name"],
+  );
+  const qualified = {
+    "A9.1": ["- [x] R1.1", "- [x] x.spec#R2.1-keeps-ground", "- [x] R2.2", "- [ ] x.spec#R2.3-holds"],
+  };
+  const [other] = withRule(check(project({ specs: { "x.spec.md": namedX() }, steps: qualified }), TEXTS), "step-name");
+  assert.ok(other.fix.includes("x.spec#R2.3-keeps-ground"));
+});
+
+/**
+ * Every `.md` file under `root` with its bytes, by path.
+ * @param {string} root
+ * @returns {Record<string, string>}
+ */
+function markdownBytes(root) {
+  /** @type {Record<string, string>} */
+  const found = {};
+  for (const entry of fs.readdirSync(root, { recursive: true, encoding: "utf8" })) {
+    if (entry.endsWith(".md")) {
+      found[entry] = fs.readFileSync(path.join(root, entry), "utf8");
+    }
+  }
+  return found;
+}
+
+test("rename_rewrites_everywhere", () => {
+  // R15.6: `spec rename x#R2 holds-ground --apply` rewrites the heading, the citation and the step.
+  const steps = { "A9.1": ["- [x] R1.1", "- [x] R2.1-keeps-ground", "- [x] R2.2", "- [x] R2.3"] };
+  const files = { "docs/design/a.md": "# A design\n\nIt rests on x#R2-keeps-ground and x#R2.2-keeps-ground.\n" };
+  const root = project({ specs: { "x.spec.md": namedX() }, steps, files });
+  git(root, "init", "-q", "-b", "main");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "start");
+  const before = markdownBytes(root);
+  const preview = run(["rename", "x#R2", "holds-ground", "--root", root]);
+  assert.equal(preview.code, 0);
+  assert.ok(preview.stdout.includes("docs/specs/x.spec.md"));
+  assert.ok(preview.stdout.includes("docs/design/a.md"));
+  assert.deepEqual(markdownBytes(root), before, "a preview writes nothing");
+  assert.equal(run(["rename", "x#R2", "holds-ground", "--apply", "--root", root]).code, 0);
+  const specFile = fs.readFileSync(path.join(root, "docs/specs/x.spec.md"), "utf8");
+  assert.ok(specFile.includes("### R2-holds-ground — Title"));
+  assert.ok(!specFile.includes("keeps-ground"));
+  const designFile = fs.readFileSync(path.join(root, "docs/design/a.md"), "utf8");
+  assert.ok(designFile.includes("x#R2-holds-ground and x#R2.2-holds-ground"));
+  const athlosFile = fs.readFileSync(path.join(root, "_aitna/.ergon/A9-demo/1/ATHLOS.md"), "utf8");
+  assert.ok(athlosFile.includes("- [x] R2.1-holds-ground"));
+  assert.equal(git(root, "rev-list", "--count", "HEAD"), "1", "nothing is committed");
+  assert.deepEqual(errors(check(root, TEXTS)), []);
+});
+
+test("rename_refuses", () => {
+  // `rename` refuses a name of the wrong form, a name another requirement holds and an unknown requirement.
+  const root = project({ specs: { "x.spec.md": namedX() } });
+  for (const [target, name, said] of [
+    ["x#R2", "Holds", "2 to 4 lowercase words"],
+    ["x#R2", "does-one", "R1"],
+    ["x#R7", "holds-ground", "R7"],
+    ["y#R2", "holds-ground", "y"],
+  ]) {
+    assert.throws(
+      () => tool.planRename(root, TEXTS, target, name),
+      (error) => error instanceof tool.SpecError && error.message.includes(said),
+      `${target} ${name}`,
+    );
+  }
 });

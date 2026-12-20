@@ -19,19 +19,19 @@ git = false
 
 > **Stage: landed.** Design: none.
 
-### R1 — One · A9.3
+### R1-rule-1 — One · A9.3
 
 The check SHALL do one.
 
 - **R1.1 — first.** Test: `unit tests/test_x.py::test_a`.
 
-### R2 — Two · A9.3
+### R2-rule-2 — Two · A9.3
 
 The check SHALL do two.
 
 - **R2.1 — second.** Test: `unit tests/test_x.py::test_a`.
 
-### R3 — Three · A9.3
+### R3-rule-3 — Three · A9.3
 
 The check SHALL do three.
 
@@ -46,7 +46,7 @@ The check SHALL do three.
 
 > **Stage: accepted.** Delta of: [x](x.spec.md).
 
-### R4 — Four · ADDED · A9.2
+### R4-rule-4 — Four · ADDED · A9.2
 
 The check SHALL do four.
 
@@ -57,7 +57,7 @@ The check SHALL do four.
 
 > **Stage: accepted.** Delta of: [x](x.spec.md).
 
-### R4 — Four · ADDED · A9.10
+### R4-rule-4 — Four · ADDED · A9.10
 
 The check SHALL do four.
 

@@ -44,7 +44,7 @@ _TABLE = "\n| Athlos | Requirements |\n|---|---|\n| A9.1 the athlos | {numbers} 
 def _requirement(number: int, marker: str, sentence: str = "The check SHALL do it") -> str:
     tail = f" · {marker}" if marker else ""
     return (
-        f"### R{number} — Rule {number}{tail} · A9.1\n\n{sentence}.\n\n"
+        f"### R{number}-rule-{number} — Rule {number}{tail} · A9.1\n\n{sentence}.\n\n"
         f"- **R{number}.1 — case.** GIVEN a · WHEN b · THEN c. Test: `unit {TEST_FILE}::test_a`.\n\n"
     )
 
@@ -339,3 +339,18 @@ def test_target_key_is_read_strictly(tmp_path: Path, capsys: pytest.CaptureFixtu
     code, out, _ = _targeted(root, capsys)
     assert code == 2
     assert "default_branch" in out
+
+
+def test_branch_edit_of_a_held_requirement_is_no_new_number(tmp_path: Path) -> None:
+    """A89.5: a branch that rewrites the heading of an ``ADDED`` requirement the merge base and the target hold
+    alike (naming it, R15.7) adds no number: only a number the target holds differently is ``pack-number-held``.
+    """
+    unnamed = _requirement(1, "ADDED (D-X (a))").replace("### R1-rule-1 —", "### R1 —")
+    root = _repo(tmp_path / "r", _spec(unnamed))
+    _commit(root, "A9.1: work", {SPEC_FILE: _spec(_requirement(1, "ADDED (D-X (a))"))})
+    _commit(root, "A9.1: land x", {SPEC_FILE: _spec(_requirement(1, "ground D-X (a)"))})
+    assert "spec.pack-number-held" not in _rules(_pack(root))
+    _git(root, "checkout", "-q", "main")
+    _commit(root, "the target moves R1", {SPEC_FILE: _spec(unnamed.replace("SHALL do it", "SHALL do more"))})
+    _git(root, "checkout", "-q", JOB)
+    assert "spec.pack-number-held" in _rules(_pack(root)), "a number the target changed since the base still clashes"

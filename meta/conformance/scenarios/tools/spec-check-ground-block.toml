@@ -24,13 +24,13 @@ git = false
 
 > **Stage: accepted.** Design: none.
 
-### R1 — One · ADDED (ADR 0099/D02) · A9.1
+### R1-rule-1 — One · ADDED (ADR 0099/D02) · A9.1
 
 The check SHALL do one.
 
 - **R1.1 — first.** Test: `unit tests/test_x.py::test_a`.
 
-### R2 — Two · ADDED (ADR 0099/D04) · A9.1
+### R2-rule-2 — Two · ADDED (ADR 0099/D04) · A9.1
 
 The check SHALL do two.
 

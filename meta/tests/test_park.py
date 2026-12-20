@@ -1159,7 +1159,7 @@ SPEC_OF_C186_1 = """# Specification — a hold test
 
 > **Stage: {stage}.** Design: none.
 
-### R1 — One · ADDED · C186.1
+### R1-rule-1 — One · ADDED · C186.1
 
 The tool SHALL do one.
 

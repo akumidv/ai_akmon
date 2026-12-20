@@ -3,7 +3,7 @@
 > **Stage: accepted.** Design: [plan-view](../../design/work-orchestration/plan-view.md). Notation:
 > [ADR 0023/D08](../../adr/0023-project-documents-layout.md).
 
-### R1 — The roll-up is read by code, with no model · MODIFIED (D-A50-VERBS: `roadmap ergon <id>` is `roadmap show --ergon <id>`) · A50.1
+### R1-rollup-by-code — The roll-up is read by code, with no model · MODIFIED (D-A50-VERBS: `roadmap ergon <id>` is `roadmap show --ergon <id>`) · A50.1
 
 `roadmap show --ergon <id>` SHALL build its view only from the park records, the plan, the checkpoints,
 the rows and git, and SHALL open no transcript and call no model.
@@ -27,39 +27,39 @@ the rows and git, and SHALL open no transcript and call no model.
   WHEN the roll-up runs · THEN its branch is `B2` and its row is named `stale`; GIVEN a live lease on `B3` · THEN
   the branch is `B3`. Test: `unit meta/tests/test_roadmap_ergon.py::test_binding_priority`; `unit meta/tests/test_park.py::test_athlos_doc_records_no_caller_branch`.
 
-### R2 — Overlaps and stale records are named · ADDED (D-A50-BINDING (a), ADR 0034/D15) · A50.1
+### R2-overlaps-named — Overlaps and stale records are named · ADDED (D-A50-BINDING (a), ADR 0034/D15) · A50.1
 
 - **R2.1 — two live athloses changing one path are flagged with the path.** Test: `unit meta/tests/test_roadmap_ergon.py::test_overlap`.
 - **R2.2 — a lease without a checkpoint, a checkpoint without a lease, a worktree no athlos claims, a branch no worktree holds — each is listed.** Test: `unit meta/tests/test_roadmap_ergon.py::test_stale_kinds`.
 - **R2.3 — sessions without a unit are listed.** Test: `unit meta/tests/test_roadmap_ergon.py::test_sessions_without_unit`.
 
-### R3 — The records carry one header format · MODIFIED (each record's own format) · A50.1
+### R3-one-header-format — The records carry one header format · MODIFIED (each record's own format) · A50.1
 
 - **R3.1 — the park note, the athlos file, the checkpoint, the brief and the report parse with one reader.** Test: `unit meta/tests/test_record_header.py::test_one_reader_for_all`; `twin`.
 - **R3.2 — rows are JSON lines; a torn last line is ignored.** Test: `unit meta/tests/test_record_header.py::test_jsonl_torn_tail`.
 
-### R4 — The digest is bounded · ADDED · A50.1
+### R4-bounded-digest — The digest is bounded · ADDED · A50.1
 
 - **R4.1.** GIVEN any ergon · WHEN `--digest` is asked · THEN at most 20 lines, the open athloses first. Test: `unit meta/tests/test_roadmap_ergon.py::test_digest_bound`.
 
-### R5 — `roadmap show --lens sessions` lists every live checkpoint · MODIFIED (D-A50-VERBS: `roadmap sessions` is the `sessions` lens of `show`) · A50.1
+### R5-sessions-lens — `roadmap show --lens sessions` lists every live checkpoint · MODIFIED (D-A50-VERBS: `roadmap sessions` is the `sessions` lens of `show`) · A50.1
 
 - **R5.1.** GIVEN three checkpoints, one `done` · THEN two are listed with harness, model, unit, worktree, state, next. Test: `unit meta/tests/test_roadmap_sessions.py::test_live_only`.
 
-### R6 — Gather prints the carry, in order, and loses nothing · ADDED (ADR 0034/D15) · A50.3
+### R6-gather-loses-nothing — Gather prints the carry, in order, and loses nothing · ADDED (ADR 0034/D15) · A50.3
 
 - **R6.1 — order by `after`; overlaps refused without an order.** Test: `unit meta/tests/test_roadmap_gather.py::test_order_and_overlap`.
 - **R6.2 — the squash commands are printed, nothing is run.** Test: `unit meta/tests/test_roadmap_gather.py::test_prints_only`.
 - **R6.3 — a branch is offered for deletion only after the content check and with no live lease.** Test: `unit meta/tests/test_roadmap_gather.py::test_delete_after_content_check`.
 
-### R7 — The roadmap graph and focus line · MODIFIED (D-A50-VERBS: the graph is the `trunk` lens of `show`; D-A50-FOCUS-HOME: the focus line is the first text line of `show`) · A50.2
+### R7-graph-and-focus — The roadmap graph and focus line · MODIFIED (D-A50-VERBS: the graph is the `trunk` lens of `show`; D-A50-FOCUS-HOME: the focus line is the first text line of `show`) · A50.2
 
 The graph SHALL be drawn by `roadmap show --lens trunk`; the focus line is not a lens and has no verb of its own (plan-view §3.1).
 
 - **R7.1 — the graph from the backlog rows; unparsed rows listed.** Test: `unit meta/tests/test_roadmap_graph.py` (cases from roadmap-view §graph).
 - **R7.2 — the first text line of `show` is the focus line goal › now › next.** GIVEN a scope with a goal (`--goal`, or the whole checkout) · WHEN `roadmap show` prints its text · THEN the first line is the focus line goal › now › next, and no `focus` verb exists. Test: `unit meta/tests/test_roadmap_graph.py::test_focus_line`.
 
-### R8 — The project status shows each athlos's specification state · MODIFIED (D-A50-VERBS: `roadmap status` is the `tree` lens of `show` over the active ergons) · A50.5
+### R8-specification-state — The project status shows each athlos's specification state · MODIFIED (D-A50-VERBS: `roadmap status` is the `tree` lens of `show` over the active ergons) · A50.5
 
 `roadmap show --lens tree` over the active ergons SHALL print the focus line and every active ergon's roll-up, each athlos with the state of the
 scenarios its steps name, counted through the specification check's readers.
@@ -75,7 +75,7 @@ scenarios its steps name, counted through the specification check's readers.
   runs · THEN the closed one is absent and the digest keeps the bound of R4. Test:
   `unit meta/tests/test_roadmap_status.py::test_active_only_bounded`.
 
-### R9 — `roadmap show --lens lanes` draws a lane per job branch · MODIFIED (D-A50-VERBS: `roadmap history` is the `lanes` lens of `show`) · A50.5
+### R9-lanes-lens — `roadmap show --lens lanes` draws a lane per job branch · MODIFIED (D-A50-VERBS: `roadmap history` is the `lanes` lens of `show`) · A50.5
 
 `roadmap show --lens lanes` SHALL draw the working branch's commits and a lane per job branch with its fork point, every
 merge of the working branch into it, its carry commit or its open end — computed from git and the park
@@ -94,7 +94,7 @@ records, since a squash carry leaves no merge.
   run · THEN its lane has its carry commit, found by the athlos id in the commit subject, and an unknown fork point.
   Test: `unit meta/tests/test_roadmap_history.py::test_deleted_lane_by_subject`.
 
-### R10 — The `show` grammar and its fixed processing order · ADDED (D-A50-VERBS, D-A50-FIRST) · A50.2
+### R10-show-grammar — The `show` grammar and its fixed processing order · ADDED (D-A50-VERBS, D-A50-FIRST) · A50.2
 
 `roadmap show` SHALL take one scope, one lens, one depth, the filters and a fold, and SHALL process them in the fixed order
 roots, closure, session and harness filter, state filter, fold, depth cut, render.
@@ -110,7 +110,7 @@ roots, closure, session and harness filter, state filter, fold, depth cut, rende
   THEN it prints the trunk of A83 to its athloses, its frontier and its critical chain. Test:
   `unit meta/tests/test_roadmap_show.py::test_first_result`.
 
-### R11 — The renderers, the HTML file and its display · ADDED (D-A50-TEXT-ALWAYS, D-A50-HTML, D-A50-DISPLAY) · A50.6
+### R11-renderers-and-html — The renderers, the HTML file and its display · ADDED (D-A50-TEXT-ALWAYS, D-A50-HTML, D-A50-DISPLAY) · A50.6
 
 Every renderer SHALL be a pure function of the `--json` model; the text renderer SHALL print on every run except under
 `--json` and `--digest`; the HTML file SHALL be one self-contained file that a display surface opens only when a probe has

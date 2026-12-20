@@ -4,7 +4,7 @@
 > [ADR 0023/D08](../../adr/0023-project-documents-layout.md). Every part ships with its node twin (ADR 0020,
 > D-A94-TWIN (b)), the GitHub adapter included; every `unit` test has its twin in `js/tools/tasks/task.test.mjs`.
 
-### R1 — A task id names its resource, and the resource is declared · ADDED (ADR 0036/D01, D02) · A94.1
+### R1-task-resource — A task id names its resource, and the resource is declared · ADDED (ADR 0036/D01, D02) · A94.1
 
 The tool SHALL parse `<resource>:<key>`, resolve the resource from `[trackers.<name>]` in the project's record, and read
 the credential only from the environment variable the record names.
@@ -22,7 +22,7 @@ the credential only from the environment variable the record names.
 - **R1.6 — an unknown kind fails, naming the registered kinds and how to register one.** Test:
   `unit meta/tests/test_task_model.py::test_unknown_kind`.
 
-### R2 — One contract check, three modes · ADDED (design §3.2) · A94.1
+### R2-one-contract-check — One contract check, three modes · ADDED (design §3.2) · A94.1
 
 The check SHALL read a description's sections and fail, naming each problem and its fix, by the mode's rules.
 
@@ -38,7 +38,7 @@ The check SHALL read a description's sections and fail, naming each problem and 
 - **R2.6 — sections out of order fail; a section the mode does not know is listed, not failed.** Test:
   `unit meta/tests/test_task_check.py::test_order_and_unknown`.
 
-### R3 — The local adapter reads a backlog task · ADDED (design §4) · A94.1
+### R3-local-adapter — The local adapter reads a backlog task · ADDED (design §4) · A94.1
 
 The local adapter SHALL read a row of `TASKS.md`, its detail file when the row links one, and the task's ergon plan, into
 one task record.
@@ -47,7 +47,7 @@ one task record.
 - **R3.2 — a linked detail file supplies the description's sections.** Test: `unit meta/tests/test_task_local.py::test_detail_sections`.
 - **R3.3 — a task with no row fails, naming the id and the file read.** Test: `unit meta/tests/test_task_local.py::test_unknown_id`.
 
-### R4 — The GitHub adapter reads an issue · ADDED (ADR 0036/D04) · A94.1
+### R4-github-adapter — The GitHub adapter reads an issue · ADDED (ADR 0036/D04) · A94.1
 
 The GitHub adapter SHALL read an issue of the declared repository into a task record, with the issue's state mapped to
 the backlog's status words.
@@ -58,14 +58,14 @@ the backlog's status words.
   `unit meta/tests/test_task_github.py::test_status_map`.
 - **R4.3 — a real issue on the owner's project reads and checks.** Test: `live M<n>`.
 
-### R5 — A ready task passes the mechanical half before any model is asked · ADDED (design §3.3) · A94.1
+### R5-mechanical-readiness — A ready task passes the mechanical half before any model is asked · ADDED (design §3.3) · A94.1
 
 `task ready` SHALL run the contract check in the task's mode first, and SHALL NOT call a model for a task that fails it.
 
 - **R5.1 — a failing task is `not ready` with the check's problems, and no call is made.** Test:
   `unit meta/tests/test_task_ready.py::test_mechanical_first`.
 
-### R6 — A task's events become outcome rows · ADDED (ADR 0036/D03, design §3.5) · A94.2
+### R6-outcome-rows — A task's events become outcome rows · ADDED (ADR 0036/D03, design §3.5) · A94.2
 
 The adapter SHALL list a task's events, and the outcome writer SHALL turn the four outcome events into rows joined by
 the task id, labelled with ADR 0036/D03's vocabulary.
@@ -82,7 +82,7 @@ the task id, labelled with ADR 0036/D03's vocabulary.
 - **R6.7 — the trunk: a GitHub task described by the contract is checked, closed, and its closing read as an outcome
   row.** Test: `live M<n>`.
 
-### R7 — The judged readiness half is a recorded call · ADDED (design §3.3) · A94.3
+### R7-judged-readiness — The judged readiness half is a recorded call · ADDED (design §3.3) · A94.3
 
 For a task that passes the mechanical half, `task ready` SHALL ask a worker-tier delegate whether a session that never
 saw the conversation could do the task from it alone, and SHALL record the verdict as an evaluation row and a `metis`
@@ -94,7 +94,7 @@ ask at the point `task.ready` with `artifact` = the task id.
 - **R7.3 — a task judged ready and later `questioned` or `reopened` labels the ask a miss.** Test:
   `unit meta/tests/test_task_ready.py::test_outcome_labels_ask`.
 
-### R8 — The adapters write, and decisions are harvested · ADDED (design §3.6, §4) · A94.4
+### R8-adapters-write — The adapters write, and decisions are harvested · ADDED (design §3.6, §4) · A94.4
 
 The adapters SHALL write a description in `portable` mode, a comment and a status, and SHALL harvest decision comments
 into the task record.

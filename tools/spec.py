@@ -16,7 +16,12 @@ of the notation (``docs/design/work-orchestration/spec-notation.md`` §4 to §8,
 - a file name is used twice;
 - a delta (``<subject>.<id>.delta.spec.md``) has no ``landed`` specification beside it, is ``landed`` itself,
   adds a number its specification or another open delta of it holds, or changes one its specification lacks;
-- an ``ADDED`` requirement of a specification, not of a delta, names no ground (``[spec] require_ground``).
+- an ``ADDED`` requirement of a specification, not of a delta, names no ground (``[spec] require_ground``);
+- a requirement's heading carries no name (``### R<n>-<name> — …``), or a name of the wrong form, or one another
+  requirement of its specification or its delta files carries (R15);
+- a step or a citation (``<spec>#R<n>[.<m>]-<name>`` in a Markdown file of the tree) writes a name its requirement
+  does not carry, the token resolved by the longest known name; code spans, fenced blocks and the dev root's
+  ``reviews/``, ``experiments/`` and ``archive/`` are not read, and a citation of an unknown specification warns.
 
 ``show --test <file>::<name>`` prints every scenario that names the test, with its requirement, the ground,
 the athloses and the design; none found exits 1.
@@ -38,13 +43,17 @@ the JavaScript twin shares them. Stdlib-only; only ``land --apply`` writes, and 
     python3 tools/spec.py show <athlos> [--root DIR]
     python3 tools/spec.py show --test <file>::<name> [--root DIR]
     python3 tools/spec.py land <athlos> [--apply] [--root DIR]
+    python3 tools/spec.py rename <spec>#R<n> <name> [--apply] [--root DIR]
 
 ``show`` prints where each step of an athlos stands, derived and never stored: ``done`` (checked, its test
 exists), ``failing`` (checked, its test is missing) or ``open`` (not checked); it does not run the tests.
 ``land`` previews the resolution of the markers tagged with an athlos, merges and deletes the athlos's delta
 file, and with ``--apply`` writes it and prints the commit to make; it commits nothing. A requirement several
 athloses share keeps its marker until the last of them lands, and the steps of a removed requirement leave
-the athlos files with it, written through ``park``'s writer in the same set as the specifications.
+the athlos files with it, written through ``park``'s writer in the same set as the specifications. ``show`` prints
+the athlos and each requirement as its token and then its title (``A9.1-demo — the demo``). ``rename`` previews,
+and with ``--apply`` writes, a requirement's new name at its headings, its citations and its steps; it commits
+nothing.
 """
 
 from __future__ import annotations
@@ -71,9 +80,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import park
 from spec_parse import (
     ATHLOS_PARTS,
+    CODE_SPAN,
     DELTA_SUFFIX,
     DESIGN_LINK,
     MARKER,
+    NAME_FORM,
     REQUIREMENT_BODY,
     REQUIREMENT_HEAD,
     TABLE_HEADER,
@@ -90,6 +101,8 @@ from spec_parse import (
     parse_requirement,
     parse_spec,
     read_config,
+    requirement_token,
+    resolve_name,
     scenario_athloses,
     scenario_id,
     spec_files,
@@ -97,6 +110,7 @@ from spec_parse import (
     split_top_level,
     tagged_athloses,
     unaccepted_specs,  # noqa: F401 — re-exported: callers read it here
+    visible_lines,
 )
 
 from common import findings, jsondata
@@ -104,7 +118,10 @@ from common.project_root import aitna_root, ergon_root, resolve_project_root
 from common.record import RecordError
 
 _MEASUREMENT_ID = re.compile(r"^M\d+$")
-_STEP = re.compile(r"^(?:([\w.-]+)#)?(R\d+(?:\.\d+)?)(?!\w)")
+_STEP = re.compile(r"^(?:([\w.-]+)#)?(R\d+(?:\.\d+)?)(?:-(\S*))?(?![\w-])")
+# a citation of another specification's requirement by its token: ``x#R2-keeps-ground``, ``x.spec.md#R2.1-keeps-ground``
+_CITATION = re.compile(r"(?<![\w./#-])((?:[\w.-]+/)*[\w.-]+)#R(\d+)(?:\.(\d+))?-([a-z0-9]+(?:-[a-z0-9]+)*)")
+_CITATION_SKIPPED = ("reviews", "experiments", "archive")  # under the dev root: point-in-time records (§4.3 rule 3)
 _OTHER_SPEC = re.compile(r"([\w./-]+\.spec)(?:\.md)?(?:#|\s+)R(\d+)")
 _PLACEHOLDER_ID = "M<n>"
 _NO_HINT = "<the path from the project root>"
@@ -136,23 +153,26 @@ class SpecReferenceError(Exception):
 
 @dataclass(frozen=True)
 class Step:
-    """One step of an athlos file: its line, its state and, for an ``R`` step, the id it names."""
+    """One step of an athlos file: its line, its state and, for an ``R`` step, the id and the name it names."""
 
     line: int
     text: str
     checked: bool
     spec: str
     scenario: str
+    name: str = ""
 
 
 @dataclass(frozen=True)
 class AthlosSteps:
-    """The steps of one athlos, read from its ``ATHLOS.md``."""
+    """The steps of one athlos, read from its ``ATHLOS.md``, with its name (the file's ``name``) and its plan title."""
 
     athlos: str
     file: str
     steps: tuple[Step, ...]
     path: Path
+    name: str = ""
+    title: str = ""
 
 
 @dataclass(frozen=True)
@@ -197,10 +217,10 @@ def _step_of(line: int, text: str, *, checked: bool) -> Step:
     match = _STEP.match(text)
     if match is None:
         return Step(line, text, checked, "", "")
-    return Step(line, text, checked, match.group(1) or "", match.group(2))
+    return Step(line, text, checked, match.group(1) or "", match.group(2), match.group(3) or "")
 
 
-def _athlos_steps(athlos: str, path: Path, doc: park.AthlosDoc, report: Report) -> AthlosSteps:
+def _athlos_steps(athlos: str, path: Path, doc: park.AthlosDoc, report: Report, title: str = "") -> AthlosSteps:
     step_lines = [
         number
         for number, line in enumerate(path.read_text(encoding="utf-8").split("\n"), start=1)
@@ -211,7 +231,7 @@ def _athlos_steps(athlos: str, path: Path, doc: park.AthlosDoc, report: Report) 
     steps = tuple(
         _step_of(number, text, checked=checked) for number, (text, checked) in zip(step_lines, doc.steps, strict=True)
     )
-    return AthlosSteps(athlos, report.display(path), steps, path)
+    return AthlosSteps(athlos, report.display(path), steps, path, doc.header.name, title)
 
 
 def _read_athlos_file(ergon: Path, line: park.AthlosLine, park_texts: Mapping, report: Report) -> AthlosSteps | None:
@@ -224,7 +244,7 @@ def _read_athlos_file(ergon: Path, line: park.AthlosLine, park_texts: Mapping, r
     except park.ParkError as exc:
         report.add("plan-unreadable", report.display(path), reason=exc)
         return None
-    return None if doc is None else _athlos_steps(line.id, path, doc, report)
+    return None if doc is None else _athlos_steps(line.id, path, doc, report, line.label)
 
 
 def read_plans(project_root: Path, report: Report) -> Plans | None:
@@ -421,12 +441,22 @@ def _check_requirements(run: _Run, spec: Spec) -> None:
             )
             continue
         _check_marker(run, spec, requirement)
+        _check_requirement_name(run, spec, requirement)
         if requirement.athlos_error:
             run.report.add(
                 "athlos-tag", spec.path, requirement.line, number=requirement.number, text=requirement.athlos_text
             )
         if requirement.number not in with_scenario:
             run.report.add("requirement-no-scenario", spec.path, requirement.line, number=requirement.number)
+
+
+def _check_requirement_name(run: _Run, spec: Spec, requirement: Requirement) -> None:
+    """A heading carries the requirement's name, 2 to 4 lowercase words joined by ``-`` (R15.1)."""
+    values = {"number": requirement.number, "title": requirement.title}
+    if not requirement.name:
+        run.report.add("name-missing", spec.path, requirement.line, **values)
+    elif not NAME_FORM.fullmatch(requirement.name):
+        run.report.add("name-form", spec.path, requirement.line, name=requirement.name, **values)
 
 
 def _check_scenarios(run: _Run, spec: Spec, checked: set[tuple[str, str]]) -> None:
@@ -544,6 +574,56 @@ def _check_names(run: _Run) -> None:
             run.report.add("name-twice", spec.path, name=name, first=first[name], path=spec.path)
         else:
             first[name] = spec.path
+
+
+def _family_key(spec: Spec) -> tuple[str, str]:
+    """A specification and its delta files share one key: their folder and the specification's stem."""
+    return (posixpath.dirname(spec.path), spec.family)
+
+
+def _subject(spec: Spec) -> str:
+    """The name a citation gives the specification of ``spec``: ``x`` for ``x.spec.md`` and its deltas."""
+    return spec.family.removesuffix(".spec")
+
+
+def _named(requirement: Requirement) -> bool:
+    return bool(NAME_FORM.fullmatch(requirement.name))
+
+
+def _family_names(specs: Iterable[Spec]) -> dict[tuple[str, str], dict[int, set[str]]]:
+    """``family key -> requirement number -> its names``: a delta that renames adds one while it is open (§4.3)."""
+    names: dict[tuple[str, str], dict[int, set[str]]] = {}
+    for spec in specs:
+        for requirement in spec.requirements:
+            if _named(requirement):
+                names.setdefault(_family_key(spec), {}).setdefault(requirement.number, set()).add(requirement.name)
+    return names
+
+
+def _check_requirement_names(run: _Run) -> None:
+    """A name two requirements of one specification and its delta files carry fails, naming both (R15.2).
+
+    A delta's requirement that keeps its number (``MODIFIED``) keeps its name: one number, one name, no clash.
+    """
+    seen: dict[tuple[str, str, str], tuple[int, str]] = {}
+    for spec in sorted(run.specs, key=lambda item: (_family_key(item), bool(item.delta), item.path)):
+        for requirement in spec.requirements:
+            if not _named(requirement):
+                continue
+            key = (*_family_key(spec), requirement.name)
+            first = seen.setdefault(key, (requirement.number, spec.path))
+            if first[0] != requirement.number:
+                run.report.add(
+                    "requirement-name-twice",
+                    spec.path,
+                    requirement.line,
+                    name=requirement.name,
+                    number=requirement.number,
+                    path=spec.path,
+                    other_number=first[0],
+                    other=first[1],
+                    subject=_subject(spec),
+                )
 
 
 def _added_numbers(spec: Spec) -> set[int]:
@@ -712,6 +792,45 @@ def _step_matches(
     return matches, not step.spec and len(_families(tagging)) > 1
 
 
+def _requirement_number(ident: str) -> int:
+    """The requirement number of a scenario id: ``R2.3`` is ``2``."""
+    return int(ident[1:].partition(".")[0])
+
+
+def _check_step_name(
+    run: _Run,
+    steps: AthlosSteps,
+    step: Step,
+    matches: Sequence[Spec],
+) -> None:
+    """A step's name, when written, is its requirement's (R15.5); a bare step is valid.
+
+    ``matches`` are the specifications the step resolves in, empty when it is ambiguous: only one is read.
+    """
+    if len(matches) != 1:
+        return
+    spec = matches[0]
+    number = _requirement_number(step.scenario)
+    known = (
+        _family_names(item for item in run.specs if _family_key(item) == _family_key(spec))
+        .get(_family_key(spec), {})
+        .get(number, set())
+    )
+    if not step.name or not known or resolve_name(step.name, known):
+        return
+    own = next((item.name for item in spec.requirements if item.number == number and _named(item)), min(known))
+    prefix = f"{step.spec}#" if step.spec else ""
+    run.report.add(
+        "step-name",
+        steps.file,
+        step.line,
+        step=step.text,
+        athlos=steps.athlos,
+        id=step.scenario,
+        token=f"{prefix}{step.scenario}-{own}",
+    )
+
+
 def _check_one_athlos(
     run: _Run,
     steps: AthlosSteps,
@@ -731,6 +850,7 @@ def _check_one_athlos(
         elif not matches:
             run.report.add("step-unknown", steps.file, step.line, step=step.text, athlos=athlos)
         covered.update((spec.path, step.scenario) for spec in matches)
+        _check_step_name(run, steps, step, [] if ambiguous else matches)
         if step.checked and len(matches) == 1 and not ambiguous:
             checked.add((matches[0].path, step.scenario))
             if matches[0].stage not in ("accepted", "landed"):
@@ -777,17 +897,141 @@ def _check_plans(run: _Run) -> set[tuple[str, str]]:
 
 
 # --------------------------------------------------------------------------------------
+# citations: a requirement's token written in prose (R15.3)
+# --------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Citation:
+    """One citation ``<subject>#R<n>[.<m>]-<name>`` in a Markdown file, outside code spans and fenced blocks.
+
+    ``prefix`` is the subject as written (``x``, ``x.spec.md``, ``docs/specs/x.spec.md``), ``subject`` the
+    specification it names (``x``), ``sub`` the scenario part (``.3`` or ``""``), ``start`` and ``end`` the
+    columns of the name.
+    """
+
+    path: Path
+    line: int
+    prefix: str
+    subject: str
+    number: int
+    sub: str
+    name: str
+    start: int
+    end: int
+
+    @property
+    def written(self) -> str:
+        """The citation as written."""
+        return f"{self.prefix}#R{self.number}{self.sub}-{self.name}"
+
+
+def citation_files(project_root: Path) -> list[Path]:
+    """The Markdown files whose citations the check reads, sorted by their path from the project root.
+
+    The project tree without hidden folders (``.git``, ``.ergon``, ``.worktrees``), ``node_modules`` and the dev
+    root's point-in-time records — ``reviews/``, ``experiments/``, ``archive/`` (§4.3 rule 3).
+    """
+    dev = aitna_root(project_root).resolve()
+    skipped = {dev / name for name in _CITATION_SKIPPED}
+    found: list[Path] = []
+    for folder, folders, files in os.walk(project_root):
+        here = Path(folder)
+        folders[:] = sorted(
+            name
+            for name in folders
+            if not name.startswith(".") and name != "node_modules" and (here / name).resolve() not in skipped
+        )
+        found.extend(here / name for name in files if name.endswith(".md"))
+    return sorted(found, key=lambda path: path.relative_to(project_root).as_posix())
+
+
+def _prose_matches(pattern: re.Pattern[str], line: str) -> list[re.Match[str]]:
+    """The matches of ``pattern`` in ``line`` that start outside its code spans (examples are not checked)."""
+    spans = [found.span() for found in CODE_SPAN.finditer(line)]
+    return [found for found in pattern.finditer(line) if not any(low <= found.start() < high for low, high in spans)]
+
+
+def citations(path: Path, text: str) -> list[Citation]:
+    """Every citation of ``text``, the file at ``path``, outside code spans and fenced blocks, in order."""
+    found: list[Citation] = []
+    for number, line in visible_lines(text):
+        for match in _prose_matches(_CITATION, line):
+            prefix = match.group(1)
+            subject = Path(prefix).name.removesuffix(".md").removesuffix(".spec")
+            sub = f".{match.group(3)}" if match.group(3) else ""
+            start, end = match.span(4)
+            found.append(Citation(path, number, prefix, subject, int(match.group(2)), sub, match.group(4), start, end))
+    return found
+
+
+@dataclass(frozen=True)
+class _Known:
+    """What the specifications hold for citations: numbers and names by subject, and each number's own name."""
+
+    numbers: Mapping[str, set[int]]
+    names: Mapping[tuple[str, int], set[str]]
+    own: Mapping[tuple[str, int], str]
+
+
+def _known(specs: Iterable[Spec]) -> _Known:
+    numbers: dict[str, set[int]] = {}
+    names: dict[tuple[str, int], set[str]] = {}
+    own: dict[tuple[str, int], str] = {}
+    for spec in sorted(specs, key=lambda item: (bool(item.delta), item.path)):
+        subject = _subject(spec)
+        for requirement in spec.requirements:
+            numbers.setdefault(subject, set()).add(requirement.number)
+            if _named(requirement):
+                names.setdefault((subject, requirement.number), set()).add(requirement.name)
+                own.setdefault((subject, requirement.number), requirement.name)
+    return _Known(numbers, names, own)
+
+
+def _check_citations(run: _Run) -> None:
+    """A citation whose name is not its requirement's fails; one of an unknown specification is a warning (R15.3)."""
+    known = _known(run.specs)
+    for path in citation_files(run.root):
+        shown = run.report.display(path)
+        for citation in citations(path, path.read_text(encoding="utf-8", errors="replace")):
+            key = (citation.subject, citation.number)
+            if citation.subject not in known.numbers:
+                why = f"no specification the record names is {citation.subject}"
+                run.report.add("citation-unknown", shown, citation.line, citation=citation.written, why=why)
+            elif citation.number not in known.numbers[citation.subject]:
+                why = f"{citation.subject} holds no R{citation.number}"
+                run.report.add("citation-unknown", shown, citation.line, citation=citation.written, why=why)
+            elif key in known.names and not resolve_name(citation.name, known.names[key]):
+                token = f"{citation.prefix}#R{citation.number}{citation.sub}-{known.own[key]}"
+                run.report.add(
+                    "citation-name",
+                    shown,
+                    citation.line,
+                    citation=citation.written,
+                    number=citation.number,
+                    subject=citation.subject,
+                    name=known.own[key],
+                    token=token,
+                )
+
+
+# --------------------------------------------------------------------------------------
 # show: where each step of an athlos stands
 # --------------------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
 class StepState:
-    """One step of an athlos as ``show`` prints it: its label, its derived state and, when failing, why."""
+    """One step of an athlos as ``show`` prints it: its label, its derived state and, when failing, why.
+
+    ``requirement`` is the line of the requirement its scenario belongs to, its token and then its title
+    (``R2-keeps-ground — Title``), or ``""`` for a free-text step or one that names no single scenario.
+    """
 
     step: str
     state: str
     reason: str = ""
+    requirement: str = ""
 
 
 def _scenario_problem(run: _Run, spec: Spec, scenario: Scenario) -> str:
@@ -814,7 +1058,8 @@ def _step_state(
     states, reasons = show_texts["state"], show_texts["reasons"]
     if not step.scenario:
         return StepState(step.text, states["done" if step.checked else "open"])
-    label = f"{step.spec}#{step.scenario}" if step.spec else step.scenario
+    named = f"{step.scenario}-{step.name}" if step.name else step.scenario
+    label = f"{step.spec}#{named}" if step.spec else named
     matches, ambiguous = _step_matches(step, steps.athlos, tagging, belonging)
     if ambiguous:
         choices = _choices(step, tagging)
@@ -822,14 +1067,53 @@ def _step_state(
         return StepState(label, states["failing"], reason)
     if len(matches) != 1:
         return StepState(label, states["failing"], jsondata.fill(reasons["no_scenario"], {"athlos": steps.athlos}))
-    if not step.checked:
-        return StepState(label, states["open"])
     spec = matches[0]
+    number = _requirement_number(step.scenario)
+    requirement = next((item for item in spec.requirements if item.number == number), None)
+    heading = _title_line(show_texts, requirement_token(requirement), requirement.title) if requirement else ""
+    if not step.checked:
+        return StepState(label, states["open"], requirement=heading)
     if spec.stage not in ("accepted", "landed"):
         reason = jsondata.fill(reasons["unaccepted"], {"spec": spec.path, "stage": spec.stage or "without a stage"})
-        return StepState(label, states["failing"], reason)
+        return StepState(label, states["failing"], reason, heading)
     problem = _scenario_problem(run, spec, belonging[(spec.path, steps.athlos)][step.scenario])
-    return StepState(label, states["failing"], problem) if problem else StepState(label, states["done"])
+    return StepState(label, states["failing" if problem else "done"], problem, heading)
+
+
+def _title_line(show_texts: Mapping, token: str, title: str) -> str:
+    """``<token> — <title>``, how the tools print a requirement and an athlos alike (§4.3 rule 5), or the token."""
+    return jsondata.fill(show_texts["title_line"], {"token": token, "title": title}) if title else token
+
+
+def athlos_token(athlos: str, name: str) -> str:
+    """``A89.2-spec-carriers``, an athlos's token from its id and its file's name, or the id while it has no name."""
+    return f"{athlos}-{name}" if name else athlos
+
+
+def _show_run(project_root: Path, texts: Mapping, athlos: str) -> tuple[_Run, AthlosSteps]:
+    """The run and the steps of ``athlos``; raises ``SpecError`` when no open athlos has these steps."""
+    report = Report(texts, project_root)
+    run = _open_run(project_root, texts, report)
+    found = [item for item in (run.plans.athloses if run.plans else ()) if item.athlos == athlos]
+    if not found:
+        raise SpecError(
+            jsondata.fill(
+                texts["errors"]["show_unknown"],
+                {"athlos": athlos, "root": report.display(ergon_root(project_root))},
+            )
+        )
+    return run, found[0]
+
+
+def show_heading(project_root: Path, texts: Mapping, athlos: str) -> str:
+    """The first line ``show`` prints: the athlos's token, then its plan line's title (``A9.1-demo — the demo``).
+
+    Raises:
+        RecordError: the project's record does not parse.
+        SpecError: the record's values are unusable, or no open athlos has these steps.
+    """
+    _, steps = _show_run(project_root, texts, athlos)
+    return _title_line(texts["show"], athlos_token(athlos, steps.name), steps.title)
 
 
 def show(project_root: Path, texts: Mapping, athlos: str) -> list[StepState]:
@@ -843,31 +1127,30 @@ def show(project_root: Path, texts: Mapping, athlos: str) -> list[StepState]:
         RecordError: the project's record does not parse.
         SpecError: the record's values are unusable, or no open athlos has these steps.
     """
-    report = Report(texts, project_root)
-    run = _open_run(project_root, texts, report)
-    found = [item for item in (run.plans.athloses if run.plans else ()) if item.athlos == athlos]
-    if not found:
-        raise SpecError(
-            jsondata.fill(
-                texts["errors"]["show_unknown"],
-                {"athlos": athlos, "root": report.display(ergon_root(project_root))},
-            )
-        )
+    run, steps = _show_run(project_root, texts, athlos)
     tagging = [spec for spec in run.specs if athlos in tagged_athloses(spec)]
     belonging = _belonging(run)
-    return [_step_state(run, found[0], step, tagging, belonging) for step in found[0].steps]
+    return [_step_state(run, steps, step, tagging, belonging) for step in steps.steps]
 
 
-def show_lines(states: Sequence[StepState], athlos: str, texts: Mapping) -> list[str]:
-    """The lines ``show`` prints: one per step, then one summary."""
+def show_lines(states: Sequence[StepState], athlos: str, texts: Mapping, heading: str = "") -> list[str]:
+    """The lines ``show`` prints: the athlos's heading, the steps, then one summary.
+
+    Each requirement's line stands before its first step, and again wherever the requirement changes.
+    """
     show_texts = texts["show"]
-    lines = [
-        jsondata.fill(
-            show_texts["line_reason" if item.reason else "line"],
-            {"step": item.step, "state": item.state, "reason": item.reason},
+    lines = [heading] if heading else []
+    shown = ""
+    for item in states:
+        if item.requirement and item.requirement != shown:
+            lines.append(item.requirement)
+            shown = item.requirement
+        lines.append(
+            jsondata.fill(
+                show_texts["line_reason" if item.reason else "line"],
+                {"step": item.step, "state": item.state, "reason": item.reason},
+            )
         )
-        for item in states
-    ]
     counts = {name: sum(item.state == label for item in states) for name, label in show_texts["state"].items()}
     lines.append(jsondata.fill(show_texts["summary"], {"athlos": athlos, **counts}))
     return lines
@@ -929,7 +1212,13 @@ def _shown(spec: Spec, scenario: Scenario, design: str, texts: Mapping) -> list[
             "scenario",
             {"subject": spec.family.removesuffix(".spec"), "id": scenario_id(scenario), "title": scenario.title},
         ),
-        ("requirement", {"number": scenario.requirement, "title": requirement.title if requirement else none}),
+        (
+            "requirement",
+            {
+                "token": requirement_token(requirement) if requirement else f"R{scenario.requirement}",
+                "title": requirement.title if requirement else none,
+            },
+        ),
         ("ground", {"ground": (requirement.ground if requirement else "") or none}),
         ("athloses", {"athloses": (requirement.athlos_text if requirement else "") or none}),
         ("design", {"design": design or none}),
@@ -1032,15 +1321,16 @@ def _landed_head(lines: Sequence[str]) -> list[str]:
     no ground has none to keep.
     """
     head = REQUIREMENT_HEAD.match(lines[0])
-    body = REQUIREMENT_BODY.match(head.group(2)) if head else None
+    body = REQUIREMENT_BODY.match(head.group(3)) if head else None
     if head is None or body is None:
         return list(lines)
-    requirement = parse_requirement(int(head.group(1)), 0, lines[0], head.group(2))
+    requirement = parse_requirement(int(head.group(1)), 0, lines[0], head.group(3), head.group(2) or "")
     if not requirement.marker:
         return list(lines)
     ground = f" · ground {requirement.ground}" if requirement.ground else ""
     athloses = f" · {requirement.athlos_text}" if requirement.athlos_text else ""
-    return [f"### R{requirement.number} — {split_top_level(body.group(1))[0]}{ground}{athloses}", *lines[1:]]
+    token = requirement_token(requirement)
+    return [f"### {token} — {split_top_level(body.group(1))[0]}{ground}{athloses}", *lines[1:]]
 
 
 def _blank_ended(lines: Sequence[str]) -> list[str]:
@@ -1431,6 +1721,152 @@ def commit_lines(landing: Landing, texts: Mapping) -> list[str]:
         jsondata.fill(land["commit_add"], {"paths": " ".join(landing.paths)}),
         jsondata.fill(land["commit_message"], {"athlos": landing.athlos, "specs": ", ".join(landing.specs)}),
     ]
+
+
+# --------------------------------------------------------------------------------------
+# rename: a requirement's name rewritten everywhere a person wrote it (R15.6)
+# --------------------------------------------------------------------------------------
+
+_RENAME_TARGET = re.compile(r"^((?:[\w.-]+/)*[\w.-]+)#R(\d+)$")
+
+
+@dataclass(frozen=True)
+class _Edit:
+    """One token to rewrite: the file, the line (from 1), the columns of the text replaced, and the new text."""
+
+    path: Path
+    line: int
+    start: int
+    end: int
+    text: str
+
+
+@dataclass(frozen=True)
+class Rename:
+    """What ``rename`` prints and writes: the lines, each edited file with its new text, and the old names."""
+
+    lines: tuple[str, ...]
+    writes: tuple[tuple[Path, str], ...]
+    old: str = ""
+
+
+def _heading_edits(run: _Run, family: Sequence[Spec], number: int, name: str) -> list[_Edit]:
+    """The token of every heading of ``R<number>`` in the specification and its delta files."""
+    edits: list[_Edit] = []
+    for spec in family:
+        path = run.root / spec.path
+        lines = path.read_text(encoding="utf-8").split("\n")
+        for requirement in spec.requirements:
+            head = REQUIREMENT_HEAD.match(lines[requirement.line - 1]) if requirement.number == number else None
+            if head is not None:
+                end = head.end(2) if head.group(2) is not None else head.end(1)
+                edits.append(_Edit(path, requirement.line, head.start(1) - 1, end, f"R{number}-{name}"))
+    return edits
+
+
+def _citation_edits(run: _Run, subject: str, number: int, old: set[str], name: str) -> list[_Edit]:
+    """The name of every citation of ``<subject>#R<number>`` that carries an old name, outside code and archives."""
+    edits: list[_Edit] = []
+    for path in citation_files(run.root) if old else ():
+        for citation in citations(path, path.read_text(encoding="utf-8", errors="replace")):
+            resolved = resolve_name(citation.name, old)
+            if citation.subject == subject and citation.number == number and resolved:
+                edits.append(_Edit(path, citation.line, citation.start, citation.start + len(resolved), name))
+    return edits
+
+
+def _step_edits(run: _Run, family: Sequence[Spec], number: int, old: set[str], name: str) -> list[_Edit]:
+    """The name of every step of ``R<number>.<m>`` written with an old name, bare in an athlos the family tags."""
+    subject = _subject(family[0])
+    tagged = {athlos for spec in family for athlos in tagged_athloses(spec)}
+    edits: list[_Edit] = []
+    for steps in run.plans.athloses if run.plans and old else ():
+        for step in steps.steps:
+            resolved = resolve_name(step.name, old) if step.name and step.line else ""
+            mine = step.spec.removesuffix(".spec") == subject if step.spec else steps.athlos in tagged
+            if not resolved or not mine or _requirement_number(step.scenario) != number:
+                continue
+            line = steps.path.read_text(encoding="utf-8").split("\n")[step.line - 1]
+            start = line.find(f"{step.scenario}-{resolved}") + len(step.scenario) + 1
+            edits.append(_Edit(steps.path, step.line, start, start + len(resolved), name))
+    return edits
+
+
+def _rewritten(path: Path, edits: Sequence[_Edit]) -> str:
+    """The text of ``path`` with ``edits`` made, right to left on each line so the columns hold."""
+    lines = path.read_text(encoding="utf-8").split("\n")
+    for edit in sorted(edits, key=lambda item: (item.line, item.start), reverse=True):
+        text = lines[edit.line - 1]
+        lines[edit.line - 1] = text[: edit.start] + edit.text + text[edit.end :]
+    return "\n".join(lines)
+
+
+def _rename_family(run: _Run, texts: Mapping, target: str, name: str) -> tuple[list[Spec], str, int]:
+    """The specification and delta files ``target`` names, its subject and its number; refuses what cannot be."""
+    errors = texts["errors"]
+    match = _RENAME_TARGET.fullmatch(target)
+    if match is None:
+        raise SpecError(jsondata.fill(errors["rename_target"], {"target": target}))
+    if not NAME_FORM.fullmatch(name):
+        raise SpecError(jsondata.fill(errors["rename_form"], {"target": target, "name": name}))
+    subject = Path(match.group(1)).name.removesuffix(".md").removesuffix(".spec")
+    number = int(match.group(2))
+    values = {"target": target, "subject": subject, "number": str(number), "name": name}
+    family = [spec for spec in run.specs if _subject(spec) == subject]
+    if not family:
+        raise SpecError(jsondata.fill(errors["rename_spec"], values))
+    held = [item for spec in family for item in spec.requirements]
+    if not any(item.number == number for item in held):
+        raise SpecError(jsondata.fill(errors["rename_number"], values))
+    taken = next((item for item in held if item.number != number and item.name == name), None)
+    if taken is not None:
+        raise SpecError(jsondata.fill(errors["rename_taken"], {**values, "other": str(taken.number)}))
+    return sorted(family, key=lambda spec: (bool(spec.delta), spec.path)), subject, number
+
+
+def plan_rename(project_root: Path, texts: Mapping, target: str, name: str) -> Rename:
+    """The rename of ``target`` (``<specification>#R<n>``) to ``name``, written nowhere yet (§4.3 rule 4).
+
+    It rewrites the heading in the specification and its delta files, every citation outside code and archives,
+    and every step that carries an old name.
+
+    Raises:
+        RecordError: the project's record does not parse.
+        SpecError: the target or the name is unusable, or another requirement holds the name.
+    """
+    run = _open_run(project_root, texts, Report(texts, project_root))
+    family, subject, number = _rename_family(run, texts, target, name)
+    old = {item.name for spec in family for item in spec.requirements if item.number == number and _named(item)}
+    edits = [
+        *_heading_edits(run, family, number, name),
+        *_citation_edits(run, subject, number, old, name),
+        *_step_edits(run, family, number, old, name),
+    ]
+    by_path: dict[Path, list[_Edit]] = {}
+    for edit in edits:
+        by_path.setdefault(edit.path, []).append(edit)
+    rename_texts = texts["rename"]
+    lines = []
+    for path, own in by_path.items():
+        text = path.read_text(encoding="utf-8").split("\n")
+        for edit in own:
+            before = text[edit.line - 1][edit.start : edit.end]
+            values = {"path": display_path(path, project_root), "line": str(edit.line), "before": before}
+            lines.append(jsondata.fill(rename_texts["line"], {**values, "after": edit.text}))
+    writes = tuple((path, _rewritten(path, own)) for path, own in by_path.items())
+    return Rename(tuple(lines), writes, ", ".join(sorted(old)))
+
+
+def rename_header(rename: Rename, texts: Mapping, target: str, name: str, *, applied: bool) -> str:
+    """The first line ``rename`` prints: the target, its old name and its new one, preview or written."""
+    shown = rename.old or texts["rename"]["unnamed"]
+    key = "applied" if applied else "preview"
+    return jsondata.fill(texts["rename"][key], {"target": target, "old": shown, "name": name})
+
+
+def apply_rename(rename: Rename) -> None:
+    """Write a planned rename through ``park.write_files``, so a failure leaves every file as it was."""
+    park.write_files(rename.writes)
 
 
 # --------------------------------------------------------------------------------------
@@ -1884,7 +2320,10 @@ def _check_against_target(run: _Run, revisions: _Revisions, paths: Sequence[str]
             if before.get(requirement.number) == written.get(requirement.number):
                 continue  # the branch did not write it: the merge base holds it as it stands
             kind = requirement.marker.split(" ", 1)[0]
-            if kind == "ADDED" and requirement.number in held:
+            # a number the merge base and the target hold alike is the branch's to edit (naming it, R15.7): only one
+            # the target holds otherwise is a clash
+            clash = requirement.number in held and held[requirement.number] != before.get(requirement.number)
+            if kind == "ADDED" and clash:
                 free = max({*held, *(item.number for item in spec.requirements)}) + 1
                 run.report.add(
                     "pack-number-held",
@@ -2006,6 +2445,7 @@ def check(project_root: Path, texts: Mapping, base: Base | None = None) -> list[
         return report.findings
     checked = _check_plans(run)
     _check_names(run)
+    _check_requirement_names(run)
     for spec in specs:
         _check_stage(run, spec)
         _check_requirements(run, spec)
@@ -2016,6 +2456,7 @@ def check(project_root: Path, texts: Mapping, base: Base | None = None) -> list[
         _check_ground_stage(run, spec)
         if _is_delta(spec):
             _check_delta(run, spec)
+    _check_citations(run)
     if base is not None:
         _check_drift(run, base)
     report.add(
@@ -2056,7 +2497,8 @@ def _run_show(args: argparse.Namespace, texts: Mapping) -> int:
     if notice:
         raise SpecError(jsondata.fill(texts["errors"]["root"], {"notice": notice}))
     if args.test is None:
-        print("\n".join(show_lines(show(root, texts, args.athlos), args.athlos, texts)))
+        states = show(root, texts, args.athlos)
+        print("\n".join(show_lines(states, args.athlos, texts, show_heading(root, texts, args.athlos))))
         return 0
     lines = show_test(root, args.test, texts)
     if not lines:
@@ -2077,6 +2519,17 @@ def _run_land(args: argparse.Namespace, texts: Mapping) -> int:
     header = texts["land"]["applied" if args.apply else "preview"]
     lines = [jsondata.fill(header, {"athlos": args.athlos}), *landing.lines]
     print("\n".join([*lines, *(commit_lines(landing, texts) if args.apply else [])]))
+    return 0
+
+
+def _run_rename(args: argparse.Namespace, texts: Mapping) -> int:
+    root, notice = resolve_project_root(args.root)
+    if notice:
+        raise SpecError(jsondata.fill(texts["errors"]["root"], {"notice": notice}))
+    rename = plan_rename(root, texts, args.requirement, args.name)
+    if args.apply:
+        apply_rename(rename)
+    print("\n".join([rename_header(rename, texts, args.requirement, args.name, applied=args.apply), *rename.lines]))
     return 0
 
 
@@ -2140,6 +2593,15 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="BRANCH",
         help="The target branch (default: [git] default_branch, else the remote's default branch).",
     )
+    rename_verb = commands.add_parser(
+        "rename",
+        parents=[common],
+        help="Preview, or with --apply write, a requirement's new name at its heading, its citations and its steps.",
+        allow_abbrev=False,
+    )
+    rename_verb.add_argument("requirement", help="The requirement, as <specification>#R<n>, such as spec-notation#R14.")
+    rename_verb.add_argument("name", help="The new name: 2 to 4 lowercase words joined by -, such as keeps-ground.")
+    rename_verb.add_argument("--apply", action="store_true", help="Write the rename; it commits nothing.")
     return parser
 
 
@@ -2148,6 +2610,7 @@ _COMMANDS: Mapping[str, Callable[[argparse.Namespace, Mapping], int]] = {
     "show": _run_show,
     "land": _run_land,
     "pack": _run_pack,
+    "rename": _run_rename,
 }
 
 

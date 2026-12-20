@@ -37,7 +37,7 @@ TASK_SECTIONS = {
     "Done when": "- `uv run pytest -q → exit 0`",
 }
 SPEC_TEXT = (
-    "# Spec\n\n> **Stage: accepted.**\n\n### R1 — the thing · ADDED · A1.1\n\n"
+    "# Spec\n\n> **Stage: accepted.**\n\n### R1-rule-1 — the thing · ADDED · A1.1\n\n"
     "- **R1.1 — it works.** Test: `unit t.py::test_a`.\n"
 )
 

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,7 +25,10 @@ from common.record import read_akmon_toml_strict
 
 _RECORD_FILE = ".akmon.toml"
 _ATHLOS_ID = r"(?:[A-Z]\d+|_T\d+)\.\d+"
-REQUIREMENT_HEAD = re.compile(r"^###\s+R(\d+)\b(.*)$")
+# ``### R<n>[-<name>] — …``: the number, the name as written after its ``-`` (``None`` when there is no ``-``), the rest
+REQUIREMENT_HEAD = re.compile(r"^###\s+R(\d+)(?:-(\S*))?(?![\w-])(.*)$")
+# a requirement's short name: 2 to 4 lowercase words joined by ``-``, the first starting with a letter (§4.3)
+NAME_FORM = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+){1,3}$")
 REQUIREMENT_BODY = re.compile(r"^ — (.+)$")
 _SCENARIO_HEAD = re.compile(r"^- \*\*R(\d+)\.(\d+)\b")
 _SCENARIO_TITLE = re.compile(r"^- \*\*R\d+\.\d+\s*—\s*(.*?)\.?\*\*")
@@ -37,7 +40,7 @@ TABLE_HEADER = re.compile(r"^\|\s*Athlos\s*\|")
 _TABLE_ROW = re.compile(rf"^\|\s*({_ATHLOS_ID})\b[^|]*\|([^|]*)\|")
 _REQUIREMENT_RANGE = re.compile(r"R(\d+)(?:\.\d+)?(?:\s*[\u2013-]\s*R(\d+)(?:\.\d+)?)?")
 _OPEN_MARKER = re.compile(r"\[OPEN\s+(D-[A-Za-z0-9][\w-]*)")
-_CODE_SPAN = re.compile(r"`[^`]*`")
+CODE_SPAN = re.compile(r"`[^`]*`")
 _ATHLOS_PIECE = re.compile(rf"({_ATHLOS_ID})(?:\s*[\u2013-]\s*({_ATHLOS_ID}))?")
 _ATHLOS_SPLIT = re.compile(r"\s*,\s*|\s+and\s+")
 ATHLOS_PARTS = re.compile(r"^((?:[A-Z]\d+|_T\d+))\.(\d+)$")
@@ -75,7 +78,7 @@ class Requirement:
     one a landed requirement keeps as ``· ground <decision>`` (D-A89-LAND-GROUND); ``ground`` is no marker.
     A group is one list element of the athlos part; a range expands to its group's every athlos.
     ``malformed`` marks a line that does not read ``### R<n> — <title> ...``; ``athlos_error`` an
-    athlos part that does not parse.
+    athlos part that does not parse. ``name`` is the short name written after ``R<n>-`` (``""`` when none is).
     """
 
     number: int
@@ -88,6 +91,7 @@ class Requirement:
     malformed: bool = False
     athlos_error: bool = False
     ground: str = ""
+    name: str = ""
 
 
 @dataclass(frozen=True)
@@ -155,7 +159,7 @@ class SpecConfig:
 # --------------------------------------------------------------------------------------
 
 
-def _visible_lines(text: str) -> list[tuple[int, str]]:
+def visible_lines(text: str) -> list[tuple[int, str]]:
     """``(line number, line)`` pairs outside fenced code blocks."""
     visible: list[tuple[int, str]] = []
     fenced = False
@@ -240,15 +244,15 @@ def _athlos_groups_or_none(text: str) -> tuple[tuple[str, ...], ...] | None:
         return None
 
 
-def parse_requirement(number: int, line: int, text: str, rest: str) -> Requirement:
-    """The ``### R<n>`` line at ``line`` (``rest`` is what follows its number) as a requirement.
+def parse_requirement(number: int, line: int, text: str, rest: str, name: str = "") -> Requirement:
+    """The ``### R<n>[-<name>]`` line at ``line`` (``rest`` is what follows its token) as a requirement.
 
     A ``ground <decision>`` part, which landing leaves where ``ADDED (<decision>)`` stood, is the ground and no
     marker, wherever it stands among the parts after the title.
     """
     body = REQUIREMENT_BODY.match(rest)
     if body is None:
-        return Requirement(number, line, text, malformed=True)
+        return Requirement(number, line, text, malformed=True, name=name)
     title, *after = split_top_level(body.group(1))
     grounds = [found.group(1) for part in after if (found := _GROUND_PART.match(part))]
     parts = [title, *(part for part in after if not _GROUND_PART.match(part))]
@@ -269,6 +273,7 @@ def parse_requirement(number: int, line: int, text: str, rest: str) -> Requireme
         groups or (),
         athlos_error=bool(athlos_text) and groups is None,
         ground=marker_ground(marker) or (grounds[0] if grounds else ""),
+        name=name,
     )
 
 
@@ -317,7 +322,7 @@ def _requirement_numbers(cell: str) -> frozenset[int]:
 
 def parse_spec(path: str, text: str) -> Spec:
     """A specification file as its stage, requirements, scenarios, table and open markers."""
-    lines = _visible_lines(text)
+    lines = visible_lines(text)
     stage, stage_line, table_line = "", 0, 0
     requirements: list[Requirement] = []
     scenarios: list[Scenario] = []
@@ -327,7 +332,7 @@ def parse_spec(path: str, text: str) -> Spec:
     for index, (number, line) in enumerate(lines):
         head, scenario = REQUIREMENT_HEAD.match(line), _SCENARIO_HEAD.match(line)
         if head:
-            requirements.append(parse_requirement(int(head.group(1)), number, line, head.group(2)))
+            requirements.append(parse_requirement(int(head.group(1)), number, line, head.group(3), head.group(2) or ""))
         elif scenario:
             scenarios.append(_parse_scenario(scenario, number, _scenario_text(lines, index)))
         elif not stage and not requirements and (found := _STAGE_LINE.match(line)):
@@ -338,7 +343,7 @@ def parse_spec(path: str, text: str) -> Spec:
             table_line = number
         elif row := _TABLE_ROW.match(line):
             table.append(TableRow(number, row.group(1), _requirement_numbers(row.group(2))))
-        opens.extend((number, code) for code in _OPEN_MARKER.findall(_CODE_SPAN.sub("", line)))
+        opens.extend((number, code) for code in _OPEN_MARKER.findall(CODE_SPAN.sub("", line)))
     name = Path(path).name
     stem = name.removesuffix(".md")
     delta = _DELTA_NAME.match(name)
@@ -377,6 +382,20 @@ def display_path(path: Path, root: Path) -> str:
         return path.relative_to(root).as_posix()
     except ValueError:
         return str(path)
+
+
+def requirement_token(requirement: Requirement) -> str:
+    """``R<n>-<name>``, the requirement's token, or ``R<n>`` while it has no name (§4.3)."""
+    return f"R{requirement.number}-{requirement.name}" if requirement.name else f"R{requirement.number}"
+
+
+def resolve_name(written: str, known: Iterable[str]) -> str:
+    """The longest known name ``written`` is, or starts with before a ``-``; ``""`` when none is (§4.3 rule 3).
+
+    So prose such as ``x#R2-keeps-ground-related`` resolves to ``keeps-ground``, no false failure.
+    """
+    fitting = [name for name in known if name and (written == name or written.startswith(f"{name}-"))]
+    return max(fitting, key=len) if fitting else ""
 
 
 def scenario_id(scenario: Scenario) -> str:

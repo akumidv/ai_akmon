@@ -32,6 +32,7 @@ import { codePointCompare } from "../common/sort.mjs";
  * @property {Record<string, any>} land
  * @property {Record<string, any>} ready
  * @property {Record<string, any>} pack
+ * @property {Record<string, any>} rename
  * @property {string} drift_no_athlos
  * @property {Record<string, {severity: string, message: string, fix: string}>} rules
  */
@@ -40,7 +41,10 @@ const RECORD_FILE = ".akmon.toml";
 /** `\w` of Python's `re`, as a character-class body. */
 export const WORD = "\\p{L}\\p{N}_";
 const ATHLOS_ID = String.raw`(?:[A-Z]\p{Nd}+|_T\p{Nd}+)\.\p{Nd}+`;
-export const REQUIREMENT_HEAD = new RegExp(String.raw`^###\s+R(\p{Nd}+)(?![${WORD}])(.*)$`, "su");
+// `### R<n>[-<name>] — …`: the number, the name as written after its `-` (`undefined` when there is no `-`), the rest
+export const REQUIREMENT_HEAD = new RegExp(String.raw`^###\s+R(\p{Nd}+)(?:-(\S*))?(?![${WORD}-])(.*)$`, "su");
+// a requirement's short name: 2 to 4 lowercase words joined by `-`, the first starting with a letter (§4.3)
+export const NAME_FORM = /^[a-z][a-z0-9]*(?:-[a-z0-9]+){1,3}$/u;
 export const REQUIREMENT_BODY = /^ — (.+)$/su;
 const SCENARIO_HEAD = /^- \*\*R(\p{Nd}+)\.(\p{Nd}+)(?![\p{L}\p{N}_])/u;
 const SCENARIO_TITLE = /^- \*\*R\p{Nd}+\.\p{Nd}+\s*—\s*([^\n]*?)\.?\*\*/u;
@@ -52,7 +56,7 @@ export const TABLE_HEADER = /^\|\s*Athlos\s*\|/u;
 const TABLE_ROW = new RegExp(String.raw`^\|\s*(${ATHLOS_ID})(?![${WORD}])[^|]*\|([^|]*)\|`, "su");
 const REQUIREMENT_RANGE = /R(\p{Nd}+)(?:\.\p{Nd}+)?(?:\s*[–-]\s*R(\p{Nd}+)(?:\.\p{Nd}+)?)?/gu;
 const OPEN_MARKER = /\[OPEN\s+(D-[A-Za-z0-9][\p{L}\p{N}_-]*)/gu;
-const CODE_SPAN = /`[^`]*`/gu;
+export const CODE_SPAN = /`[^`]*`/gu;
 const ATHLOS_PIECE = new RegExp(String.raw`^(${ATHLOS_ID})(?:\s*[–-]\s*(${ATHLOS_ID}))?$`, "u");
 const ATHLOS_SPLIT = /\s*,\s*|\s+and\s+/u;
 export const ATHLOS_PARTS = /^((?:[A-Z]\p{Nd}+|_T\p{Nd}+))\.(\p{Nd}+)$/u;
@@ -100,6 +104,7 @@ export function specTexts() {
  * @property {boolean} athlosError the athlos part does not parse
  * @property {string} ground the decision it comes from: an `ADDED (<decision>)` marker's, or the `· ground <decision>`
  *   a landed requirement keeps (D-A89-LAND-GROUND); `ground` is no marker
+ * @property {string} name the short name written after `R<n>-` (`""` when none is)
  */
 
 /**
@@ -180,7 +185,7 @@ export function displayPath(path, root) {
  * @param {string} text
  * @returns {[number, string][]}
  */
-function _visibleLines(text) {
+export function visibleLines(text) {
   /** @type {[number, string][]} */
   const visible = [];
   let fenced = false;
@@ -321,7 +326,22 @@ export function markerIsValid(marker) {
 }
 
 /**
- * The `### R<n>` line at `line` (`rest` is what follows its number) as a requirement.
+ * The marker and the athlos part of a heading's parts after its title: a lone second part that reads as athloses is
+ * the athlos part, any other second part is the marker.
+ * @param {readonly string[]} parts the title and what follows it, the grounds left out
+ * @returns {{marker: string, athlosText: string}}
+ */
+function _markerAndAthloses(parts) {
+  if (parts.length === 2 && _athlosGroups(parts[1]) !== null) {
+    return { marker: "", athlosText: parts[1] };
+  }
+  return parts.length >= 2
+    ? { marker: parts[1], athlosText: parts.slice(2).join(SEPARATOR) }
+    : { marker: "", athlosText: "" };
+}
+
+/**
+ * The `### R<n>[-<name>]` line at `line` (`rest` is what follows its token) as a requirement.
  *
  * A `ground <decision>` part, which landing leaves where `ADDED (<decision>)` stood, is the ground and no marker,
  * wherever it stands among the parts after the title.
@@ -329,9 +349,10 @@ export function markerIsValid(marker) {
  * @param {number} line
  * @param {string} text
  * @param {string} rest
+ * @param {string} [name]
  * @returns {Requirement}
  */
-export function parseRequirement(number, line, text, rest) {
+export function parseRequirement(number, line, text, rest, name = "") {
   const base = {
     number,
     line,
@@ -343,6 +364,7 @@ export function parseRequirement(number, line, text, rest) {
     malformed: false,
     athlosError: false,
     ground: "",
+    name,
   };
   const body = REQUIREMENT_BODY.exec(rest);
   if (body === null) {
@@ -351,14 +373,7 @@ export function parseRequirement(number, line, text, rest) {
   const [title, ...after] = splitTopLevel(body[1]);
   const grounds = after.map((part) => GROUND_PART.exec(part)).filter((found) => found !== null);
   const parts = [title, ...after.filter((part) => !GROUND_PART.test(part))];
-  let marker = "";
-  let athlosText = "";
-  if (parts.length === 2 && _athlosGroups(parts[1]) !== null) {
-    athlosText = parts[1];
-  } else if (parts.length >= 2) {
-    marker = parts[1];
-    athlosText = parts.slice(2).join(SEPARATOR);
-  }
+  const { marker, athlosText } = _markerAndAthloses(parts);
   const groups = athlosText ? _athlosGroups(athlosText) : [];
   return {
     ...base,
@@ -501,7 +516,7 @@ function _nameFields(path) {
  * @returns {Spec}
  */
 export function parseSpec(path, text) {
-  const lines = _visibleLines(text);
+  const lines = visibleLines(text);
   let stage = "";
   let stageLine = 0;
   let tableLine = 0;
@@ -519,7 +534,7 @@ export function parseSpec(path, text) {
     const scenario = SCENARIO_HEAD.exec(line);
     let found;
     if (head) {
-      requirements.push(parseRequirement(pyInt(head[1]), number, line, head[2]));
+      requirements.push(parseRequirement(pyInt(head[1]), number, line, head[3], head[2]));
     } else if (scenario) {
       scenarios.push(_parseScenario(scenario, number, _scenarioText(lines, index)));
     } else if (stage === "" && requirements.length === 0 && (found = STAGE_LINE.exec(line))) {
@@ -568,6 +583,33 @@ export function isDeltaName(name) {
 export function markerGround(marker) {
   const match = MARKER.exec(marker);
   return match && match[1] === "ADDED" && match[2] ? match[2] : "";
+}
+
+/**
+ * `R<n>-<name>`, the requirement's token, or `R<n>` while it has no name (§4.3).
+ * @param {Requirement} requirement
+ * @returns {string}
+ */
+export function requirementToken(requirement) {
+  return requirement.name ? `R${requirement.number}-${requirement.name}` : `R${requirement.number}`;
+}
+
+/**
+ * The longest known name `written` is, or starts with before a `-`; `""` when none is (§4.3 rule 3).
+ *
+ * So prose such as `x#R2-keeps-ground-related` resolves to `keeps-ground`, no false failure.
+ * @param {string} written
+ * @param {Iterable<string>} known
+ * @returns {string}
+ */
+export function resolveName(written, known) {
+  let best = "";
+  for (const name of known) {
+    if (name && (written === name || written.startsWith(`${name}-`)) && name.length > best.length) {
+      best = name;
+    }
+  }
+  return best;
 }
 
 /**

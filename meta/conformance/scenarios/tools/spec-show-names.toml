@@ -1,0 +1,70 @@
+id = "tools/spec-show-names"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:spec"]
+
+# R15.4: `show A9.1` prints the athlos and each requirement alike, the token and then the title — the athlos
+# `A9.1-demo — the demo` (its file's name, its plan line's title) first, `R2-keeps-ground — Title` before the
+# first step of R2 — and each step's state as before. Both implementations print the same lines and exit 0.
+
+[fixture]
+attach = "none"
+git = false
+
+[fixture.files]
+"_aitna/.akmon.toml" = """
+[spec]
+paths = ["specs/*.spec.md"]
+"""
+"specs/x.spec.md" = """
+# Specification — a fixture
+
+> **Stage: accepted.** Design: none.
+
+### R2-keeps-ground — Title · ADDED (ADR 0034/D17) · A9.1
+
+The check SHALL keep it.
+
+- **R2.1 — first.** Test: `unit tests/test_x.py::test_a`.
+- **R2.2 — second.** Test: `unit tests/test_x.py::test_a`.
+
+| Athlos | Requirements |
+|---|---|
+| A9.1 the demo | R2 |
+"""
+"tests/test_x.py" = "def test_a():\n    pass\n"
+"_aitna/.ergon/A9-demo/PLAN.md" = """
+---
+id: A9
+name: demo
+title: demo
+tasks: A9
+---
+# Plan
+
+## Athlos
+
+- A9.1 · the demo · tasks A9 · result: done
+"""
+"_aitna/.ergon/A9-demo/1/ATHLOS.md" = """
+---
+id: A9
+name: demo
+next: x
+---
+
+## Steps
+
+- [x] R2.1-keeps-ground
+- [ ] R2.2
+- [ ] register the tool
+"""
+
+[run]
+tool = "spec"
+argv = ["show", "A9.1", "--root", "."]
+
+[expected]
+exit = 0
+stderr = ""
+stdout = "A9.1-demo — the demo\nR2-keeps-ground — Title\nR2.1-keeps-ground: done\nR2.2: open\nregister the tool: open\nA9.1: 1 done, 0 failing, 2 open\n"

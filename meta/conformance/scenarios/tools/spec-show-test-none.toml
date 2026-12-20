@@ -17,13 +17,13 @@ git = false
 
 > **Stage: accepted.** Design: [x](../design/x.md).
 
-### R1 — One · ADDED (D-X (a)) · A9.2
+### R1-rule-1 — One · ADDED (D-X (a)) · A9.2
 
 The check SHALL do one.
 
 - **R1.1 — first.** Test: `unit meta/tests/test_x.py::test_b`.
 
-### R2 — Two · ADDED (ADR 0034/D17) · A9.1
+### R2-rule-2 — Two · ADDED (ADR 0034/D17) · A9.1
 
 The check SHALL do two.
 

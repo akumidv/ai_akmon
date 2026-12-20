@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * The specification check: `akmon tool spec check`, the steps of an athlos (`spec show <athlos>`), its landing
- * (`spec land`) and the way back from a test (`spec show --test`) — the JavaScript twin of `tools/spec.py` (A89.1,
+ * (`spec land`), a requirement's rename (`spec rename`) and the way back from a test (`spec show --test`) — the JavaScript twin of `tools/spec.py` (A89.1,
  * ADR 0020 D01). The Python module is the spec: the same findings in the same order, the same stdout
  * lines and exit codes; its docstring carries the full account of the rules. The texts are the shared
  * `tools/spec.json`, read once by `main`.
@@ -40,9 +40,11 @@ import {
 } from "./park/park.mjs";
 import {
   ATHLOS_PARTS,
+  CODE_SPAN,
   DELTA_SUFFIX,
   DESIGN_LINK,
   MARKER,
+  NAME_FORM,
   REQUIREMENT_BODY,
   REQUIREMENT_HEAD,
   SpecError,
@@ -58,6 +60,8 @@ import {
   pathParts,
   readConfig,
   relativeTo,
+  requirementToken,
+  resolveName,
   scenarioAthloses,
   scenarioId,
   specFiles,
@@ -65,6 +69,7 @@ import {
   splitTopLevel,
   taggedAthloses,
   unacceptedSpecs,
+  visibleLines,
 } from "./spec_parse.mjs";
 
 // The plan-free layer lives in `spec_parse.mjs`; this module re-exports what its callers read here.
@@ -92,7 +97,13 @@ export {
 
 const PROG = "spec.mjs";
 const MEASUREMENT_ID = /^M\p{Nd}+$/u;
-const STEP = new RegExp(String.raw`^(?:([${WORD}.-]+)#)?(R\p{Nd}+(?:\.\p{Nd}+)?)(?![${WORD}])`, "u");
+const STEP = new RegExp(String.raw`^(?:([${WORD}.-]+)#)?(R\p{Nd}+(?:\.\p{Nd}+)?)(?:-(\S*))?(?![${WORD}-])`, "u");
+// a citation of another specification's requirement by its token: `x#R2-keeps-ground`, `x.spec.md#R2.1-keeps-ground`
+const CITATION = new RegExp(
+  String.raw`(?<![${WORD}./#-])((?:[${WORD}.-]+/)*[${WORD}.-]+)#R(\p{Nd}+)(?:\.(\p{Nd}+))?-([a-z0-9]+(?:-[a-z0-9]+)*)`,
+  "gu",
+);
+const CITATION_SKIPPED = ["reviews", "experiments", "archive"]; // under the dev root: point-in-time records (§4.3 rule 3)
 const OTHER_SPEC = new RegExp(String.raw`([${WORD}./-]+\.spec)(?:\.md)?(?:#|\s+)R(\p{Nd}+)`, "gu");
 const PLACEHOLDER_ID = "M<n>";
 const NO_HINT = "<the path from the project root>";
@@ -123,11 +134,14 @@ class SpecReferenceError extends Error {
 }
 
 /**
- * One step of an athlos file: its line, its state and, for an `R` step, the id it names.
- * @typedef {{readonly line: number, readonly text: string, readonly checked: boolean, readonly spec: string, readonly scenario: string}} Step
+ * One step of an athlos file: its line, its state and, for an `R` step, the id and the name it names.
+ * @typedef {{readonly line: number, readonly text: string, readonly checked: boolean, readonly spec: string, readonly scenario: string, readonly name: string}} Step
  */
 
-/** @typedef {{readonly athlos: string, readonly file: string, readonly steps: readonly Step[], readonly path: string}} AthlosSteps */
+/**
+ * The steps of one athlos, read from its `ATHLOS.md`, with its name (the file's `name`) and its plan title.
+ * @typedef {{readonly athlos: string, readonly file: string, readonly steps: readonly Step[], readonly path: string, readonly name: string, readonly title: string}} AthlosSteps
+ */
 
 /** @typedef {{readonly declared: ReadonlySet<string>, readonly athloses: readonly AthlosSteps[]}} Plans */
 
@@ -191,9 +205,9 @@ class Report {
 function _stepOf(line, text, checked) {
   const match = STEP.exec(text);
   if (match === null) {
-    return { line, text, checked, spec: "", scenario: "" };
+    return { line, text, checked, spec: "", scenario: "", name: "" };
   }
-  return { line, text, checked, spec: match[1] ?? "", scenario: match[2] };
+  return { line, text, checked, spec: match[1] ?? "", scenario: match[2], name: match[3] ?? "" };
 }
 
 /**
@@ -201,9 +215,10 @@ function _stepOf(line, text, checked) {
  * @param {string} path
  * @param {import("./park/park.mjs").AthlosDoc} doc
  * @param {Report} report
+ * @param {string} [title]
  * @returns {AthlosSteps}
  */
-function _athlosSteps(athlos, path, doc, report) {
+function _athlosSteps(athlos, path, doc, report, title = "") {
   const markers = [report.texts.step_unchecked, report.texts.step_checked];
   let stepLines = readText(path)
     .split("\n")
@@ -212,7 +227,7 @@ function _athlosSteps(athlos, path, doc, report) {
     stepLines = doc.steps.map(() => 0);
   }
   const steps = doc.steps.map(([text, checked], index) => _stepOf(stepLines[index], text, checked));
-  return { athlos, file: report.display(path), steps, path };
+  return { athlos, file: report.display(path), steps, path, name: doc.header.name, title };
 }
 
 /**
@@ -238,7 +253,7 @@ function _readAthlosFile(ergon, line, parkTexts_, report) {
     report.add("plan-unreadable", report.display(path), 0, { reason: exc.message });
     return null;
   }
-  return doc === null ? null : _athlosSteps(line.id, path, doc, report);
+  return doc === null ? null : _athlosSteps(line.id, path, doc, report, line.label);
 }
 
 /**
@@ -600,6 +615,7 @@ function _checkRequirements(run, spec) {
       continue;
     }
     _checkMarker(run, spec, requirement);
+    _checkRequirementName(run, spec, requirement);
     if (requirement.athlosError) {
       run.report.add("athlos-tag", spec.path, requirement.line, {
         number: requirement.number,
@@ -609,6 +625,21 @@ function _checkRequirements(run, spec) {
     if (!withScenario.has(requirement.number)) {
       run.report.add("requirement-no-scenario", spec.path, requirement.line, { number: requirement.number });
     }
+  }
+}
+
+/**
+ * A heading carries the requirement's name, 2 to 4 lowercase words joined by `-` (R15.1).
+ * @param {Run} run
+ * @param {Spec} spec
+ * @param {Requirement} requirement
+ */
+function _checkRequirementName(run, spec, requirement) {
+  const values = { number: requirement.number, title: requirement.title };
+  if (!requirement.name) {
+    run.report.add("name-missing", spec.path, requirement.line, values);
+  } else if (!NAME_FORM.test(requirement.name)) {
+    run.report.add("name-form", spec.path, requirement.line, { name: requirement.name, ...values });
   }
 }
 
@@ -844,6 +875,90 @@ function _checkNames(run) {
       first.set(name, spec.path);
     } else {
       run.report.add("name-twice", spec.path, 0, { name, first: known, path: spec.path });
+    }
+  }
+}
+
+/**
+ * A specification and its delta files share one key: their folder and the specification's stem.
+ * @param {Spec} spec
+ * @returns {string}
+ */
+function _familyKey(spec) {
+  return `${posix.dirname(spec.path)}\u0000${spec.family}`;
+}
+
+/**
+ * The name a citation gives the specification of `spec`: `x` for `x.spec.md` and its deltas.
+ * @param {Spec} spec
+ * @returns {string}
+ */
+function _subject(spec) {
+  return spec.family.replace(/\.spec$/u, "");
+}
+
+/**
+ * @param {Requirement} requirement
+ * @returns {boolean}
+ */
+function _named(requirement) {
+  return NAME_FORM.test(requirement.name);
+}
+
+/**
+ * `family key -> requirement number -> its names`: a delta that renames adds one while it is open (§4.3).
+ * @param {Iterable<Spec>} specs
+ * @returns {Map<string, Map<number, Set<string>>>}
+ */
+function _familyNames(specs) {
+  /** @type {Map<string, Map<number, Set<string>>>} */
+  const names = new Map();
+  for (const spec of specs) {
+    for (const requirement of spec.requirements) {
+      if (_named(requirement)) {
+        const numbers = names.get(_familyKey(spec)) ?? new Map();
+        names.set(_familyKey(spec), numbers);
+        numbers.set(requirement.number, (numbers.get(requirement.number) ?? new Set()).add(requirement.name));
+      }
+    }
+  }
+  return names;
+}
+
+/**
+ * A name two requirements of one specification and its delta files carry fails, naming both (R15.2).
+ *
+ * A delta's requirement that keeps its number (`MODIFIED`) keeps its name: one number, one name, no clash.
+ * @param {Run} run
+ */
+function _checkRequirementNames(run) {
+  /** @type {Map<string, [number, string]>} */
+  const seen = new Map();
+  const ordered = [...run.specs].sort(
+    (left, right) =>
+      codePointCompare(posix.dirname(left.path), posix.dirname(right.path)) ||
+      codePointCompare(left.family, right.family) ||
+      Number(Boolean(left.delta)) - Number(Boolean(right.delta)) ||
+      codePointCompare(left.path, right.path),
+  );
+  for (const spec of ordered) {
+    for (const requirement of spec.requirements) {
+      if (!_named(requirement)) {
+        continue;
+      }
+      const key = `${_familyKey(spec)}\u0000${requirement.name}`;
+      const first = seen.get(key) ?? /** @type {[number, string]} */ ([requirement.number, spec.path]);
+      seen.set(key, first);
+      if (first[0] !== requirement.number) {
+        run.report.add("requirement-name-twice", spec.path, requirement.line, {
+          name: requirement.name,
+          number: requirement.number,
+          path: spec.path,
+          other_number: first[0],
+          other: first[1],
+          subject: _subject(spec),
+        });
+      }
     }
   }
 }
@@ -1117,17 +1232,59 @@ function _choices(step, tagging) {
 }
 
 /**
+ * The requirement number of a scenario id: `R2.3` is `2`.
+ * @param {string} ident
+ * @returns {number}
+ */
+function _requirementNumber(ident) {
+  return pyInt(ident.slice(1).split(".")[0]);
+}
+
+/**
+ * A step's name, when written, is its requirement's (R15.5); a bare step is valid.
+ *
+ * `matches` are the specifications the step resolves in, empty when it is ambiguous: only one is read.
+ * @param {Run} run
+ * @param {AthlosSteps} steps
+ * @param {Step} step
+ * @param {readonly Spec[]} matches
+ * @param {ReadonlyMap<string, ReadonlyMap<number, ReadonlySet<string>>>} names
+ */
+function _checkStepName(run, steps, step, matches, names) {
+  if (matches.length !== 1) {
+    return;
+  }
+  const spec = matches[0];
+  const number = _requirementNumber(step.scenario);
+  const known = names.get(_familyKey(spec))?.get(number) ?? new Set();
+  if (!step.name || known.size === 0 || resolveName(step.name, known)) {
+    return;
+  }
+  const own =
+    spec.requirements.find((item) => item.number === number && _named(item))?.name ??
+    [...known].sort(codePointCompare)[0];
+  const prefix = step.spec ? `${step.spec}#` : "";
+  run.report.add("step-name", steps.file, step.line, {
+    step: step.text,
+    athlos: steps.athlos,
+    id: step.scenario,
+    token: `${prefix}${step.scenario}-${own}`,
+  });
+}
+
+/**
  * @param {Run} run
  * @param {AthlosSteps} steps
  * @param {readonly Spec[]} tagging
- * @param {ReadonlyMap<string, ReadonlyMap<string, Scenario>>} belonging
- * @param {Set<string>} checked
+ * @param {{belonging: ReadonlyMap<string, ReadonlyMap<string, Scenario>>, checked: Set<string>, names: ReadonlyMap<string, ReadonlyMap<number, ReadonlySet<string>>>}} lookups
+ *   what the plans pass reads once for every athlos
  */
-function _checkOneAthlos(run, steps, tagging, belonging, checked) {
+function _checkOneAthlos(run, steps, tagging, lookups) {
+  const { belonging, checked, names } = lookups;
   const athlos = steps.athlos;
   /** @type {Set<string>} */
   const covered = new Set();
-  const context = { run, steps, tagging, belonging, covered, checked };
+  const context = { run, steps, tagging, belonging, covered, checked, names };
   for (const step of steps.steps) {
     if (step.scenario) {
       // a step without an `R<n>` id is free text (R3.6)
@@ -1177,6 +1334,7 @@ function _stepMatches(step, athlos, tagging, belonging) {
  * @property {ReadonlyMap<string, ReadonlyMap<string, Scenario>>} belonging
  * @property {Set<string>} covered
  * @property {Set<string>} checked
+ * @property {ReadonlyMap<string, ReadonlyMap<number, ReadonlySet<string>>>} names
  */
 
 /**
@@ -1185,7 +1343,7 @@ function _stepMatches(step, athlos, tagging, belonging) {
  * @param {Step} step
  */
 function _checkStepOf(context, step) {
-  const { run, steps, tagging, belonging, covered } = context;
+  const { run, steps, tagging, belonging, covered, names } = context;
   const athlos = steps.athlos;
   const { matches, ambiguous } = _stepMatches(step, athlos, tagging, belonging);
   if (ambiguous) {
@@ -1197,6 +1355,7 @@ function _checkStepOf(context, step) {
   for (const spec of matches) {
     covered.add(_pairKey(spec.path, step.scenario));
   }
+  _checkStepName(run, steps, step, ambiguous ? [] : matches, names);
   if (step.checked && matches.length === 1 && !ambiguous) {
     _markChecked(context, step, matches[0]);
   }
@@ -1244,10 +1403,241 @@ function _checkPlans(run) {
     }
   }
   const belonging = _belonging(run);
+  const names = _familyNames(run.specs);
   for (const steps of run.plans.athloses) {
-    _checkOneAthlos(run, steps, tagging.get(steps.athlos) ?? [], belonging, checked);
+    _checkOneAthlos(run, steps, tagging.get(steps.athlos) ?? [], { belonging, checked, names });
   }
   return checked;
+}
+
+// --------------------------------------------------------------------------------------
+// citations: a requirement's token written in prose (R15.3)
+// --------------------------------------------------------------------------------------
+
+/**
+ * One citation `<subject>#R<n>[.<m>]-<name>` in a Markdown file, outside code spans and fenced blocks.
+ *
+ * `prefix` is the subject as written (`x`, `x.spec.md`, `docs/specs/x.spec.md`), `subject` the specification it
+ * names (`x`), `sub` the scenario part (`.3` or `""`), `start` and `end` the columns of the name.
+ * @typedef {{readonly line: number, readonly prefix: string, readonly subject: string, readonly number: number, readonly sub: string, readonly name: string, readonly start: number, readonly end: number}} Citation
+ */
+
+/**
+ * The citation as written.
+ * @param {Citation} citation
+ * @returns {string}
+ */
+function _written(citation) {
+  return `${citation.prefix}#R${citation.number}${citation.sub}-${citation.name}`;
+}
+
+/**
+ * `path.resolve()`: the real path, or the absolute one when it does not exist.
+ * @param {string} path
+ * @returns {string}
+ */
+function _realPath(path) {
+  try {
+    return fs.realpathSync(path);
+  } catch {
+    return posix.resolve(path);
+  }
+}
+
+/**
+ * Whether `path` is a folder a walk lists among its folders (a symbolic link to one is listed, not entered).
+ * @param {fs.Dirent} entry
+ * @param {string} path
+ * @returns {boolean}
+ */
+function _listsAsFolder(entry, path) {
+  if (!entry.isSymbolicLink()) {
+    return entry.isDirectory();
+  }
+  try {
+    return fs.statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The Markdown files whose citations the check reads, sorted by their path from the project root.
+ *
+ * The project tree without hidden folders (`.git`, `.ergon`, `.worktrees`), `node_modules` and the dev
+ * root's point-in-time records — `reviews/`, `experiments/`, `archive/` (§4.3 rule 3).
+ * @param {string} projectRoot
+ * @returns {string[]}
+ */
+function citationFiles(projectRoot) {
+  const dev = _realPath(aitnaRoot(projectRoot));
+  const skipped = new Set(CITATION_SKIPPED.map((name) => pyPath(dev, name)));
+  /** @type {string[]} */
+  const found = [];
+  /** @param {string} here */
+  const walk = (here) => {
+    let entries;
+    try {
+      entries = fs.readdirSync(here, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    /** @type {string[]} */
+    const folders = [];
+    for (const entry of entries) {
+      const own = pyPath(here, entry.name);
+      if (!_listsAsFolder(entry, own)) {
+        if (entry.name.endsWith(".md")) {
+          found.push(own);
+        }
+      } else if (
+        !entry.isSymbolicLink() &&
+        !entry.name.startsWith(".") &&
+        entry.name !== "node_modules" &&
+        !skipped.has(_realPath(own))
+      ) {
+        folders.push(own);
+      }
+    }
+    for (const folder of folders) {
+      walk(folder);
+    }
+  };
+  walk(projectRoot);
+  return found
+    .map((path) => /** @type {[string, string]} */ ([relativeTo(path, projectRoot) ?? path, path]))
+    .sort((left, right) => codePointCompare(left[0], right[0]))
+    .map(([, path]) => path);
+}
+
+/**
+ * The matches of `pattern` (global) in `line` that start outside its code spans (examples are not checked).
+ * @param {RegExp} pattern
+ * @param {string} line
+ * @returns {RegExpExecArray[]}
+ */
+function _proseMatches(pattern, line) {
+  const spans = [...line.matchAll(CODE_SPAN)].map((found) => [found.index, found.index + found[0].length]);
+  return [...line.matchAll(pattern)].filter(
+    (found) => !spans.some(([low, high]) => low <= found.index && found.index < high),
+  );
+}
+
+/**
+ * Every citation of `text` outside code spans and fenced blocks, in order.
+ * @param {string} text
+ * @returns {Citation[]}
+ */
+function citations(text) {
+  /** @type {Citation[]} */
+  const found = [];
+  for (const [number, line] of visibleLines(text)) {
+    for (const match of _proseMatches(CITATION, line)) {
+      const prefix = match[1];
+      const subject = posix
+        .basename(prefix)
+        .replace(/\.md$/u, "")
+        .replace(/\.spec$/u, "");
+      const start = match.index + match[0].length - match[4].length;
+      found.push({
+        line: number,
+        prefix,
+        subject,
+        number: pyInt(match[2]),
+        sub: match[3] ? `.${match[3]}` : "",
+        name: match[4],
+        start,
+        end: start + match[4].length,
+      });
+    }
+  }
+  return found;
+}
+
+/**
+ * The text of a Markdown file as a tolerant reader takes it: invalid bytes replaced, newlines universal.
+ * @param {string} path
+ * @returns {string}
+ */
+function _lenientText(path) {
+  return fs.readFileSync(path).toString("utf8").replace(/\r\n?/gu, "\n");
+}
+
+/**
+ * What the specifications hold for citations: numbers and names by subject, and each number's own name.
+ * @typedef {{readonly numbers: ReadonlyMap<string, ReadonlySet<number>>, readonly names: ReadonlyMap<string, ReadonlySet<string>>, readonly own: ReadonlyMap<string, string>}} Known
+ */
+
+/**
+ * @param {string} subject
+ * @param {number} number
+ * @returns {string}
+ */
+function _subjectKey(subject, number) {
+  return `${subject}\u0000${number}`;
+}
+
+/**
+ * @param {Iterable<Spec>} specs
+ * @returns {Known}
+ */
+function _known(specs) {
+  /** @type {Map<string, Set<number>>} */
+  const numbers = new Map();
+  /** @type {Map<string, Set<string>>} */
+  const names = new Map();
+  /** @type {Map<string, string>} */
+  const own = new Map();
+  const ordered = [...specs].sort(
+    (left, right) =>
+      Number(Boolean(left.delta)) - Number(Boolean(right.delta)) || codePointCompare(left.path, right.path),
+  );
+  for (const spec of ordered) {
+    const subject = _subject(spec);
+    for (const requirement of spec.requirements) {
+      numbers.set(subject, (numbers.get(subject) ?? new Set()).add(requirement.number));
+      if (_named(requirement)) {
+        const key = _subjectKey(subject, requirement.number);
+        names.set(key, (names.get(key) ?? new Set()).add(requirement.name));
+        if (!own.has(key)) {
+          own.set(key, requirement.name);
+        }
+      }
+    }
+  }
+  return { numbers, names, own };
+}
+
+/**
+ * A citation whose name is not its requirement's fails; one of an unknown specification is a warning (R15.3).
+ * @param {Run} run
+ */
+function _checkCitations(run) {
+  const known = _known(run.specs);
+  for (const path of citationFiles(run.root)) {
+    const shown = run.report.display(path);
+    for (const citation of citations(_lenientText(path))) {
+      const key = _subjectKey(citation.subject, citation.number);
+      const held = known.numbers.get(citation.subject);
+      const names = known.names.get(key);
+      if (held === undefined) {
+        const why = `no specification the record names is ${citation.subject}`;
+        run.report.add("citation-unknown", shown, citation.line, { citation: _written(citation), why });
+      } else if (!held.has(citation.number)) {
+        const why = `${citation.subject} holds no R${citation.number}`;
+        run.report.add("citation-unknown", shown, citation.line, { citation: _written(citation), why });
+      } else if (names !== undefined && !resolveName(citation.name, names)) {
+        const own = /** @type {string} */ (known.own.get(key));
+        run.report.add("citation-name", shown, citation.line, {
+          citation: _written(citation),
+          number: citation.number,
+          subject: citation.subject,
+          name: own,
+          token: `${citation.prefix}#R${citation.number}${citation.sub}-${own}`,
+        });
+      }
+    }
+  }
 }
 
 // --------------------------------------------------------------------------------------
@@ -1256,7 +1646,10 @@ function _checkPlans(run) {
 
 /**
  * One step of an athlos as `show` prints it: its label, its derived state and, when failing, why.
- * @typedef {{readonly step: string, readonly state: string, readonly reason: string}} StepState
+ *
+ * `requirement` is the line of the requirement its scenario belongs to, its token and then its title
+ * (`R2-keeps-ground — Title`), or `""` for a free-text step or one that names no single scenario.
+ * @typedef {{readonly step: string, readonly state: string, readonly reason: string, readonly requirement: string}} StepState
  */
 
 /**
@@ -1280,6 +1673,17 @@ function _scenarioProblem(run, spec, scenario) {
 }
 
 /**
+ * `<token> — <title>`, how the tools print a requirement and an athlos alike (§4.3 rule 5), or the token.
+ * @param {Record<string, any>} showTexts
+ * @param {string} token
+ * @param {string} title
+ * @returns {string}
+ */
+function _titleLine(showTexts, token, title) {
+  return title ? fill(showTexts.title_line, { token, title }) : token;
+}
+
+/**
  * The derived state of one step (D-A89-STATE (a)): checked with its test there is `done`, never stored.
  * @param {Run} run
  * @param {AthlosSteps} steps
@@ -1291,25 +1695,33 @@ function _scenarioProblem(run, spec, scenario) {
 function _stepState(run, steps, step, tagging, belonging) {
   const { state: states, reasons } = run.report.texts.show;
   if (!step.scenario) {
-    return { step: step.text, state: step.checked ? states.done : states.open, reason: "" };
+    return { step: step.text, state: step.checked ? states.done : states.open, reason: "", requirement: "" };
   }
-  const label = step.spec ? `${step.spec}#${step.scenario}` : step.scenario;
+  const named = step.name ? `${step.scenario}-${step.name}` : step.scenario;
+  const label = step.spec ? `${step.spec}#${named}` : named;
   const { matches, ambiguous } = _stepMatches(step, steps.athlos, tagging, belonging);
   if (ambiguous) {
     const choices = _choices(step, tagging);
-    return { step: label, state: states.failing, reason: fill(reasons.ambiguous, { athlos: steps.athlos, choices }) };
+    const reason = fill(reasons.ambiguous, { athlos: steps.athlos, choices });
+    return { step: label, state: states.failing, reason, requirement: "" };
   }
   if (matches.length !== 1) {
-    return { step: label, state: states.failing, reason: fill(reasons.no_scenario, { athlos: steps.athlos }) };
-  }
-  if (!step.checked) {
-    return { step: label, state: states.open, reason: "" };
+    const reason = fill(reasons.no_scenario, { athlos: steps.athlos });
+    return { step: label, state: states.failing, reason, requirement: "" };
   }
   const spec = matches[0];
+  const number = _requirementNumber(step.scenario);
+  const requirement = spec.requirements.find((item) => item.number === number);
+  const heading = requirement
+    ? _titleLine(run.report.texts.show, requirementToken(requirement), requirement.title)
+    : "";
+  if (!step.checked) {
+    return { step: label, state: states.open, reason: "", requirement: heading };
+  }
   const scenario = /** @type {ReadonlyMap<string, Scenario>} */ (belonging.get(_pairKey(spec.path, steps.athlos))).get(
     step.scenario,
   );
-  return _checkedState(run, label, spec, /** @type {Scenario} */ (scenario));
+  return _checkedState(run, label, spec, /** @type {Scenario} */ (scenario), heading);
 }
 
 /**
@@ -1319,18 +1731,61 @@ function _stepState(run, steps, step, tagging, belonging) {
  * @param {string} label
  * @param {Spec} spec
  * @param {Scenario} scenario
+ * @param {string} heading
  * @returns {StepState}
  */
-function _checkedState(run, label, spec, scenario) {
+function _checkedState(run, label, spec, scenario, heading) {
   const { state: states, reasons } = run.report.texts.show;
   if (spec.stage !== "accepted" && spec.stage !== "landed") {
     const reason = fill(reasons.unaccepted, { spec: spec.path, stage: spec.stage || "without a stage" });
-    return { step: label, state: states.failing, reason };
+    return { step: label, state: states.failing, reason, requirement: heading };
   }
   const problem = _scenarioProblem(run, spec, scenario);
-  return problem
-    ? { step: label, state: states.failing, reason: problem }
-    : { step: label, state: states.done, reason: "" };
+  return { step: label, state: problem ? states.failing : states.done, reason: problem, requirement: heading };
+}
+
+/**
+ * `A89.2-spec-carriers`, an athlos's token from its id and its file's name, or the id while it has no name.
+ * @param {string} athlos
+ * @param {string} name
+ * @returns {string}
+ */
+function athlosToken(athlos, name) {
+  return name ? `${athlos}-${name}` : athlos;
+}
+
+/**
+ * The run and the steps of `athlos`.
+ * @param {string} projectRoot
+ * @param {SpecTexts} texts
+ * @param {string} athlos
+ * @param {{plans?: (projectRoot: string, report: Report) => Plans | null}} options
+ * @returns {{run: Run, steps: AthlosSteps}}
+ * @throws {SpecError} no open athlos has these steps
+ */
+function _showRun(projectRoot, texts, athlos, { plans = readPlans }) {
+  const report = new Report(texts, projectRoot);
+  const run = _openRun(projectRoot, texts, report, plans);
+  const found = (run.plans?.athloses ?? []).filter((item) => item.athlos === athlos);
+  if (found.length === 0) {
+    throw new SpecError(fill(texts.errors.show_unknown, { athlos, root: report.display(ergonRoot(projectRoot)) }));
+  }
+  return { run, steps: found[0] };
+}
+
+/**
+ * The first line `show` prints: the athlos's token, then its plan line's title (`A9.1-demo — the demo`).
+ * @param {string} projectRoot
+ * @param {SpecTexts} texts
+ * @param {string} athlos
+ * @param {{plans?: (projectRoot: string, report: Report) => Plans | null}} [options]
+ * @returns {string}
+ * @throws {RecordError} the project's record does not parse
+ * @throws {SpecError} the record's values are unusable, or no open athlos has these steps
+ */
+export function showHeading(projectRoot, texts, athlos, { plans = readPlans } = {}) {
+  const { steps } = _showRun(projectRoot, texts, athlos, { plans });
+  return _titleLine(texts.show, athlosToken(athlos, steps.name), steps.title);
 }
 
 /**
@@ -1344,33 +1799,39 @@ function _checkedState(run, label, spec, scenario) {
  * @throws {SpecError} the record's values are unusable, or no open athlos has these steps
  */
 export function show(projectRoot, texts, athlos, { plans = readPlans } = {}) {
-  const report = new Report(texts, projectRoot);
-  const run = _openRun(projectRoot, texts, report, plans);
-  const found = (run.plans?.athloses ?? []).filter((item) => item.athlos === athlos);
-  if (found.length === 0) {
-    throw new SpecError(fill(texts.errors.show_unknown, { athlos, root: report.display(ergonRoot(projectRoot)) }));
-  }
+  const { run, steps } = _showRun(projectRoot, texts, athlos, { plans });
   const tagging = run.specs.filter((spec) => taggedAthloses(spec).has(athlos));
   const belonging = _belonging(run);
-  return found[0].steps.map((step) => _stepState(run, found[0], step, tagging, belonging));
+  return steps.steps.map((step) => _stepState(run, steps, step, tagging, belonging));
 }
 
 /**
- * The lines `show` prints: one per step, then one summary.
+ * The lines `show` prints: the athlos's heading, the steps, then one summary.
+ *
+ * Each requirement's line stands before its first step, and again wherever the requirement changes.
  * @param {readonly StepState[]} states
  * @param {string} athlos
  * @param {SpecTexts} texts
+ * @param {string} [heading]
  * @returns {string[]}
  */
-export function showLines(states, athlos, texts) {
+export function showLines(states, athlos, texts, heading = "") {
   const showTexts = texts.show;
-  const lines = states.map((item) =>
-    fill(item.reason ? showTexts.line_reason : showTexts.line, {
-      step: item.step,
-      state: item.state,
-      reason: item.reason,
-    }),
-  );
+  const lines = heading ? [heading] : [];
+  let shown = "";
+  for (const item of states) {
+    if (item.requirement && item.requirement !== shown) {
+      lines.push(item.requirement);
+      shown = item.requirement;
+    }
+    lines.push(
+      fill(item.reason ? showTexts.line_reason : showTexts.line, {
+        step: item.step,
+        state: item.state,
+        reason: item.reason,
+      }),
+    );
+  }
   /** @type {Record<string, number>} */
   const counts = {};
   for (const [name, label] of Object.entries(showTexts.state)) {
@@ -1451,7 +1912,7 @@ function _joined(segments) {
 }
 
 /**
- * The lines of a requirement block with its heading cut to `### R<n> — <title> · ground <decision> · <athloses>`.
+ * The lines of a requirement block with its heading cut to `### R<n>-<name> — <title> · ground <decision> · <athloses>`.
  *
  * The ground stays (D-A89-LAND-GROUND (a), R14): `ADDED (<decision>)` becomes `ground <decision>`; a line with no
  * ground has none to keep.
@@ -1460,17 +1921,18 @@ function _joined(segments) {
  */
 function _landedHead(lines) {
   const head = REQUIREMENT_HEAD.exec(lines[0]);
-  const body = head === null ? null : REQUIREMENT_BODY.exec(head[2]);
+  const body = head === null ? null : REQUIREMENT_BODY.exec(head[3]);
   if (head === null || body === null) {
     return [...lines];
   }
-  const requirement = parseRequirement(pyInt(head[1]), 0, lines[0], head[2]);
+  const requirement = parseRequirement(pyInt(head[1]), 0, lines[0], head[3], head[2]);
   if (!requirement.marker) {
     return [...lines];
   }
   const ground = requirement.ground ? ` · ground ${requirement.ground}` : "";
   const athloses = requirement.athlosText ? ` · ${requirement.athlosText}` : "";
-  return [`### R${requirement.number} — ${splitTopLevel(body[1])[0]}${ground}${athloses}`, ...lines.slice(1)];
+  const token = requirementToken(requirement);
+  return [`### ${token} — ${splitTopLevel(body[1])[0]}${ground}${athloses}`, ...lines.slice(1)];
 }
 
 /**
@@ -2092,6 +2554,245 @@ export function commitLines(landing, texts) {
     fill(texts.land.commit_add, { paths: landing.paths.join(" ") }),
     fill(texts.land.commit_message, { athlos: landing.athlos, specs: landing.specs.join(", ") }),
   ];
+}
+
+// --------------------------------------------------------------------------------------
+// rename: a requirement's name rewritten everywhere a person wrote it (R15.6)
+// --------------------------------------------------------------------------------------
+
+const RENAME_TARGET = new RegExp(String.raw`^((?:[${WORD}.-]+/)*[${WORD}.-]+)#R(\p{Nd}+)$`, "u");
+const HEADING_LEAD = /^###\s+/u;
+
+/**
+ * One token to rewrite: the file, the line (from 1), the columns of the text replaced, and the new text.
+ * @typedef {{readonly path: string, readonly line: number, readonly start: number, readonly end: number, readonly text: string}} Edit
+ */
+
+/**
+ * What `rename` prints and writes: the lines, each edited file with its new text, and the old names.
+ * @typedef {{readonly lines: readonly string[], readonly writes: readonly (readonly [string, string])[], readonly old: string}} Rename
+ */
+
+/**
+ * The token of every heading of `R<number>` in the specification and its delta files.
+ * @param {Run} run
+ * @param {readonly Spec[]} family
+ * @param {number} number
+ * @param {string} name
+ * @returns {Edit[]}
+ */
+function _headingEdits(run, family, number, name) {
+  /** @type {Edit[]} */
+  const edits = [];
+  for (const spec of family) {
+    const path = pyPath(run.root, spec.path);
+    const lines = readText(path).split("\n");
+    for (const requirement of spec.requirements) {
+      const line = lines[requirement.line - 1];
+      const head = requirement.number === number ? REQUIREMENT_HEAD.exec(line) : null;
+      if (head !== null) {
+        const start = /** @type {RegExpExecArray} */ (HEADING_LEAD.exec(line))[0].length;
+        const end = start + `R${head[1]}`.length + (head[2] === undefined ? 0 : 1 + head[2].length);
+        edits.push({ path, line: requirement.line, start, end, text: `R${number}-${name}` });
+      }
+    }
+  }
+  return edits;
+}
+
+/**
+ * The name of every citation of `<subject>#R<number>` that carries an old name, outside code and archives.
+ * @param {Run} run
+ * @param {string} subject
+ * @param {number} number
+ * @param {ReadonlySet<string>} old
+ * @param {string} name
+ * @returns {Edit[]}
+ */
+function _citationEdits(run, subject, number, old, name) {
+  /** @type {Edit[]} */
+  const edits = [];
+  for (const path of old.size > 0 ? citationFiles(run.root) : []) {
+    for (const citation of citations(_lenientText(path))) {
+      const resolved = resolveName(citation.name, old);
+      if (citation.subject === subject && citation.number === number && resolved) {
+        edits.push({
+          path,
+          line: citation.line,
+          start: citation.start,
+          end: citation.start + resolved.length,
+          text: name,
+        });
+      }
+    }
+  }
+  return edits;
+}
+
+/**
+ * Whether `step` names `R<number>.<m>` with an old name (`resolved`) in an athlos of the family (`mine`).
+ * @param {Step} step
+ * @param {string} resolved
+ * @param {boolean} mine
+ * @param {number} number
+ * @returns {boolean}
+ */
+function _stepToRename(step, resolved, mine, number) {
+  return Boolean(resolved) && mine && _requirementNumber(step.scenario) === number;
+}
+
+/**
+ * The name of every step of `R<number>.<m>` written with an old name, bare in an athlos the family tags.
+ * @param {Run} run
+ * @param {readonly Spec[]} family
+ * @param {number} number
+ * @param {ReadonlySet<string>} old
+ * @param {string} name
+ * @returns {Edit[]}
+ */
+function _stepEdits(run, family, number, old, name) {
+  const subject = _subject(family[0]);
+  const tagged = new Set(family.flatMap((spec) => [...taggedAthloses(spec).keys()]));
+  /** @type {Edit[]} */
+  const edits = [];
+  for (const steps of run.plans !== null && old.size > 0 ? run.plans.athloses : []) {
+    for (const step of steps.steps) {
+      const resolved = step.name && step.line ? resolveName(step.name, old) : "";
+      const mine = step.spec ? step.spec.replace(/\.spec$/u, "") === subject : tagged.has(steps.athlos);
+      if (!_stepToRename(step, resolved, mine, number)) {
+        continue;
+      }
+      const line = readText(steps.path).split("\n")[step.line - 1];
+      const start = line.indexOf(`${step.scenario}-${resolved}`) + step.scenario.length + 1;
+      edits.push({ path: steps.path, line: step.line, start, end: start + resolved.length, text: name });
+    }
+  }
+  return edits;
+}
+
+/**
+ * The text of `path` with `edits` made, right to left on each line so the columns hold.
+ * @param {string} path
+ * @param {readonly Edit[]} edits
+ * @returns {string}
+ */
+function _rewritten(path, edits) {
+  const lines = readText(path).split("\n");
+  for (const edit of [...edits].sort((left, right) => right.line - left.line || right.start - left.start)) {
+    const text = lines[edit.line - 1];
+    lines[edit.line - 1] = text.slice(0, edit.start) + edit.text + text.slice(edit.end);
+  }
+  return lines.join("\n");
+}
+
+/**
+ * The specification and delta files `target` names, its subject and its number; refuses what cannot be.
+ * @param {Run} run
+ * @param {SpecTexts} texts
+ * @param {string} target
+ * @param {string} name
+ * @returns {{family: Spec[], subject: string, number: number}}
+ * @throws {SpecError} the target or the name is unusable, or another requirement holds the name
+ */
+function _renameFamily(run, texts, target, name) {
+  const errors = texts.errors;
+  const match = RENAME_TARGET.exec(target);
+  if (match === null) {
+    throw new SpecError(fill(errors.rename_target, { target }));
+  }
+  if (!NAME_FORM.test(name)) {
+    throw new SpecError(fill(errors.rename_form, { target, name }));
+  }
+  const subject = posix
+    .basename(match[1])
+    .replace(/\.md$/u, "")
+    .replace(/\.spec$/u, "");
+  const number = pyInt(match[2]);
+  const values = { target, subject, number: String(number), name };
+  const family = run.specs.filter((spec) => _subject(spec) === subject);
+  if (family.length === 0) {
+    throw new SpecError(fill(errors.rename_spec, values));
+  }
+  const held = family.flatMap((spec) => spec.requirements);
+  if (!held.some((item) => item.number === number)) {
+    throw new SpecError(fill(errors.rename_number, values));
+  }
+  const taken = held.find((item) => item.number !== number && item.name === name);
+  if (taken !== undefined) {
+    throw new SpecError(fill(errors.rename_taken, { ...values, other: String(taken.number) }));
+  }
+  const ordered = family.sort(
+    (left, right) =>
+      Number(Boolean(left.delta)) - Number(Boolean(right.delta)) || codePointCompare(left.path, right.path),
+  );
+  return { family: ordered, subject, number };
+}
+
+/**
+ * The rename of `target` (`<specification>#R<n>`) to `name`, written nowhere yet (§4.3 rule 4).
+ *
+ * It rewrites the heading in the specification and its delta files, every citation outside code and archives,
+ * and every step that carries an old name.
+ * @param {string} projectRoot
+ * @param {SpecTexts} texts
+ * @param {string} target
+ * @param {string} name
+ * @returns {Rename}
+ * @throws {RecordError} the project's record does not parse
+ * @throws {SpecError} the target or the name is unusable, or another requirement holds the name
+ */
+export function planRename(projectRoot, texts, target, name) {
+  const run = _openRun(projectRoot, texts, new Report(texts, projectRoot), readPlans);
+  const { family, subject, number } = _renameFamily(run, texts, target, name);
+  const old = new Set(
+    family.flatMap((spec) =>
+      spec.requirements.filter((item) => item.number === number && _named(item)).map((item) => item.name),
+    ),
+  );
+  const edits = [
+    ..._headingEdits(run, family, number, name),
+    ..._citationEdits(run, subject, number, old, name),
+    ..._stepEdits(run, family, number, old, name),
+  ];
+  /** @type {Map<string, Edit[]>} */
+  const byPath = new Map();
+  for (const edit of edits) {
+    byPath.set(edit.path, [...(byPath.get(edit.path) ?? []), edit]);
+  }
+  /** @type {string[]} */
+  const lines = [];
+  for (const [path, own] of byPath) {
+    const text = readText(path).split("\n");
+    for (const edit of own) {
+      const before = text[edit.line - 1].slice(edit.start, edit.end);
+      const values = { path: displayPath(path, projectRoot), line: String(edit.line), before };
+      lines.push(fill(texts.rename.line, { ...values, after: edit.text }));
+    }
+  }
+  const writes = [...byPath].map(([path, own]) => /** @type {[string, string]} */ ([path, _rewritten(path, own)]));
+  return { lines, writes, old: [...old].sort(codePointCompare).join(", ") };
+}
+
+/**
+ * The first line `rename` prints: the target, its old name and its new one, preview or written.
+ * @param {Rename} rename
+ * @param {SpecTexts} texts
+ * @param {string} target
+ * @param {string} name
+ * @param {{applied: boolean}} options
+ * @returns {string}
+ */
+export function renameHeader(rename, texts, target, name, { applied }) {
+  const shown = rename.old || texts.rename.unnamed;
+  return fill(texts.rename[applied ? "applied" : "preview"], { target, old: shown, name });
+}
+
+/**
+ * Write a planned rename through `park`'s writer, so a failure leaves every file as it was.
+ * @param {Rename} rename
+ */
+export function applyRename(rename) {
+  writeFiles(rename.writes);
 }
 
 // --------------------------------------------------------------------------------------
@@ -2926,7 +3627,7 @@ function _checkAgainstTarget(run, revisions, paths) {
         _checkWritten(
           run,
           requirement,
-          { path, own, held, others: spec.requirements },
+          { path, own, held, before, others: spec.requirements },
           { target: revisions.target, byName },
         );
       }
@@ -2938,12 +3639,16 @@ function _checkAgainstTarget(run, revisions, paths) {
  * One requirement the branch wrote: an `ADDED` number the target holds, or a `MODIFIED` or `REMOVED` quote it moved.
  * @param {Run} run
  * @param {Requirement} requirement
- * @param {{path: string, own: string, held: ReadonlyMap<number, string>, others: readonly Requirement[]}} where
+ * @param {{path: string, own: string, held: ReadonlyMap<number, string>, before: ReadonlyMap<number, string>, others: readonly Requirement[]}} where
  * @param {{target: string, byName: ReadonlyMap<string, string>}} against
  */
 function _checkWritten(run, requirement, where, against) {
   const kind = requirement.marker.split(" ", 1)[0];
-  if (kind === "ADDED" && where.held.has(requirement.number)) {
+  // a number the merge base and the target hold alike is the branch's to edit (naming it, R15.7): only one the
+  // target holds otherwise is a clash
+  const clash =
+    where.held.has(requirement.number) && where.held.get(requirement.number) !== where.before.get(requirement.number);
+  if (kind === "ADDED" && clash) {
     const free = Math.max(...where.held.keys(), ...where.others.map((item) => item.number)) + 1;
     run.report.add("pack-number-held", where.path, requirement.line, {
       number: requirement.number,
@@ -3081,6 +3786,7 @@ export function check(projectRoot, texts, { plans = readPlans, base = null } = {
   }
   const checked = _checkPlans(run);
   _checkNames(run);
+  _checkRequirementNames(run);
   for (const spec of specs) {
     _checkStage(run, spec);
     _checkRequirements(run, spec);
@@ -3093,6 +3799,7 @@ export function check(projectRoot, texts, { plans = readPlans, base = null } = {
       _checkDelta(run, spec);
     }
   }
+  _checkCitations(run);
   if (base !== null) {
     _checkDrift(run, base);
   }
@@ -3205,7 +3912,13 @@ function _shown(spec, scenario, design, texts) {
   /** @type {[string, Record<string, string | number>][]} */
   const lines = [
     ["scenario", { subject: spec.family.replace(/\.spec$/u, ""), id: scenarioId(scenario), title: scenario.title }],
-    ["requirement", { number: scenario.requirement, title: requirement ? requirement.title : none }],
+    [
+      "requirement",
+      {
+        token: requirement ? requirementToken(requirement) : `R${scenario.requirement}`,
+        title: requirement ? requirement.title : none,
+      },
+    ],
     ["ground", { ground: (requirement ? requirement.ground : "") || none }],
     ["athloses", { athloses: (requirement ? requirement.athlosText : "") || none }],
     ["design", { design: design || none }],
@@ -3281,10 +3994,10 @@ function _testRefError(test, exc, projectRoot, texts) {
 
 /**
  * The parsed arguments: the command, its athlos or `--test`, and the options.
- * @typedef {{command: string, athlos: string, test: string | null, root: string | null, strict: boolean, apply: boolean, base: string | null, target: string | null, help: boolean}} Options
+ * @typedef {{command: string, athlos: string, name: string, test: string | null, root: string | null, strict: boolean, apply: boolean, base: string | null, target: string | null, help: boolean}} Options
  */
 
-const USAGE = `usage: ${PROG} [-h] {check,show,land,pack} ...
+const USAGE = `usage: ${PROG} [-h] {check,show,land,pack,rename} ...
 
 Check a project's specifications.
 
@@ -3294,6 +4007,7 @@ commands:
   show --test FILE::NAME  Show the scenario a test serves and its intent.
   land ATHLOS [--apply]  Preview, or write, the landing of an athlos's requirements.
   pack ATHLOS [--target BRANCH]  Read what the review of an athlos's job branch needs, and fail what is not ready.
+  rename SPEC#R<N> NAME [--apply]  Preview, or write, a requirement's new name at its heading, its citations and its steps.
 
 options:
   -h, --help       show this help message and exit
@@ -3320,13 +4034,13 @@ function _usageError(positionals, values) {
     return { error: "the following arguments are required: command", prog: PROG };
   }
   const command = positionals[0];
-  if (!["check", "show", "land", "pack"].includes(command)) {
+  if (!["check", "show", "land", "pack", "rename"].includes(command)) {
     return {
-      error: `argument command: invalid choice: ${pyRepr(command)} (choose from 'check', 'show', 'land', 'pack')`,
+      error: `argument command: invalid choice: ${pyRepr(command)} (choose from 'check', 'show', 'land', 'pack', 'rename')`,
       prog: PROG,
     };
   }
-  const missing = _subjectError(command, positionals.length > 1, values.test !== undefined);
+  const missing = _subjectError(command, positionals.length - 1, values.test !== undefined);
   if (missing !== "") {
     return { error: missing, prog: `${PROG} ${command}` };
   }
@@ -3337,18 +4051,33 @@ function _usageError(positionals, values) {
 /**
  * What a command lacks or has twice of its subject, the athlos or `--test`, as argparse says it; `""` when fine.
  * @param {string} command
- * @param {boolean} athlos an athlos is given
+ * @param {number} given how many positionals follow the command
  * @param {boolean} test `--test` is given
  * @returns {string}
  */
-function _subjectError(command, athlos, test) {
-  if (command === "show" && athlos && test) {
+function _subjectError(command, given, test) {
+  if (command === "show") {
+    return _showSubjectError(given, test);
+  }
+  if (command === "rename" && given < 2) {
+    return `the following arguments are required: ${given === 0 ? "requirement, name" : "name"}`;
+  }
+  return (command === "land" || command === "pack") && given === 0
+    ? "the following arguments are required: athlos"
+    : "";
+}
+
+/**
+ * What `show` lacks or has twice of its subject, as argparse says it; `""` when fine.
+ * @param {number} given how many positionals follow the command
+ * @param {boolean} test `--test` is given
+ * @returns {string}
+ */
+function _showSubjectError(given, test) {
+  if (given > 0 && test) {
     return "argument --test: not allowed with argument athlos";
   }
-  if (command === "show" && !athlos && !test) {
-    return "one of the arguments athlos --test is required";
-  }
-  return (command === "land" || command === "pack") && !athlos ? "the following arguments are required: athlos" : "";
+  return given === 0 && !test ? "one of the arguments athlos --test is required" : "";
 }
 
 /**
@@ -3358,6 +4087,9 @@ function _subjectError(command, athlos, test) {
  * @returns {number}
  */
 function _wantedPositionals(command, values) {
+  if (command === "rename") {
+    return 3;
+  }
   return command === "check" || (command === "show" && values.test !== undefined) ? 1 : 2;
 }
 
@@ -3374,7 +4106,7 @@ function _strayArguments(command, positionals, values) {
   const options = [
     ["--test", values.test, command !== "show"],
     ["--strict", values.strict, command !== "check"],
-    ["--apply", values.apply, command !== "land"],
+    ["--apply", values.apply, command !== "land" && command !== "rename"],
     ["--base", values.base, command !== "check"],
     ["--target", values.target, command !== "check" && command !== "pack"],
   ];
@@ -3413,6 +4145,7 @@ function _optionsOf(positionals, values) {
   return {
     command: positionals[0],
     athlos: positionals[1] ?? "",
+    name: positionals[2] ?? "",
     test: values.test ?? null,
     root: values["project-root"] ?? values.root ?? null,
     strict: values.strict === true,
@@ -3448,6 +4181,7 @@ function _parse(argv) {
       return {
         command: "",
         athlos: "",
+        name: "",
         test: null,
         root: null,
         strict: false,
@@ -3513,6 +4247,9 @@ export function main(argv = process.argv.slice(2)) {
     if (options.command === "pack") {
       return _runPack(root, texts, options);
     }
+    if (options.command === "rename") {
+      return _runRename(root, texts, options);
+    }
     return _runCheck(root, texts, options);
   } catch (exc) {
     return _refusal(exc, texts);
@@ -3528,7 +4265,9 @@ export function main(argv = process.argv.slice(2)) {
  */
 function _runShow(root, texts, options) {
   if (options.test === null) {
-    process.stdout.write(`${showLines(show(root, texts, options.athlos), options.athlos, texts).join("\n")}\n`);
+    const states = show(root, texts, options.athlos);
+    const heading = showHeading(root, texts, options.athlos);
+    process.stdout.write(`${showLines(states, options.athlos, texts, heading).join("\n")}\n`);
     return 0;
   }
   const lines = showTest(root, options.test, texts);
@@ -3570,6 +4309,23 @@ function _runLand(root, texts, options) {
   const header = fill(texts.land[options.apply ? "applied" : "preview"], { athlos: options.athlos });
   const lines = [header, ...landing.lines, ...(options.apply ? commitLines(landing, texts) : [])];
   process.stdout.write(`${lines.join("\n")}\n`);
+  return 0;
+}
+
+/**
+ * The `rename` command: preview a requirement's new name, or write it with `--apply`; it commits nothing.
+ * @param {string} root
+ * @param {SpecTexts} texts
+ * @param {{athlos: string, name: string, apply: boolean}} options `athlos` holds the requirement, `<spec>#R<n>`
+ * @returns {number}
+ */
+function _runRename(root, texts, options) {
+  const rename = planRename(root, texts, options.athlos, options.name);
+  if (options.apply) {
+    applyRename(rename);
+  }
+  const header = renameHeader(rename, texts, options.athlos, options.name, { applied: options.apply });
+  process.stdout.write(`${[header, ...rename.lines].join("\n")}\n`);
   return 0;
 }
 

@@ -35,7 +35,12 @@
     "test_ref": "error: --test {{test}}: {{why}}",
     "test_outside": "error: --test {{test}}: the file lies outside the project root {{root}}; write its path from that root",
     "git": "error: git {{args}} failed: {{why}}",
-    "no_target": "error: no target branch: none of {{names}} is a commit here, set [git] default_branch in the record or name one with --target"
+    "no_target": "error: no target branch: none of {{names}} is a commit here, set [git] default_branch in the record or name one with --target",
+    "rename_target": "error: rename {{target}}: write the requirement as <specification>#R<n>, such as spec-notation#R14",
+    "rename_form": "error: rename {{target}}: the name {{name}} is not 2 to 4 lowercase words joined by -, the first starting with a letter",
+    "rename_spec": "error: rename {{target}}: no specification the record names is {{subject}}",
+    "rename_number": "error: rename {{target}}: {{subject}} holds no R{{number}}",
+    "rename_taken": "error: rename {{target}}: R{{other}} of {{subject}} is named {{name}} already; give R{{number}} another name"
   },
   "show": {
     "state": {
@@ -46,6 +51,7 @@
     "line": "{{step}}: {{state}}",
     "line_reason": "{{step}}: {{state}} — {{reason}}",
     "summary": "{{athlos}}: {{done}} done, {{failing}} failing, {{open}} open",
+    "title_line": "{{token}} — {{title}}",
     "reasons": {
       "no_scenario": "no scenario of {{athlos}} has this id: write the id of one, or the step as free text that does not start with R and a digit",
       "ambiguous": "several specifications tag {{athlos}}: write {{choices}}",
@@ -53,7 +59,7 @@
       "unaccepted": "{{spec}} is {{stage}}, not accepted"
     },
     "scenario": "{{subject}}#{{id}} — {{title}}",
-    "requirement": "  requirement: R{{number}} — {{title}}",
+    "requirement": "  requirement: {{token}} — {{title}}",
     "ground": "  ground: {{ground}}",
     "athloses": "  athloses: {{athloses}}",
     "design": "  design: {{design}}",
@@ -108,8 +114,38 @@
     },
     "requirement-line": {
       "severity": "error",
-      "message": "the requirement line does not read \"### R<n> — <title> · <marker> · <athloses>\": {{text}}",
-      "fix": "rewrite it as \"### R{{number}} — <title> · ADDED · <athlos id>\""
+      "message": "the requirement line does not read \"### R<n>-<name> — <title> · <marker> · <athloses>\": {{text}}",
+      "fix": "rewrite it as \"### R{{number}}-<name> — <title> · ADDED · <athlos id>\""
+    },
+    "name-missing": {
+      "severity": "error",
+      "message": "requirement R{{number}} has no name in its heading",
+      "fix": "rewrite the heading as \"### R{{number}}-<name> — {{title}}\", <name> being 2 to 4 lowercase words of its title joined by -"
+    },
+    "name-form": {
+      "severity": "error",
+      "message": "requirement R{{number}} is named {{name}}, not 2 to 4 lowercase words joined by -, the first starting with a letter",
+      "fix": "rewrite the heading as \"### R{{number}}-<name> — {{title}}\", <name> being 2 to 4 lowercase words of its title joined by -"
+    },
+    "requirement-name-twice": {
+      "severity": "error",
+      "message": "the name {{name}} is given to R{{other_number}} in {{other}} and to R{{number}} in {{path}}",
+      "fix": "give R{{number}} a name of its own with \"akmon tool spec rename {{subject}}#R{{number}} <new-name>\""
+    },
+    "step-name": {
+      "severity": "error",
+      "message": "step {{step}} of {{athlos}} names {{id}} with a name its requirement does not carry",
+      "fix": "write the step as {{token}}, or bare as {{id}}"
+    },
+    "citation-name": {
+      "severity": "error",
+      "message": "{{citation}} names R{{number}} of {{subject}} with a name it does not carry: it is named {{name}}",
+      "fix": "write {{token}}, or put the citation in a code span when it is an example"
+    },
+    "citation-unknown": {
+      "severity": "warn",
+      "message": "{{citation}} cites no requirement the check knows: {{why}}",
+      "fix": "correct the citation, or put it in a code span when it is an example"
     },
     "marker": {
       "severity": "error",
@@ -339,5 +375,11 @@
     "absent": "(absent)",
     "section": "=== {{path}} [{{label}}{{note}}] ===",
     "reviewed_of": ", the parent of the landing commit"
+  },
+  "rename": {
+    "preview": "rename {{target}}: {{old}} → {{name}}, preview, nothing is written; add --apply to write it",
+    "applied": "rename {{target}}: {{old}} → {{name}}, written, nothing is committed",
+    "unnamed": "(no name)",
+    "line": "{{path}}:{{line}}: {{before}} → {{after}}"
   }
 }

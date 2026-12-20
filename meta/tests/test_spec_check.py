@@ -38,7 +38,7 @@ RECORD = "_aitna/.akmon.toml"
 MEASUREMENTS = "_aitna/MEASUREMENTS.md"
 TEST_FILE = "tests/test_x.py"
 GOOD_TEST = f"{TEST_FILE}::test_a"
-DEFAULT_BODY = f"""### R1 — One · ADDED (D-X (a)) · A9.1
+DEFAULT_BODY = f"""### R1-rule-1 — One · ADDED (D-X (a)) · A9.1
 
 The check SHALL do one.
 
@@ -124,7 +124,7 @@ def _with(found: list[findings_module.Finding], rule: str) -> list[findings_modu
 
 
 def test_requirement_without_scenario(tmp_path: Path) -> None:
-    body = DEFAULT_BODY + "\n### R2 — Two · ADDED · A9.1\n\nThe check SHALL do two.\n"
+    body = DEFAULT_BODY + "\n### R2-rule-2 — Two · ADDED · A9.1\n\nThe check SHALL do two.\n"
     found = _check(_project(tmp_path, specs={"a.spec.md": _spec_text(body)}))
     [finding] = _with(found, "requirement-no-scenario")
     assert "R2" in finding.message
@@ -157,7 +157,7 @@ def test_unchecked_step_exempt(tmp_path: Path) -> None:
 
 
 def test_existing_tests_pass(tmp_path: Path) -> None:
-    body = """### R1 — One · ADDED (D-X (a)) · A9.1
+    body = """### R1-rule-1 — One · ADDED (D-X (a)) · A9.1
 
 The check SHALL do one.
 
@@ -214,14 +214,14 @@ def _step_line(found: list[findings_module.Finding]) -> int:
 
 
 def test_tag_resolution() -> None:
-    body = """### R1 — One · ADDED · A9.1, A9.2
+    body = """### R1-rule-1 — One · ADDED · A9.1, A9.2
 
 The check SHALL do one.
 
 - **R1.1 — untagged: the first athlos.** Test: `unit a.py::test_a`.
 - **R1.2 — tagged.** Test: `unit a.py::test_a`. · A9.2
 
-### R2 — Two · ADDED · A9.1\u2013A9.3
+### R2-rule-2 — Two · ADDED · A9.1\u2013A9.3
 
 The check SHALL do two.
 
@@ -291,7 +291,7 @@ def test_step_before_acceptance(tmp_path: Path) -> None:
     assert _errors(_check(unchecked)) == []
 
 
-_LANDED_BODY = f"""### R1 — One · A9.1
+_LANDED_BODY = f"""### R1-rule-1 — One · A9.1
 
 The check SHALL do one.
 
@@ -324,7 +324,8 @@ def test_markers() -> None:
     assert all(spec_tool.marker_is_valid(marker) for marker in valid)
     assert not any(spec_tool.marker_is_valid(marker) for marker in invalid)
     parsed = spec_tool.parse_spec(
-        "a.spec.md", "### R1 — T · MODIFIED (the rule · of (the other) doc) · A9.1\n### R2 — T · WRONG · A9.1\n"
+        "a.spec.md",
+        "### R1-rule-1 — T · MODIFIED (the rule · of (the other) doc) · A9.1\n### R2-rule-2 — T · WRONG · A9.1\n",
     )
     assert [item.marker for item in parsed.requirements] == ["MODIFIED (the rule · of (the other) doc)", "WRONG"]
     assert parsed.requirements[0].groups == (("A9.1",),)
@@ -382,13 +383,13 @@ def test_track_specs_pass(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_finding_names_fix(tmp_path: Path) -> None:
-    body = "\n" + DEFAULT_BODY + "\n### R2 — Two · ADDED · A9.1\n\nThe check SHALL do two.\n"
+    body = "\n" + DEFAULT_BODY + "\n### R2-rule-2 — Two · ADDED · A9.1\n\nThe check SHALL do two.\n"
     found = _check(_project(tmp_path, specs={"a.spec.md": _spec_text(body)}))
     [finding] = _with(found, "requirement-no-scenario")
     file, _, line = finding.target.rpartition(":")
     text = (tmp_path / file).read_text(encoding="utf-8").split("\n")
     assert file == "docs/specs/a.spec.md"
-    assert text[int(line) - 1].startswith("### R2 ")
+    assert text[int(line) - 1].startswith("### R2-")
     assert 'add a line "- **R2.1 — ' in finding.fix
     assert all(item.fix for item in found)
     rendered = findings_module.render(finding)
@@ -398,7 +399,7 @@ def test_finding_names_fix(tmp_path: Path) -> None:
 
 def test_reference_from_project_root(tmp_path: Path) -> None:
     absolute = f"/home/me/repo/{TEST_FILE.replace('tests/', 'meta/tests/')}::test_a"
-    body = f"""### R1 — One · A9.1
+    body = f"""### R1-rule-1 — One · A9.1
 
 The check SHALL do one.
 
@@ -428,7 +429,10 @@ The check SHALL do one.
 
 
 def test_no_plans_skips_plan_rules(tmp_path: Path) -> None:
-    body = DEFAULT_BODY.replace(GOOD_TEST, f"{TEST_FILE}::test_missing") + "\n### R2 — Two · ADDED · A9.1\n\nSHALL.\n"
+    body = (
+        DEFAULT_BODY.replace(GOOD_TEST, f"{TEST_FILE}::test_missing")
+        + "\n### R2-rule-2 — Two · ADDED · A9.1\n\nSHALL.\n"
+    )
     found = _check(_project(tmp_path, specs={"a.spec.md": _spec_text(body, table="| A9.1 the athlos | R1 |")}))
     [skipped] = _with(found, "plans-skipped")
     assert "steps-against-scenarios" in skipped.message
@@ -480,7 +484,7 @@ def test_spec_name_unique(tmp_path: Path) -> None:
 def _numbered_body(numbers: Iterable[int], athlos: str, marker: str = "") -> str:
     tail = f" · {marker}" if marker else ""
     return "".join(
-        f"### R{number} — Rule {number}{tail} · {athlos}\n\nThe check SHALL do {number}.\n\n"
+        f"### R{number}-rule-{number} — Rule {number}{tail} · {athlos}\n\nThe check SHALL do {number}.\n\n"
         f"- **R{number}.1 — case.** Test: `unit {GOOD_TEST}`.\n\n"
         for number in numbers
     )
@@ -764,19 +768,19 @@ LAND_SPEC = """# Specification — a land test
 
 > **Stage: accepted.** Design: [the design](../design/x.md).
 
-### R1 — One · ADDED (D-X (a)) · A9.1
+### R1-rule-1 — One · ADDED (D-X (a)) · A9.1
 
 The check SHALL do one.
 
 - **R1.1 — first.** GIVEN a · WHEN b · THEN c. Test: `unit tests/test_x.py::test_a`.
 
-### R2 — Two · MODIFIED (other.spec R5: the old sentence) · A9.2
+### R2-rule-2 — Two · MODIFIED (other.spec R5: the old sentence) · A9.2
 
 The check SHALL do two.
 
 - **R2.1 — second.** GIVEN a · WHEN b · THEN c. Test: `unit tests/test_x.py::test_a`.
 
-### R3 — Three · REMOVED (the old rule) · A9.1
+### R3-rule-3 — Three · REMOVED (the old rule) · A9.1
 
 The check SHALL NOT do three.
 
@@ -832,7 +836,7 @@ def test_land_preview_and_apply(tmp_path: Path, capsys: pytest.CaptureFixture[st
     applied = capsys.readouterr().out
     assert "git commit" in applied and "A9.1" in applied, "it prints the commit to make"
     text = (root / "specs/x.spec.md").read_text(encoding="utf-8")
-    assert "### R1 — One · ground D-X (a) · A9.1" in text and "ADDED" not in text
+    assert "### R1-rule-1 — One · ground D-X (a) · A9.1" in text and "ADDED" not in text
     assert "R3" not in text.split("| Athlos")[0], "the removed requirement and its scenario leave the file"
     assert "MODIFIED (other.spec R5: the old sentence)" in text, "the other athlos's marker stays"
     assert "Stage: accepted" in text, "the stage stays while a marker is left"
@@ -856,7 +860,7 @@ DELTA = """# Delta — a land test
 
 > **Stage: accepted.** Delta of: [x](x.spec.md).
 
-### R4 — Four · ADDED · A9.3
+### R4-rule-4 — Four · ADDED · A9.3
 
 The check SHALL do four.
 
@@ -908,7 +912,7 @@ def _table_of(root: Path) -> list[str]:
 def test_land_rewrites_only_the_rows_that_differ(tmp_path: Path) -> None:
     """A row whose requirements already equal the derived ones stays byte-identical, however it is written."""
     extra = "".join(
-        f"### R{n} — N{n} · A9.3\n\nThe check SHALL do {n}.\n\n"
+        f"### R{n}-rule-{n} — N{n} · A9.3\n\nThe check SHALL do {n}.\n\n"
         f"- **R{n}.1 — s.** GIVEN a · WHEN b · THEN c. Test: `unit {GOOD_TEST}`.\n\n"
         for n in (4, 5, 6)
     )
@@ -941,7 +945,7 @@ SHARED_SPEC = """# Specification — a shared requirement
 
 > **Stage: accepted.** Design: [the design](../design/x.md).
 
-### R1 — One · ADDED · A9.1, A9.2
+### R1-rule-1 — One · ADDED · A9.1, A9.2
 
 The check SHALL do one.
 
@@ -965,13 +969,13 @@ def test_land_shared_requirement_waits(tmp_path: Path, capsys: pytest.CaptureFix
     out = capsys.readouterr().out
     assert "R1 waits for A9.2" in out
     text = (root / "specs/x.spec.md").read_text(encoding="utf-8")
-    assert "### R1 — One · ADDED · A9.1, A9.2" in text, "the marker stays"
+    assert "### R1-rule-1 — One · ADDED · A9.1, A9.2" in text, "the marker stays"
     assert "Stage: accepted" in text, "the stage is not landed"
 
     _write(root, f"{ergon}/2/ATHLOS.md", _athlos_text(("- [x] R1.2",)))
     assert spec_tool.main(["land", "A9.2", "--apply", "--root", str(root)]) == 0
     text = (root / "specs/x.spec.md").read_text(encoding="utf-8")
-    assert "### R1 — One · A9.1, A9.2" in text and "ADDED" not in text, "the last athlos resolves it"
+    assert "### R1-rule-1 — One · A9.1, A9.2" in text and "ADDED" not in text, "the last athlos resolves it"
     assert "Stage: landed" in text
 
 
@@ -985,14 +989,14 @@ def test_land_counts_the_athlos_of_a_scenario_tag(tmp_path: Path, capsys: pytest
     assert spec_tool.main(["land", "A9.1", "--apply", "--root", str(root)]) == 0
     assert "R1 waits for A9.2" in capsys.readouterr().out
     file = root / "specs/x.spec.md"
-    assert "### R1 — One · ADDED · A9.1" in file.read_text(encoding="utf-8"), "the marker stays"
+    assert "### R1-rule-1 — One · ADDED · A9.1" in file.read_text(encoding="utf-8"), "the marker stays"
 
     _write(root, f"{ergon}/2/ATHLOS.md", _athlos_text(("- [x] R1.2",)))
     assert spec_tool.main(["land", "A9.2", "--apply", "--root", str(root)]) == 0
     out = capsys.readouterr().out
     assert "nothing to land" not in out
     text = file.read_text(encoding="utf-8")
-    assert "### R1 — One · A9.1" in text and "ADDED" not in text, "the scenario's athlos resolves the marker"
+    assert "### R1-rule-1 — One · A9.1" in text and "ADDED" not in text, "the scenario's athlos resolves the marker"
     assert "Stage: landed" in text
 
 
@@ -1000,7 +1004,7 @@ DELTA_REMOVING = """# Delta — a removal
 
 > **Stage: accepted.** Delta of: [x](x.spec.md).
 
-### R3 — Three · REMOVED (the old rule) · A9.3
+### R3-rule-3 — Three · REMOVED (the old rule) · A9.3
 
 The check SHALL NOT do three.
 
@@ -1082,13 +1086,13 @@ def test_land_delta_modified_and_removed(tmp_path: Path, capsys: pytest.CaptureF
 
 > **Stage: accepted.** Delta of: [x](x.spec.md).
 
-### R2 — Two changed · MODIFIED (other.spec R5: the old sentence) · A9.3
+### R2-rule-2 — Two changed · MODIFIED (other.spec R5: the old sentence) · A9.3
 
 The check SHALL do two differently.
 
 - **R2.1 — second.** GIVEN a · WHEN b · THEN c. Test: `unit tests/test_x.py::test_a`.
 
-### R3 — Three · REMOVED (the old rule) · A9.3
+### R3-rule-3 — Three · REMOVED (the old rule) · A9.3
 
 The check SHALL NOT do three.
 
@@ -1135,7 +1139,7 @@ def test_land_keeps_ground(tmp_path: Path) -> None:
     root = _land_project(tmp_path, {"specs/x.spec.md": LAND_SPEC.replace("ADDED (D-X (a))", f"ADDED ({GROUND})")})
     spec_tool.apply_landing(root, TEXTS, "A9.1")
     text = (root / "specs/x.spec.md").read_text(encoding="utf-8")
-    assert f"### R1 — One · ground {GROUND} · A9.1\n" in text
+    assert f"### R1-rule-1 — One · ground {GROUND} · A9.1\n" in text
     assert "ADDED" not in text
     assert _errors(_check(root)) == [], "the landed line is no marker for the check"
 
@@ -1157,7 +1161,7 @@ DRIFT_SPEC = """# Specification — drift
 
 > **Stage: accepted.** Design: none.
 
-### R2 — Two{marker} · A9.1
+### R2-rule-2 — Two{marker} · A9.1
 
 The check SHALL do two.
 
@@ -1400,3 +1404,187 @@ def test_main_usage_errors(capsys: pytest.CaptureFixture[str]) -> None:
             spec_tool.main(argv)
         assert stopped.value.code == 2  # argparse's usage exit
         assert f"show: error: {said}" in capsys.readouterr().err
+
+
+# R15 the short name (A89.5) ------------------------------------------------------------------------
+
+
+def _named_x(stage: str = "accepted") -> str:
+    """``x.spec.md``: R1 named ``does-one`` and R2 named ``keeps-ground``, with three scenarios, tagged A9.1."""
+    body = (
+        "### R1-does-one — One · ADDED (D-X (a)) · A9.1\n\nThe check SHALL do one.\n\n"
+        f"- **R1.1 — first.** Test: `unit {GOOD_TEST}`.\n\n"
+        "### R2-keeps-ground — Title · ADDED (D-X (a)) · A9.1\n\nThe check SHALL keep it.\n\n"
+        f"- **R2.1 — first.** Test: `unit {GOOD_TEST}`.\n"
+        f"- **R2.2 — second.** Test: `unit {GOOD_TEST}`.\n"
+        f"- **R2.3 — third.** Test: `unit {GOOD_TEST}`.\n"
+    )
+    return _spec_text(body, stage=stage, table="| A9.1 the athlos | R1, R2 |")
+
+
+_NAMED_STEPS = ("- [x] R1.1", "- [x] R2.1", "- [x] R2.2", "- [x] R2.3")
+
+
+def test_requirement_needs_name(tmp_path: Path) -> None:
+    """R15.1: a heading without a name fails, its fix naming the form ``### R2-<name> — Title``."""
+    body = (
+        "### R2 — Title · ADDED (ADR 0034/D17) · A9.1\n\nThe check SHALL do two.\n\n"
+        f"- **R2.1 — first.** Test: `unit {GOOD_TEST}`.\n"
+    )
+    found = _check(_project(tmp_path / "a", specs={"x.spec.md": _spec_text(body, table="| A9.1 the athlos | R2 |")}))
+    [finding] = _with(found, "name-missing")
+    assert finding.severity == "error"
+    assert finding.target == "docs/specs/x.spec.md:5"
+    assert "### R2-<name> — Title" in finding.fix
+    assert findings_module.exit_code(found) == 1
+    # a name that is not 2 to 4 lowercase words joined by - fails too, and a good one passes
+    for name in ("Keeps-Ground", "keeps", "a-b-c-d-e", "2nd-rule"):
+        wrong = _spec_text(body.replace("### R2 —", f"### R2-{name} —"), table="| A9.1 the athlos | R2 |")
+        [finding] = _with(_check(_project(tmp_path / name, specs={"x.spec.md": wrong})), "name-form")
+        assert name in finding.message
+    named = _spec_text(body.replace("### R2 —", "### R2-keeps-ground —"), table="| A9.1 the athlos | R2 |")
+    assert _errors(_check(_project(tmp_path / "b", specs={"x.spec.md": named}))) == []
+
+
+def test_requirement_name_unique(tmp_path: Path) -> None:
+    """R15.2: a name two requirements of one specification and its delta files carry fails, naming both."""
+    base = _spec_text(
+        "### R2-keeps-ground — Two · A9.2\n\nThe check SHALL do two.\n\n"
+        f"- **R2.1 — case.** Test: `unit {GOOD_TEST}`.\n",
+        stage="landed",
+        table="| A9.2 the athlos | R2 |",
+    )
+    delta = _delta_text(
+        "### R5-keeps-ground — Five · ADDED · A9.1\n\nThe check SHALL do five.\n\n"
+        f"- **R5.1 — case.** Test: `unit {GOOD_TEST}`.\n"
+    )
+    found = _check(_project(tmp_path / "a", specs={"x.spec.md": base, "x.A9.1.delta.spec.md": delta}))
+    [finding] = _with(found, "requirement-name-twice")
+    assert "keeps-ground" in finding.message
+    assert "docs/specs/x.spec.md" in finding.message
+    assert "docs/specs/x.A9.1.delta.spec.md" in finding.message
+    assert "R2" in finding.message
+    assert "R5" in finding.message
+    assert findings_module.exit_code(found) == 1
+    # a MODIFIED requirement keeps its number's name: no clash
+    modified = _delta_text(
+        "### R2-keeps-ground — Two again · MODIFIED (it says more) · A9.1\n\nThe check SHALL do two.\n\n"
+        f"- **R2.1 — case.** Test: `unit {GOOD_TEST}`.\n"
+    )
+    found = _check(_project(tmp_path / "b", specs={"x.spec.md": base, "x.A9.1.delta.spec.md": modified}))
+    assert _with(found, "requirement-name-twice") == []
+    # two in one file
+    twice = _spec_text(
+        "### R1-keeps-ground — One · ADDED (D-X (a)) · A9.1\n\nThe check SHALL do one.\n\n"
+        f"- **R1.1 — case.** Test: `unit {GOOD_TEST}`.\n\n"
+        "### R2-keeps-ground — Two · ADDED (D-X (a)) · A9.1\n\nThe check SHALL do two.\n\n"
+        f"- **R2.1 — case.** Test: `unit {GOOD_TEST}`.\n",
+        table="| A9.1 the athlos | R1, R2 |",
+    )
+    [finding] = _with(_check(_project(tmp_path / "c", specs={"x.spec.md": twice})), "requirement-name-twice")
+    assert finding.target == "docs/specs/x.spec.md:11"
+
+
+def test_citation_name_matches(tmp_path: Path) -> None:
+    """R15.3: a citation with the wrong name fails; compounds, code, examples and archives do not."""
+    design = (
+        "# A design\n\n"
+        "It rests on x#R2-old-name.\n"  # line 3: wrong
+        "The x#R2-keeps-ground-related rule and x#R2-keeps-ground and x.spec#R2.1-keeps-ground pass.\n"
+        "In a span `x#R2-old-name` it is an example.\n"
+        "```\nx#R2-old-name\n```\n"
+        "A scenario x#R2.3-old-name fails too.\n"  # line 9: wrong
+        "A bare x#R2 is a number only.\n"
+        "Another y#R2-keeps-ground is a citation of no specification.\n"  # line 11: warning
+    )
+    files = {
+        "docs/design/a.md": design,
+        "_aitna/reviews/old.md": "# Old review\n\nIt cited x#R2-old-name.\n",
+        "_aitna/experiments/e1.md": "# Results\n\nx#R2-old-name\n",
+    }
+    found = _check(_project(tmp_path, specs={"x.spec.md": _named_x()}, files=files))
+    wrong = _with(found, "citation-name")
+    assert [item.target for item in wrong] == ["docs/design/a.md:3", "docs/design/a.md:9"]
+    assert "x#R2-keeps-ground" in wrong[0].fix
+    assert "x#R2.3-keeps-ground" in wrong[1].fix
+    assert all(item.severity == "error" for item in wrong)
+    [unknown] = _with(found, "citation-unknown")
+    assert unknown.severity == "warn"
+    assert unknown.target == "docs/design/a.md:11"
+    assert "y#R2-keeps-ground" in unknown.message
+
+
+def test_step_name_checked(tmp_path: Path) -> None:
+    """R15.5: a step's name is checked, a bare step stays valid."""
+    steps = {"A9.1": ("- [x] R1.1", "- [x] R2.1-keeps-ground", "- [x] R2.2", "- [ ] R2.3-old-name")}
+    found = _check(_project(tmp_path, specs={"x.spec.md": _named_x()}, steps=steps))
+    [finding] = _with(found, "step-name")
+    assert finding.target.endswith("ATHLOS.md:12")
+    assert "R2.3-old-name" in finding.message
+    assert "R2.3-keeps-ground" in finding.fix
+    assert _with(found, "step-unknown") == []
+    assert _with(found, "step-missing") == []
+    assert [item.code for item in _errors(found)] == ["spec.step-name"]
+    qualified = {"A9.1": ("- [x] R1.1", "- [x] x.spec#R2.1-keeps-ground", "- [x] R2.2", "- [ ] x.spec#R2.3-holds")}
+    [finding] = _with(_check(_project(tmp_path / "q", specs={"x.spec.md": _named_x()}, steps=qualified)), "step-name")
+    assert "x.spec#R2.3-keeps-ground" in finding.fix
+
+
+def _git_repo(root: Path) -> None:
+    for argv in (
+        ["init", "-q", "-b", "main"],
+        ["-c", "user.name=t", "-c", "user.email=t@t", "add", "-A"],
+        ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "start"],
+    ):
+        subprocess.run(["git", *argv], cwd=root, check=True, capture_output=True)
+
+
+def test_rename_rewrites_everywhere(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """R15.6: ``spec rename x#R2 holds-ground --apply`` rewrites the heading, the citation and the step."""
+    steps = {"A9.1": ("- [x] R1.1", "- [x] R2.1-keeps-ground", "- [x] R2.2", "- [x] R2.3")}
+    files = {"docs/design/a.md": "# A design\n\nIt rests on x#R2-keeps-ground and x#R2.2-keeps-ground.\n"}
+    root = _project(tmp_path, specs={"x.spec.md": _named_x()}, steps=steps, files=files)
+    _git_repo(root)
+    before = {path: path.read_bytes() for path in root.rglob("*.md")}
+    assert spec_tool.main(["rename", "x#R2", "holds-ground", "--root", str(root)]) == 0
+    preview = capsys.readouterr().out
+    assert "docs/specs/x.spec.md" in preview
+    assert "docs/design/a.md" in preview
+    assert {path: path.read_bytes() for path in root.rglob("*.md")} == before, "a preview writes nothing"
+    assert spec_tool.main(["rename", "x#R2", "holds-ground", "--apply", "--root", str(root)]) == 0
+    spec_text = (root / "docs/specs/x.spec.md").read_text(encoding="utf-8")
+    assert "### R2-holds-ground — Title" in spec_text
+    assert "keeps-ground" not in spec_text
+    design_text = (root / "docs/design/a.md").read_text(encoding="utf-8")
+    assert "x#R2-holds-ground and x#R2.2-holds-ground" in design_text
+    athlos_text = (root / "_aitna/.ergon/A9-demo/1/ATHLOS.md").read_text(encoding="utf-8")
+    assert "- [x] R2.1-holds-ground" in athlos_text
+    log = subprocess.run(["git", "rev-list", "--count", "HEAD"], cwd=root, check=True, capture_output=True, text=True)
+    assert log.stdout.strip() == "1", "nothing is committed"
+    assert _errors(_check(root)) == []
+
+
+def test_rename_refuses(tmp_path: Path) -> None:
+    """``rename`` refuses a name of the wrong form, a name another requirement holds and an unknown requirement."""
+    root = _project(tmp_path, specs={"x.spec.md": _named_x()})
+    for target, name, said in (
+        ("x#R2", "Holds", "2 to 4 lowercase words"),
+        ("x#R2", "does-one", "R1"),
+        ("x#R7", "holds-ground", "R7"),
+        ("y#R2", "holds-ground", "y"),
+    ):
+        with pytest.raises(spec_tool.SpecError, match=said):
+            spec_tool.plan_rename(root, TEXTS, target, name)
+
+
+def test_akmon_requirements_named() -> None:
+    """R15.7: every requirement of akmon's specifications carries a name of the token's form."""
+    unnamed = []
+    for path in sorted((_AKMON / "docs" / "specs").rglob("*.spec.md")):
+        spec = spec_tool.parse_spec(path.relative_to(_AKMON).as_posix(), path.read_text(encoding="utf-8"))
+        unnamed.extend(
+            f"{spec.path}:{item.line}"
+            for item in spec.requirements
+            if not re.fullmatch(r"[a-z][a-z0-9]*(?:-[a-z0-9]+){1,3}", item.name)
+        )
+    assert unnamed == []

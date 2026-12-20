@@ -1494,7 +1494,7 @@ const specOfC11 = (stage) => `# Specification — a hold test
 
 > **Stage: ${stage}.** Design: none.
 
-### R1 — One · ADDED · C1.1
+### R1-rule-1 — One · ADDED · C1.1
 
 The tool SHALL do one.
 

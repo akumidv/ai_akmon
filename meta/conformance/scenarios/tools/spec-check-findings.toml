@@ -21,7 +21,7 @@ git = false
 
 > **Stage: accepted.** Design: none.
 
-### R1 — One · ADDED · A9.1
+### R1-rule-1 — One · ADDED · A9.1
 
 The check SHALL do one.
 
@@ -29,11 +29,11 @@ The check SHALL do one.
 - **R1.2 — second.** GIVEN a · WHEN b · THEN c.
 - **R1.3 — third.** Test: `unit /home/me/repo/tests/test_x.py::test_a`.
 
-### R2 — Two · ADDED · A9.1
+### R2-rule-2 — Two · ADDED · A9.1
 
 The check SHALL do two, and the window is [OPEN D-WINDOW: how long?].
 
-### R3 — Three · ADDED · A7.1
+### R3-rule-3 — Three · ADDED · A7.1
 
 The check SHALL do three.
 
@@ -48,7 +48,7 @@ The check SHALL do three.
 
 > **Stage: proposed.** Design: none.
 
-### R1 — One · MODIFIED (a.spec R1: the first rule) · A9.2
+### R1-rule-1 — One · MODIFIED (a.spec R1: the first rule) · A9.2
 
 The check SHALL do one differently, and the format is [OPEN D-FORMAT: which?].
 
