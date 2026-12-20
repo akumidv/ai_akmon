@@ -12,7 +12,7 @@ A task is described in one place, analysed in another and closed in a third, and
   specification), and the portable form for a tracker ([pipelines/tasks.md](../../../pipelines/tasks.md) § A task in an
   external tracker) has no reader at all (C229);
 - what happened to a task — closed with a merged change, reopened, returned with a question — is nowhere recorded in a
-  form `metis` ([decision traces](decision-traces.md)) can learn from;
+  form `veta` ([decision traces](decision-traces.md)) can learn from;
 - whether a task is described well enough to be done is judged by whoever picks it up, and the judgement is lost.
 
 A task written badly costs every stage after it. A model that checks a task's description, records how the task ended
@@ -110,10 +110,10 @@ Before a task is taken: *could a session that never saw the conversation do it f
 1. **Mechanical** — the contract check in the task's mode. A failure is not ready; nothing is asked of a model.
 2. **Judged** — a worker-tier delegate reads the task alone and returns a verdict, `ready` or `not ready`, with the
    questions it would have to ask. The verdict is a call like any other: an evaluation row with the task id, and a
-   `metis` ask at the point `task.ready` with `artifact` = the task id.
+   `veta` ask at the point `task.ready` with `artifact` = the task id.
 
 The ask is labelled later by what happened: the owner's answer (`owner`), or the task's own outcome (§3.5) — a task
-judged ready and returned with a question, or reopened, is a miss. These labels are what `metis` learns from, so the
+judged ready and returned with a question, or reopened, is a miss. These labels are what `veta` learns from, so the
 judge improves on the project's own tasks. The same point runs when a person writes the task: the note is the same and
 the label is the same.
 
@@ -168,7 +168,7 @@ A resource is declared in `.akmon.toml` (ADR 0036/D02); its `kind` picks the ada
 environment variable the credential is read from at the entry point. A missing variable fails in one line naming it.
 
 - **local** — the backlog row, its detail file, the ergon. Its events are its status changes; nothing asks or reopens
-  it, so it gives `metis` little to learn from (ADR 0036/D05).
+  it, so it gives `veta` little to learn from (ADR 0036/D05).
 - **github** — issues and pull requests through the REST API, over the standard library (ADR 0036/D06). A pull request names its task by the closing keyword
   (`Closes #134`).
 - **gitlab, jira** — later, same interface; registered the same way an outside adapter is.
@@ -189,14 +189,14 @@ checked, closed, and its closing read as an outcome row.**
 - **A94.1** — the record, the contract check in three modes (`brief.py` folded in), the resource declaration, the local
   and GitHub read adapters, the mechanical readiness half.
 - **A94.2** — events become outcome rows, with C219 on ADR 0036/D03's vocabulary. The trunk is met here.
-- **A94.3** — the judged readiness half: the delegate's verdict as an evaluation row and a `metis` ask.
+- **A94.3** — the judged readiness half: the delegate's verdict as an evaluation row and a `veta` ask.
 - **A94.4** — writes: description, comment, status; decision records harvested.
 - then A95 — akmon's own backlog as issues.
 
 ## 7. Relations
 
 Takes C229 (the tracker-task check) and A43's issues half. Changes A86's brief check into a mode of this one. Feeds A88
-(`metis`): the task id as `artifact`, the outcomes, the point `task.ready`. Depends on A89 for the specification link and
+(`veta`): the task id as `artifact`, the outcomes, the point `task.ready`. Depends on A89 for the specification link and
 on A85 for the evaluation row.
 
 ## 8. Grounds

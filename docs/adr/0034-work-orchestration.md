@@ -1,6 +1,6 @@
 # 0034 — Work orchestration: routing work to carriers, models and sessions, and learning from the return
 
-- **Status:** Accepted for **D01–D19**. The owner answered each code in session under task A83:
+- **Status:** Accepted for **D01–D20**. The owner answered each code in session under task A83:
   D-DISPATCH-NAME (a), D-DECISION-NAME (a), D-DECISION-SCOPE (b), D-DECISION-EXTERNAL (a),
   D-PILOT-TOOL (a), D-PILOT-RETURN (b), D-EVAL-SCOPE (b), D-A83-MERGE (a), D-A83-DECIDERS (b),
   D-A83-LEARN (b), D-A83-TRUNK (a), D-A83-A58 (a), D-A83-GATEWAY (a), D-TRUNK-OUTPUT (a) (D09), D-ORCH-STORE (a), D-ORCH-MESSAGING (a), D-ORCH-AUTO-VERIFY (c), D-B2-HOME (b),
@@ -10,7 +10,7 @@
   blocks here from ADR 0030, where they had been drafted and never committed; D-A89-CARRIER (a) and
   D-A89-SCALE (a) (D17); D-HYP-NAME (a), D-HYP-FORMS (a), D-HYP-MATERIALS (a) and D-HYP-PARK (a) (D18); D-BRIEF-SHAPE (a) and
   D-BRIEF-TRACKER (a) (D14, amended); D-DM-PROMOTE-TEST (a), D-DM-NUMERIC-TEST (a),
-  D-DM-THRESHOLD-TEST (a), D-DM-REFIT-TEST (a) and D-DM-CALIBRATION-GUARD (a) (D19). The shapes stay design
+  D-DM-THRESHOLD-TEST (a), D-DM-REFIT-TEST (a) and D-DM-CALIBRATION-GUARD (a) (D19); D-VETA-SCOPE (a), D-VETA-HISTORY (a), D-VETA-NAMES (a), D-VETA-DEP (b), D-VETA-D20 (D20). The shapes stay design
   until they land; these blocks fix the choice and its reason.
 - **Owner:** akuminov@gmail.com
 - **Amends:** [0030/D04](0030-models-are-measured-by-one-method-and-ranked-per-role.md) (one bounded
@@ -44,6 +44,7 @@ The name is *dispatch*, not *binding*: a binding already means role → rung (AD
 ### D02 — The asked question is a decision point
 
 `Decision-ID: ADR-0034/D02`
+Superseded by veta ADR 0001/D02 (ADR-0034/D20): the module's half of this block is owned by veta; akmon keeps its own points, which its host adapter loads.
 
 A **decision point** is a named closed question with the rule that holds when no other decider
 answers, a labelled set, a gate and a policy. The word *decision* stays with ADR 0016, which owns
@@ -61,6 +62,7 @@ the only evidence that makes a dispatch eligible for `auto`.
 ### D04 — The material lives on four levels: raw material local, parameters upward by scope
 
 `Decision-ID: ADR-0034/D04`
+Superseded by veta ADR 0001/D03 (ADR-0034/D20): the module's half of this block is owned by veta; akmon keeps the paths of its own stores.
 
 | Level | Path | Holds |
 |---|---|---|
@@ -81,6 +83,7 @@ exception.
 ### D05 — External use is a portable bundle, and an import is evidence
 
 `Decision-ID: ADR-0034/D05`
+Superseded by veta ADR 0001/D04 (ADR-0034/D20): the module's half of this block is owned by veta; nothing stays with akmon.
 
 The material exports as one bundle: rows, journal, provenance, and the point registry they refer
 to. It reads outside the project it came from. An import binds nothing and makes nothing eligible.
@@ -127,6 +130,7 @@ within a day of being written.
 ### D10 — A decision point has several deciders, ordered by cost, and the rule always holds
 
 `Decision-ID: ADR-0034/D10`
+Superseded by veta ADR 0001/D05 (ADR-0034/D20): the module's half of this block is owned by veta; nothing stays with akmon.
 
 A point accepts, in the first cut, every decider kind: its **rule** (always present), **lexical
 nearest neighbours** (standard library only), **embedding nearest neighbours**, a **linear model**,
@@ -138,6 +142,7 @@ a deferral for that ask, never a verdict for the run.
 ### D11 — The module learns in a review cycle, by a policy per point
 
 `Decision-ID: ADR-0034/D11`
+Superseded by veta ADR 0001/D06 (ADR-0034/D20): the module's half of this block is owned by veta; nothing stays with akmon.
 
 Asks, outcomes and evaluation rows **accumulate**; parameters and champions change **only in a
 review cycle**, never on an ask. Only **externally labelled** outcomes promote. A point's policy is
@@ -166,6 +171,7 @@ session is sent only on the developer's confirmation.
 ### D13 — The decision module is a separable module with its own contract
 
 `Decision-ID: ADR-0034/D13`
+Superseded by veta ADR 0001/D01 (ADR-0034/D20): the module's half of this block is owned by veta; akmon keeps the host adapter.
 
 The decision module is built as a module of its own at the repository's root, so it can leave akmon
 for its own repository and serve other hosts. It speaks a **standard, versioned request and response**
@@ -264,6 +270,7 @@ committed `measurements/`. A parked hypothesis waits for an **event**, never a d
 
 `Decision-ID: ADR-0034/D19` · supersedes [D11](#d11--the-module-learns-in-a-review-cycle-by-a-policy-per-point)
 only in "beats the champion by the point's margin".
+Superseded by veta ADR 0001/D07 (ADR-0034/D20): the module's half of this block is owned by veta; nothing stays with akmon.
 
 A change applies, or is proposed, only when a test on the paired answers of the champion and the change, over the
 same temporal holdout cases (one per artifact and point), finds it better. A new parameters version of the
@@ -280,6 +287,35 @@ the test. The design is [decision-module](../design/work-orchestration/decision-
 Rejected: a margin and a minimum count; a margin on top of the test; keeping a refit on its holdout score alone;
 the Wilcoxon signed-rank test; the Brier test as a second condition to win; DeLong's test of AUROC; thresholds
 applied automatically before A84.
+
+### D20 — The decision module is veta, a project in its own repository
+
+`Decision-ID: ADR-0034/D20`
+
+Supersedes D13 in its name and its home, and D04 in its level names and paths. The decision module is **veta**,
+a project in its own repository (https://github.com/akumidv/veta) from its first line; it is not built inside
+akmon first. Its design, specification, record formats and decision log live there. The module's blocks of this
+ADR — D13's contract, D02, D04's levels, D05, D10, D11 and D19 — are restated in veta's ADR 0001, which owns them
+from then on; each gains "Superseded by veta ADR 0001/Dnn". akmon keeps only how it hosts veta: its host adapter,
+its own points, where it writes and reads records at its artifacts, and the paths of its stores — one host design
+in this track.
+
+akmon depends on veta in both implementations, symmetrically: the Python distribution on veta's Python package,
+the npm package on veta's node package. ADR 0009 §1 is amended: akmon's only runtime dependency is veta, itself
+standard-library only, and verify asserts that set. Until veta is published, the manifests take it from its
+repository by a git reference; the distribution name and the switch to a version range from a package index are
+decided at veta's first publication. In a mounted mode, where no package is installed, every point answers by its
+rule (D10). The dependency lands with the host adapter, once veta builds.
+
+veta's name is not taken from akmon's reservoir: ADR 0008's amendment "the reservoir gains metis" is withdrawn,
+`metis` returns to the reservoir, and veta's own names are English.
+
+Rejected:
+- **Built inside akmon, leaving later by `git subtree split`** (D13 as written): nothing is built yet, so leaving
+  now costs a copy of three documents, and two repositories from the start keep the one-way dependency honest.
+- **veta as an optional extra of akmon:** a consumer's points would answer by rules alone without saying so, and
+  the two implementations would differ in what they install.
+- **A path to a local checkout in the tracked manifest:** every other clone and CI lack the path.
 
 ## Consequences
 

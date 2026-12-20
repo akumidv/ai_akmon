@@ -96,6 +96,8 @@ host and answers it; their daughter Athena came out of his head when Hephaestus 
 seats the name in the forge of this ADR. In prose the module is still "the decision module"; `metis` is its
 name — folder, package, command and schema prefix (`metis.ask`).
 
+Withdrawn by ADR 0034/D20: the decision module is veta, named outside the reservoir; metis returns to the reservoir.
+
 Its material has two levels, named by the folders that hold them:
 
 - **doxa** (δόξα), opinion not yet proven — the journal, the outcomes, the caches, the proposals;
@@ -108,7 +110,7 @@ design and, for akmon, [ADR 0034/D04](0034-work-orchestration.md).
 
 **peira** (πεῖρα) joins the reservoir of §4. It names **the stage where a hypothesis is tried** before a design
 rests on it, and the folder that holds those trials, `<DEV>/peira/` ([ADR 0034/D18](0034-work-orchestration.md)).
-Peira is a trial, an attempt — the root of "empirical" and of "experiment"'s Greek kin. It completes the passage the
-metis amendment names: *doxa*, an opinion; *peira*, its trial against a bar fixed in advance; *episteme*, what
-survived. In prose the unit is still "a hypothesis"; `peira` is the stage, the folder and the tool
+Peira is a trial, an attempt — the root of "empirical" and of "experiment"'s Greek kin. It completes the passage from
+opinion to proven knowledge: *peira*, its trial against a bar fixed in advance, between an opinion and what
+survived; the decision module's own levels are veta's (ADR 0034/D20). In prose the unit is still "a hypothesis"; `peira` is the stage, the folder and the tool
 (`akmon tool peira`).
