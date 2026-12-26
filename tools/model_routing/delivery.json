@@ -1,0 +1,48 @@
+{
+  "rungs": [
+    {"channel": "native", "endpoint": "native", "senders": ["claude"], "needs_measurement": true,
+     "measured": {"claude": "M268"}, "ack_bound_s": 300, "call_bound_s": 10},
+    {"channel": "wrapper", "endpoint": "terminal", "needs_measurement": true,
+     "measured": {"claude": "M265", "codex": "M265", "qwen": "M265"}, "ack_bound_s": 300, "call_bound_s": 90},
+    {"channel": "inbox", "endpoint": "inbox", "needs_measurement": false, "ack_bound_s": 600, "call_bound_s": 10},
+    {"channel": "manual", "endpoint": "", "needs_measurement": false, "ack_bound_s": 900, "call_bound_s": 10}
+  ],
+  "wrapper": {
+    "program": "hc",
+    "send": ["send", "{{terminal}}", "{{line}}", "--json"],
+    "send_when": {"idle": ["--if", "idle"], "done": []},
+    "get": ["get", "{{terminal}}", "--json"],
+    "run": ["run", "--bg", "--no-parent", "--no-notify", "--json", "--name", "{{name}}", "--cwd", "{{cwd}}"],
+    "live_state": "live",
+    "deferred_exit": [10],
+    "deferred_kinds": ["status_mismatch"],
+    "get_bound_s": 15,
+    "run_bound_s": 60
+  },
+  "start": {
+    "harnesses": {
+      "claude": {"argv": ["claude"], "model": ["--model", "{{model}}"]},
+      "codex": {"argv": ["codex"], "model": ["--model", "{{model}}"]},
+      "qwen": {"argv": ["qwen"], "model": ["--model", "{{model}}"]}
+    },
+    "idle_state": "idle",
+    "idle_wait_s": 20,
+    "poll_s": 1
+  },
+  "texts": {
+    "gap_unmeasured": "{{channel}}: not measured for harness {{harness}}, not used",
+    "gap_sender": "{{channel}}: only from a session of {{senders}}, not used",
+    "native_handed": "a tool of the model sends it",
+    "manual_handed": "the developer pastes it",
+    "inbox_written": "written to {{path}}",
+    "inbox_failed": "the inbox cannot be written: {{reason}}",
+    "wrapper_sent": "typed into {{terminal}} between two turns",
+    "wrapper_missing": "{{program}} is not on PATH",
+    "wrapper_busy": "the session is busy or waits for an answer; nothing was typed",
+    "wrapper_no_session": "terminal {{terminal}} shows no agent session that is ready",
+    "wrapper_timeout": "{{program}} gave no answer within {{seconds}} s; it may or may not have typed",
+    "wrapper_failed": "{{program}}: {{reason}}",
+    "wrapper_not_live": "terminal {{terminal}} is not live",
+    "no_adapter": "no adapter for this channel"
+  }
+}

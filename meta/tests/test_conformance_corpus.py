@@ -3,7 +3,7 @@
 The corpus compares normalized process output against scenario files; a silent change in the
 machinery that does the comparing moves every scenario at once without any one of them failing.
 So each rule here is pinned on its own, against synthetic inputs, with no corpus run: the
-normalization rules (NORM_VERSION 4), the scenario loader's refusals, the snapshot builder's two
+normalization rules (NORM_VERSION 5), the scenario loader's refusals, the snapshot builder's two
 refusals, the runner's line-level comparison and its ``--record`` round trip, and how
 ``release_check`` displays a suite command.
 
@@ -80,8 +80,13 @@ def test_the_withheld_variable_count_is_a_host_fact():
     assert _n(line) == "environment: {{count}} variables withheld from the carrier"
 
 
-def test_norm_version_is_4():
-    assert norm.NORM_VERSION == 4
+def test_norm_version_is_5():
+    assert norm.NORM_VERSION == 5
+
+
+def test_a_random_call_id_is_one_token():
+    assert _n("assignment call-0a1b2c3d4e: sent") == "assignment {{call-id}}: sent"
+    assert _n("call-0a1b2c3d4e5f and call-zzz stay") == "call-0a1b2c3d4e5f and call-zzz stay"
 
 
 @pytest.mark.parametrize(
@@ -555,6 +560,17 @@ def test_records_findings_only_for_shared_with_owned_line(owned):
     assert runner._records_findings(_scenario(ecosystem="python"), _STDOUT) is False
     assert runner._records_findings(_scenario(), "OK sync.write x: y\n") is False
     assert runner._records_findings(_scenario(), "hooks.launcher mentioned in prose\n") is False
+
+
+def test_loader_refuses_an_on_path_name_no_fixture_file_writes(scen_root):
+    fixture = '[fixture]\non_path = ["bin/hc"]\n'
+    with pytest.raises(corpus.CorpusError, match="on_path"):
+        corpus.load_scenario(_write(scen_root, fixture + _OK_EXPECTED))
+
+
+def test_fixture_programs_go_first_on_path(tmp_path):
+    path = runner._with_fixture_programs("/usr/bin", tmp_path, ("bin/hc", "bin/other"))
+    assert path == f"{tmp_path / 'bin'}:/usr/bin"
 
 
 def _scenario_of(kind, run, **expected):

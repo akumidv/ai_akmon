@@ -44,7 +44,6 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import { dirname, posix, relative as relativePath, resolve as resolvePath } from "node:path";
@@ -71,6 +70,8 @@ import {
   rstripChars,
   strRepr,
   unlinkMissingOk,
+  writeAtomically as _writeAtomically,
+  writeExclusive as _writeExclusive,
   writeText,
 } from "../../common/pyvalue.mjs";
 
@@ -1388,47 +1389,6 @@ export function leaseIsStale(lease, context) {
     return true;
   }
   return leaseAgeSeconds(lease, context.now) > context.staleHours * SECONDS_PER_HOUR;
-}
-
-/**
- * Create `path` with `text`, exclusively: an existing file is never overwritten.
- * @param {string} path
- * @param {string} text
- */
-function _writeExclusive(path, text) {
-  const descriptor = fs.openSync(path, "wx", 0o644);
-  try {
-    fs.writeSync(descriptor, encodeUtf8(text));
-  } finally {
-    fs.closeSync(descriptor);
-  }
-}
-
-/**
- * Put `text` in `path`, replacing what was there, so a reader sees the old file or the new one.
- *
- * The temporary file has a name of its own and sits beside `path`, so two writers never share it
- * and the rename is atomic.
- * @param {string} path
- * @param {string} text
- */
-function _writeAtomically(path, text) {
-  const temporary = pyPath(
-    dirname(path),
-    `.${posix.basename(path)}.${process.pid}.${randomUUID().replaceAll("-", "")}.tmp`,
-  );
-  try {
-    const handle = fs.openSync(temporary, "wx");
-    try {
-      fs.writeSync(handle, encodeUtf8(text));
-      fs.fsyncSync(handle);
-    } finally {
-      fs.closeSync(handle);
-    }
-    fs.renameSync(temporary, path);
-  } finally {
-    unlinkMissingOk(temporary);
-  }
 }
 
 /**

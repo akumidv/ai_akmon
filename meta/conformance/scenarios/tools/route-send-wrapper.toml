@@ -1,0 +1,32 @@
+# A first send types one line into the idle terminal; the argument lists the wrapper gets are pinned (R9, R11).
+# The assignment id is random, hence the token.
+id = "tools/route-send-wrapper"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:model_routing/route"]
+
+[fixture]
+attach = "none"
+on_path = ["bin/hc"]
+
+[fixture.files]
+"_aitna/.akmon.toml" = ""
+"job/BRIEF.md" = "# Brief\n\n## Goal\n\nRead one file.\n\n## Sources\n\n- `docs/d.md@abc1234` — design\n\n## Scope\n\nCheckpoint: meta/.ergon/A1-x/sessions/s1.md\n\n## Out of scope\n\nEverything else.\n\n## Working shape\n\none pass\n\n## Decided\n\nnone\n\n## Open\n\nnone\n\n## Do\n\n1. Read it.\n\n## Done when\n\n- R1.1\n\n## Report\n\nAs the report contract.\n"
+"docs/d.md" = "design\n"
+"bin/hc" = "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"${0%/*}/calls.log\"\ncase \"$1\" in\n  get) printf '%s\\n' '{\"address\":\"t1\",\"state\":\"live\",\"pid\":10,\"created_ms\":1000,\"cwd\":\"/work\",\"foreground\":{\"argv\":[\"claude\"],\"cwd\":\"/work\",\"pid\":100},\"status\":{\"app\":\"claude-code\",\"state\":\"idle\"}}' ;;\n  *) echo '{}' ;;\nesac\n"
+"_aitna/.local/route/peers.json" = "{\n  \"peers\": {\n    \"bob\": {\n      \"harness\": \"claude\",\n      \"native\": \"\",\n      \"terminal\": \"t1\",\n      \"inbox\": false,\n      \"worktree\": \"\",\n      \"identity\": null\n    }\n  }\n}\n"
+
+[env]
+AKMON_ACTOR = "developer"
+CLAUDECODE = ""
+
+[run]
+tool = "model_routing/route"
+argv = ["send", "job/BRIEF.md", "--to", "bob"]
+
+[expected]
+exit = 0
+stderr = ""
+stdout = "assignment {{call-id}}: bob via wrapper: sent (typed into t1 between two turns)\nnext: {{tool model_routing/route}} wait {{call-id}}\n"
+[expected.files]
+"bin/calls.log" = "get t1 --json\nget t1 --json\nsend t1 Read the brief at {{root}}/job/BRIEF.md. If the report {{root}}/job/REPORT.md already starts with the line \"ACK {{call-id}} 1\", do nothing. Otherwise first write that file with \"ACK {{call-id}} 1\" as its first line, then carry the brief out, write your report into the same file, and end it with the line \"=== REPORT READY {{call-id}} ===\". --json --if idle\n"

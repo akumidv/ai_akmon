@@ -1109,9 +1109,10 @@ function _rowFamily(row, model) {
  * A name holding a directory part is tested as given; a bare name is searched in each `PATH`
  * entry (an empty entry is the working directory), and a directory never counts.
  * @param {string} command
+ * @param {string} [searched] the `PATH` searched
  * @returns {string | null}
  */
-function _which(command) {
+function _which(command, searched = process.env.PATH ?? "/bin:/usr/bin") {
   /** @param {string} file */
   const executable = (file) => {
     try {
@@ -1127,7 +1128,6 @@ function _which(command) {
   if (command.includes("/")) {
     return executable(command) ? command : null;
   }
-  const searched = process.env.PATH ?? "/bin:/usr/bin";
   if (searched === "") {
     return null;
   }
@@ -4133,3 +4133,5 @@ export function gateAuditOnce(gateData, markersData, role, message, sessionId, {
   }
   return claimDiagnosticMarker(markersData, gateAuditMarkerKind(message, rule), sessionId, { directory: markerDir });
 }
+
+export { _which as which };

@@ -1,0 +1,24 @@
+# With no peer enrolled the listing says so (R14).
+id = "tools/route-peers-empty"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:model_routing/route"]
+
+[fixture]
+attach = "none"
+
+[fixture.files]
+"_aitna/.akmon.toml" = ""
+
+[env]
+AKMON_ACTOR = "developer"
+CLAUDECODE = ""
+
+[run]
+tool = "model_routing/route"
+argv = ["peers"]
+
+[expected]
+exit = 0
+stderr = ""
+stdout = "no peer is enrolled\n"

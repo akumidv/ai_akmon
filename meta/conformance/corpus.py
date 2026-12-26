@@ -31,7 +31,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -77,6 +77,8 @@ class FixtureSpec:
     tree_files: dict[str, str] = field(default_factory=dict)  # tree-side overrides: scenario-local snapshot copy
     tree_remove: tuple[str, ...] = ()  # snapshot paths deleted from that private copy
     tags: tuple[str, ...] = ()  # git tags on the fixture's baseline commit
+    # fixture files that are fake programs: made executable, their folders put first on PATH
+    on_path: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -121,6 +123,15 @@ class Scenario:
     expected: ExpectedSpec
 
 
+def _parse_on_path(path: Path, data: dict) -> tuple[str, ...]:
+    """``fixture.on_path``: the fixture files the run finds as programs; each must be one of ``fixture.files``."""
+    names = tuple(data.get("on_path", ()))
+    unknown = [name for name in names if name not in data.get("files", {})]
+    if unknown:
+        raise CorpusError(f"{path}: fixture.on_path names {unknown}, which fixture.files does not write")
+    return names
+
+
 def _parse_fixture(path: Path, data: dict) -> FixtureSpec:
     """The [fixture] table, with its defaults (a mounted attach serves every ecosystem since C129)."""
     attach = data.get("attach", "native")
@@ -144,6 +155,7 @@ def _parse_fixture(path: Path, data: dict) -> FixtureSpec:
         tree_files=dict(data.get("tree_files", {})),
         tree_remove=tuple(data.get("tree_remove", ())),
         tags=tuple(data.get("tags", ())),
+        on_path=_parse_on_path(path, data),
     )
 
 
@@ -394,6 +406,10 @@ SNAPSHOT_FILES = (
     "tools/model_routing/models.py",
     "tools/model_routing/dispatch.py",
     "tools/model_routing/launch.py",
+    "tools/model_routing/route.py",
+    "tools/model_routing/route.json",
+    "tools/model_routing/delivery.py",
+    "tools/model_routing/delivery.json",
     "tools/model_routing/dispatches.json",
     "tools/model_routing/second_opinion.py",
     "tools/model_routing/gate_pack.py",
@@ -531,12 +547,14 @@ def _rewrite_tokens(proj: Path, env: RunEnv) -> None:
                 path.write_text(materialize_text(text, env), encoding="utf-8")
 
 
-def _write_fixture_files(proj: Path, files: dict[str, str], env: RunEnv) -> None:
-    """Write the scenario's fixture files (tokens materialized) into the project."""
+def _write_fixture_files(proj: Path, files: dict[str, str], env: RunEnv, *, programs: Sequence[str] = ()) -> None:
+    """Write the scenario's fixture files (tokens materialized) into the project, ``programs`` executable."""
     for relative, content in files.items():
         target = proj / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(materialize_text(content, env), encoding="utf-8")
+        if relative in programs:
+            target.chmod(0o755)
 
 
 def _tree_with_overrides(snapshot: Path, work: Path, scenario_id: str, version: str, fixture: FixtureSpec) -> Path:
@@ -643,7 +661,7 @@ def materialize_fixture(
         _git(["init", "-b", fixture.branch], cwd=proj)
     if fixture.warmup == "before" and sync:
         sync(proj, tree)
-    _write_fixture_files(proj, fixture.files, env)
+    _write_fixture_files(proj, fixture.files, env, programs=fixture.on_path)
     if fixture.warmup == "after" and sync:
         sync(proj, tree)
     if fixture.git:  # one baseline: a synced consumer's sync output is committed, not a change

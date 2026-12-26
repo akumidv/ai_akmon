@@ -1,0 +1,29 @@
+# A record and a report written beforehand: the state is computed from the two files (R12).
+id = "tools/route-status"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:model_routing/route"]
+
+[fixture]
+attach = "none"
+
+[fixture.files]
+"_aitna/.akmon.toml" = ""
+"job/BRIEF.md" = "# Brief\n\n## Goal\n\nRead one file.\n\n## Sources\n\n- `docs/d.md@abc1234` — design\n\n## Scope\n\nCheckpoint: meta/.ergon/A1-x/sessions/s1.md\n\n## Out of scope\n\nEverything else.\n\n## Working shape\n\none pass\n\n## Decided\n\nnone\n\n## Open\n\nnone\n\n## Do\n\n1. Read it.\n\n## Done when\n\n- R1.1\n\n## Report\n\nAs the report contract.\n"
+"docs/d.md" = "design\n"
+"job/REPORT.md" = "ACK call-0123456789 1\n\n## Files changed\n\n- tools/x.py\n\n## Public signatures changed\n\nnone\n\n## Tests changed\n\nnone\n\n## Accept-when\n\n| id | status | test |\n|---|---|---|\n| R1.1 | green | test_a |\n\n## Decisions\n\nnone\n\n## Out-of-scope findings\n\nnone\n\n## Gates\n\n- pytest → exit 0\n\n## Commit\n\nabc1234\n\n## For the orchestrator\n\nDone.\n\n=== REPORT READY call-0123456789 ===\n"
+"_aitna/.local/route/peers.json" = "{\n  \"peers\": {\n    \"bob\": {\n      \"harness\": \"claude\",\n      \"native\": \"\",\n      \"terminal\": \"\",\n      \"inbox\": true,\n      \"worktree\": \"\",\n      \"identity\": null\n    }\n  }\n}\n"
+"_aitna/.local/route/assignments/call-0123456789.json" = "{\n  \"id\": \"call-0123456789\",\n  \"peer\": \"bob\",\n  \"brief\": \"job/BRIEF.md\",\n  \"report\": \"job/REPORT.md\",\n  \"worktree\": \"\",\n  \"writes\": false,\n  \"incarnation\": 1,\n  \"closed\": \"\",\n  \"returns\": [],\n  \"attempts\": [\n    {\n      \"incarnation\": 1,\n      \"channel\": \"inbox\",\n      \"result\": \"sent\",\n      \"reason\": \"written\",\n      \"at\": \"2999-01-01T00:00:00+00:00\"\n    }\n  ]\n}\n"
+
+[env]
+AKMON_ACTOR = "developer"
+CLAUDECODE = ""
+
+[run]
+tool = "model_routing/route"
+argv = ["status"]
+
+[expected]
+exit = 0
+stderr = ""
+stdout = "{{call-id}} reported peer=bob incarnation=1 channel=inbox report=job/REPORT.md\n"

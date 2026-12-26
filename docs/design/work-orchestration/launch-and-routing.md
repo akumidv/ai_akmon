@@ -89,7 +89,7 @@ style decides which targets an agent may use on its own:
 |---|---|---|---|---|---|
 | **subagent** (same harness) | the harness's agent call | the subagent's report; the delegation log | the agent sends | the agent sends mechanical steps only (ADR 0031/D06) | the agent sends |
 | **headless carrier** (another harness or model, §3.1) | the launch layer; the brief file ([B2](sessions-and-checkpoints.md)) | the report file in the carrier's `report_dir`; the evaluation row | the agent sends | the agent **recommends**; the developer confirms the send | the agent sends |
-| **live session** (another open session) | a session message, where the harness has one | the answer file under the round record | the agent sends, after the probe below | the agent sends **only on the developer's confirmation** | not used — no developer to read it |
+| **live session** (another open session, or one started for the work) | the channel ladder, §3.5 | the report file the brief names | the agent sends to an enrolled peer | the agent sends **only on the developer's confirmation** | not used — no developer to read it |
 | **developer-started session** | the whole prompt printed in chat (ADR 0031/D05) | `answers/<session>.md` (ADR 0031/D09) | — | the default for a stage | — |
 
 - **One return shape.** Whatever the target, the answer lands as a file the orchestrator reads — the
@@ -103,12 +103,9 @@ style decides which targets an agent may use on its own:
   The three fixed lines are `launch.block` in `tools/model_routing/agents.json` — the opening line, the line
   between the report and the checkpoint, and the closing line (D-A85-STAGE-BLOCK (a)); the brief prints
   them to the stage later (A83.2).
-- **Live-session messaging is a carrier and is measured before it is relied on**
-  ([ADR 0034/D12](../../adr/0034-work-orchestration.md#d12--live-session-messaging-is-a-measured-carrier-a-hand-over-is-a-checkpoint-and-a-report)).
-  Claude Code lists local sessions and delivers a message to them; nothing is recorded yet for Codex, Qwen
-  Code, opencode or pi. The probe goes to `meta/MEASUREMENTS.md`, and a harness without a measured carrier
-  falls back to the printed prompt, the gap stated. A hand-over to a live session carries
-  [B2](sessions-and-checkpoints.md)'s checkpoint and returns a report.
+- **A live session is reached through a ladder of channels**, §3.5
+  ([ADR 0034/D22](../../adr/0034-work-orchestration.md#d22--delivery-is-a-ladder-of-channels-apart-from-control)).
+  A hand-over to a live session carries [B2](sessions-and-checkpoints.md)'s checkpoint and returns a report.
 - **Write-capable work returns as a branch.** A target that writes works in its job worktree and returns a
   commit on its `_aitna/` branch; the carry into the owner's branch is the squash the guardrail already
   prescribes. The router does not invent a second carry.
@@ -132,6 +129,58 @@ project's journal lacked: its state hash was meant as a join key and nothing joi
 An evaluation row is not a measurement: a score on a graded suite stays with `tools/model_profile/` and
 its one ledger ([ADR 0030](../../adr/0030-models-are-measured-by-one-method-and-ranked-per-role.md)).
 
+### 3.5 Live sessions: control and delivery
+
+**Accepted:** [ADR 0034/D22](../../adr/0034-work-orchestration.md#d22--delivery-is-a-ladder-of-channels-apart-from-control).
+
+| | Control — `tools/model_routing/route.py` | Delivery — `tools/model_routing/delivery.py` |
+|---|---|---|
+| owns | peers, assignments, the style's permission, states, acceptance | channel adapters, their order and bounds, the peer's input state |
+| is asked | send this brief to this peer; how does it stand; accept it | carry this line to this endpoint |
+| answers | the assignment's state, read from files | `sent`, `handed` (the agent or the developer must act), `deferred`, `unavailable` |
+| never | names a terminal, a session id or a channel option | reads a brief, a report or a diff; decides who may receive work |
+
+**The ladder**, from data (`tools/model_routing/delivery.json`), highest rung first:
+
+| Rung | Channel | How it sends | State before the send | Measured |
+|---|---|---|---|---|
+| 1 native | Claude Code to Claude Code | a tool of the model, so the command prints the exact message and the name to send it to (`handed`), the agent sends it and records it with `route sent` | the harness queues it | M268 |
+| 2 wrapper | herdr | `hc get`, then `hc send <name> <line>`, with `--if idle` for an idle session | typed only between two turns: the session is `idle`, or `done` (a finished turn nobody has looked at, which `--if` cannot name); a busy or blocked one is deferred | M265, M267, M270 |
+| 3 inbox | a file in the peer's inbox folder | an atomic write; the peer reads it if it was started to wait for work | none needed | by its own test |
+| 4 manual | the developer | the line is printed to be pasted (`handed`) | none needed | — |
+
+A peer's enrolment lists the rungs it has; 4 is always there. tmux and the native channels of Codex and Qwen Code
+join the table with their probes. A send takes the highest rung, skips an unavailable one, and stays `deferred`
+while the peer is busy, for the rung's bound. With no acknowledgement within the bound the next `route send` of the
+same assignment goes one rung down.
+
+**The assignment** is one JSON file in `<dev root>/.local/route/assignments/<id>.json` of the main checkout, so every
+worktree sees it: id, peer, brief, report, worktree, incarnation, the sends (channel and result), state. Peers are in
+`<dev root>/.local/route/peers.json`. The line that is sent is always the same: *read this brief, carry it out, and
+write the report it names*, with the id and the incarnation.
+
+- **Acknowledgement:** the peer's first act is the report file with `ACK <id> <incarnation>` as its first line.
+- **Completion:** the report's last line is `=== REPORT READY <id> ===`. Between the two lines the report follows B2's
+  contract, and the check of B2 reads it without them.
+- **States**, computed from the files on every read: `ready` → `sent` → `unknown` (no acknowledgement within the
+  bound) → `working` (acknowledged) → `reported` → `accepted` or `returned` with a numbered remarks file, at most two
+  rounds. A report with another id or incarnation is named and ignored.
+- **No second writer:** a repeated send keeps the id and the incarnation, and the line tells a peer that already
+  acknowledged them to do nothing. Another peer takes the assignment only after `route release`, which states that the
+  first one has stopped.
+
+**Starting a session.** `route open --harness <h> --worktree <path>` starts one in a herdr terminal and enrols it. A
+session may stop at a question of its harness — trust this folder, review these hooks (M267): the command says so and
+names the terminal, and the developer answers it. akmon never answers it and never passes a flag that skips it.
+
+**Style.** Delegating: the agent sends to an enrolled peer by itself. Controlling: the send prints what it would do and
+needs `--confirmed`, given on the developer's word. Autonomous: refused. Work that writes names a job worktree under a
+live lease, as every write launch does (§3.1).
+
+**Waiting.** The head waits in the background or in short pieces, since a session held by a foreground wait may not
+hear a message until the wait ends (task N21): `route wait <id>` reads the files and returns on a change or at its
+bound.
+
 ## 4. Grounds for the load-bearing choices
 
 **One launch layer.** Two copies of the target grammar disagreed within one day of the second copy being
@@ -150,9 +199,12 @@ standard — these are rules, not parameters.
 **One return shape.** An answer that lives only in a session's context is lost at the next compaction.
 *Rejected:* returning answers through the chat.
 
-**Live messaging is measured first.** One harness has shown the carrier; parity across harnesses is not
-claimed without a probe (the agent-harness profile). *Rejected:* designing on the one harness and assuming
-the rest.
+**A channel is measured first.** Parity across harnesses is not claimed without a probe (the agent-harness
+profile). *Rejected:* designing on the one harness and assuming the rest.
+
+**Delivery apart from control.** A new channel is one adapter and one row of data, and the rules of who may send and
+when work is accepted stay in one place. The files are the record because a channel's own signal can be early or
+lost (M266).
 
 ## 5. Decisions taken
 
@@ -164,20 +216,21 @@ the rest.
 | **D-A85-VERIFY-SPLIT** | (a) the grammar lives in a shared module, `common/model_ref`, that the launch layer and verify both import — one owner, no exception to R1.5, verify still imports no routing module | R1.5, §3 |
 | **D-A85-WRITE-FENCE** | (a) a provider row's `write_fence` is the whole argv of a write launch, a non-empty list of non-empty strings; `verify` checks it before the carry | §3, the provider row |
 | **D-A85-STAGE-BLOCK** | (a) the stage block is three fixed lines, as built; the brief prints them in A83.2 | §3, `launch.block` in agents.json |
-| **D-ORCH-MESSAGING** | live-session messaging inside the track, after its probe; the printed prompt until then | ADR 0034/D12; the probe is the A85.3 step |
+| **D-ORCH-MESSAGING** | live-session messaging inside the track, after its probe; the printed prompt until then | ADR 0034/D12 |
+| **D-C213-CHANNELS** | delivery and control are two modules; the channels escalate to a manual send | ADR 0034/D22, §3.5 |
 
 ## 6. Open
 
-None in this block. The live-session probe for each harness other than Claude Code is work, not a choice,
-and is recorded as its `MEASUREMENTS.md` row when run.
+None in this block. The probe of another channel — tmux, the native channels of Codex and Qwen Code — is work, not a
+choice, and is recorded as its `MEASUREMENTS.md` row when run.
 
 ## 7. Resume point
 
-**Written:** this design; the [specification](../../specs/work-orchestration/launch-and-routing.spec.md); ADR 0034 D01, D08, D09, D12.
+**Written:** this design; the [specification](../../specs/work-orchestration/launch-and-routing.spec.md); ADR 0034 D01, D08, D09, D12, D22.
 
 **Built:** A85.1 and A85.2 — the launch layer, with the target grammar in `common/model_ref`; a write launch
 only in a job worktree under its lease with a declared write fence (none shipped yet); the report file; the stage
 block; the evaluation rows.
 
-**Not verified:** every scenario of the specification is *specified*, not green; live-session messaging
-outside Claude Code is unmeasured; the live run (A83.2); no carrier's write fence is probed.
+**Not verified:** every scenario of the specification is *specified*, not green; live-session delivery
+is measured once per harness (M265 to M268) and not yet built; the live run (A83.2); no carrier's write fence is probed.

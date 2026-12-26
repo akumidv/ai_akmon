@@ -10,7 +10,9 @@
  * Stdlib only: `node:fs`, `node:util`.
  */
 
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
+import { posix } from "node:path";
 
 import { FloatValue, hookForm } from "./json_writer.mjs";
 
@@ -242,6 +244,11 @@ function _floatRepr(/** @type {number} */ n) {
 
 // Python's str.isprintable() is false for these categories, and for every space but U+0020.
 const _NON_PRINTABLE = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Zs}]/u;
+
+/** `str.isprintable()`: no character of those categories, U+0020 aside. */
+function _isPrintable(/** @type {string} */ value) {
+  return [...value].every((ch) => ch === " " || !_NON_PRINTABLE.test(ch));
+}
 
 /** Python's `repr` of a string: its quote choice, escapes, and kept printable non-ASCII. */
 function _strRepr(/** @type {string} */ value) {
@@ -742,6 +749,47 @@ export function exceptionClassName(error) {
   return error.name;
 }
 
+/**
+ * Create `path` with `text`, exclusively: an existing file is never overwritten.
+ * @param {string} path
+ * @param {string} text
+ */
+function _writeExclusive(path, text) {
+  const descriptor = fs.openSync(path, "wx", 0o644);
+  try {
+    fs.writeSync(descriptor, _utf8(text));
+  } finally {
+    fs.closeSync(descriptor);
+  }
+}
+
+/**
+ * Put `text` in `path`, replacing what was there, so a reader sees the old file or the new one.
+ *
+ * The temporary file has a name of its own and sits beside `path`, so two writers never share it
+ * and the rename is atomic.
+ * @param {string} path
+ * @param {string} text
+ */
+function _writeAtomically(path, text) {
+  const temporary = _path(
+    posix.dirname(path),
+    `.${posix.basename(path)}.${process.pid}.${randomUUID().replaceAll("-", "")}.tmp`,
+  );
+  try {
+    const handle = fs.openSync(temporary, "wx");
+    try {
+      fs.writeSync(handle, _utf8(text));
+      fs.fsyncSync(handle);
+    } finally {
+      fs.closeSync(handle);
+    }
+    fs.renameSync(temporary, path);
+  } finally {
+    _unlinkMissingOk(temporary);
+  }
+}
+
 export {
   _pyError as pyError,
   _isDict as isDict,
@@ -774,6 +822,7 @@ export {
   _utf8 as encodeUtf8,
   _path as pyPath,
   _isOSError as isOSError,
+  _isPrintable as isPrintable,
   _stat as pyStat,
   _isFile as isFile,
   _isDir as isDir,
@@ -781,5 +830,7 @@ export {
   _universalNewlines as universalNewlines,
   _readText as readText,
   _writeText as writeText,
+  _writeExclusive as writeExclusive,
+  _writeAtomically as writeAtomically,
   _unlinkMissingOk as unlinkMissingOk,
 };

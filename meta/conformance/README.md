@@ -145,6 +145,9 @@ match exactly**. Rules, in normative order (see `normalize.py`):
 
 6. **Withheld variables**: the number in the second opinion's `environment: N variables withheld from the
    carrier` line → `{{count}}`: how much else the host's environment holds is a fact of the host.
+7. **Random ids**: the id of a routed call or an assignment (`call-` and ten hex digits) → `{{call-id}}`. A
+   scenario that needs a particular one seeds it, with a word that is not ten hex digits where the
+   expectation must tell two apart.
 
 One token is spelled the other way, in the expectation rather than the output: **`{{ref}}`**, the
 ref the running version names — `v{{version}}` for a final release, `main` for any other version
@@ -162,10 +165,14 @@ Changing a rule, or adding one, is a corpus version change: bump `NORM_VERSION` 
 `normalize.py` and say what changed here. v2 (C101 review): rule 1 keeps the anchor and covers
 the launcher (v1 erased the whole path and kept the launcher's relative path); rules 2 and 3
 are new; rule 5 is limited to the run day. v3 (C108): rule 2 matches the `akmon tool` spelling of
-both implementations instead of `python3 $(akmon path)/tools/<tool>.py`. v4: rule 6 is new.
+both implementations instead of `python3 $(akmon path)/tools/<tool>.py`. v4: rule 6 is new. v5: rule 7
+is new.
 
 ## Fixture model
 
+- **Fake programs:** `fixture.on_path` names files of `fixture.files` that stand in for a program: they are made
+  executable and their folders go first on `PATH`. The host's terminal wrapper (`delivery.json`) is taken off
+  `PATH` for every scenario.
 - The **snapshot** (`corpus.SNAPSHOT_FILES` + the wired hooks + the `js/` tree carried whole via
   its derived list, `corpus.py::snapshot_js`) is the corpus-controlled standard tree: code, data
   and configuration are copied from the repository under test (including `src/akmon`, so a

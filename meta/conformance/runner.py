@@ -122,6 +122,17 @@ def _hide_binaries_from_path(binaries: Sequence[str], scratch: Path) -> str:
     return os.pathsep.join(entries)
 
 
+def _hidden_programs(tree: Path) -> tuple[str, ...]:
+    """The host's programs no scenario may reach: the harnesses, and the terminal wrapper the tree delivers through.
+
+    One set for every caller, because they fill the same shadow folders: a program one of them left
+    in would be found by the next.
+    """
+    data = tree / "tools" / "model_routing" / "delivery.json"
+    wrapper = [json.loads(data.read_text(encoding="utf-8"))["wrapper"]["program"]] if data.is_file() else []
+    return (*harness_binaries(), *wrapper)
+
+
 def _run_days() -> tuple[str, ...]:
     """The calendar days of this moment: the host's local day and the UTC day, when they differ.
 
@@ -325,7 +336,7 @@ def _run_node_unit(scenario: Scenario, ctx: RunCtx) -> tuple[int, str, str, Ctx]
         cwd=ctx.work,
         env={
             **{key: value for key, value in os.environ.items() if key != RETIRED_DEV_ROOT_ENV},
-            "PATH": _hide_binaries_from_path(harness_binaries(), ctx.work / "path-shadow"),
+            "PATH": _hide_binaries_from_path(_hidden_programs(ctx.snapshot), ctx.work / "path-shadow"),
         },
         capture_output=True,
         text=True,
@@ -405,6 +416,12 @@ def _command_for(
     )
 
 
+def _with_fixture_programs(path: str, proj: Path, programs: Sequence[str]) -> str:
+    """``path`` with the folders of the scenario's fake programs first."""
+    folders = dict.fromkeys(str((proj / relative).parent) for relative in programs)
+    return os.pathsep.join([*folders, path])
+
+
 def scenario_env(scenario: Scenario, run: RunCtx, run_tmp: Path) -> dict[str, str]:
     """The environment of the process under test: the host's, a private TMPDIR, no harness, the scenario's own."""
     # The host's attendance statement (ADR-0025/D06) is the host's, not the scenario's: a scenario that
@@ -417,7 +434,7 @@ def scenario_env(scenario: Scenario, run: RunCtx, run_tmp: Path) -> dict[str, st
         **host,
         "TMPDIR": str(run_tmp),
         "PYTHONDONTWRITEBYTECODE": "1",
-        "PATH": _hide_binaries_from_path(harness_binaries(), run.work / "path-shadow"),
+        "PATH": _hide_binaries_from_path(_hidden_programs(run.snapshot), run.work / "path-shadow"),
         **scenario.env,
     }
 
@@ -500,6 +517,7 @@ def _run(scenario: Scenario, run: RunCtx) -> tuple[int, str, str, Ctx]:
     # A scenario's own env may name the run's private directories (`HOME = "{{tmp}}"`): the files it
     # seeds in `tmp_files` then stand in for the home directory a tool reads one declared file from.
     env.update({key: _materialize_tokens(value, ctx) for key, value in scenario.env.items()})
+    env["PATH"] = _with_fixture_programs(env["PATH"], proj_dir, fixture.on_path)
     command, payload, extra_env = _command_for(scenario, tree, proj_dir, ctx, run.impl)
     env.update(extra_env)
     result = subprocess.run(command, cwd=proj_dir, env=env, input=payload, capture_output=True, text=True, check=False)

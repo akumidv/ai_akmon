@@ -1,0 +1,25 @@
+# A peer name outside its alphabet is a usage error; the wrapper is not run (R14).
+id = "tools/route-bad-name"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:model_routing/route"]
+
+[fixture]
+attach = "none"
+
+[fixture.files]
+"_aitna/.akmon.toml" = ""
+
+[env]
+AKMON_ACTOR = "developer"
+CLAUDECODE = ""
+
+[run]
+tool = "model_routing/route"
+argv = ["enroll", "../x", "--harness", "claude"]
+
+[expected]
+exit = 2
+stderr = "route: peer name ../x is not 1-32 letters, digits, - or _, starting with none of -\n"
+stdout = ""
+file_absent = ["_aitna/.local/route/peers.json"]

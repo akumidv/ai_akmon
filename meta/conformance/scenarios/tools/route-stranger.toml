@@ -1,0 +1,27 @@
+# Work goes only to an enrolled peer: the enrolment command is printed and nothing is written (R14.1).
+id = "tools/route-stranger"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:model_routing/route"]
+
+[fixture]
+attach = "none"
+
+[fixture.files]
+"_aitna/.akmon.toml" = ""
+"job/BRIEF.md" = "# Brief\n\n## Goal\n\nRead one file.\n\n## Sources\n\n- `docs/d.md@abc1234` — design\n\n## Scope\n\nCheckpoint: meta/.ergon/A1-x/sessions/s1.md\n\n## Out of scope\n\nEverything else.\n\n## Working shape\n\none pass\n\n## Decided\n\nnone\n\n## Open\n\nnone\n\n## Do\n\n1. Read it.\n\n## Done when\n\n- R1.1\n\n## Report\n\nAs the report contract.\n"
+"docs/d.md" = "design\n"
+
+[env]
+AKMON_ACTOR = "developer"
+CLAUDECODE = ""
+
+[run]
+tool = "model_routing/route"
+argv = ["send", "job/BRIEF.md", "--to", "mallory"]
+
+[expected]
+exit = 1
+stderr = "route: peer mallory is not enrolled; the developer enrols it: {{tool model_routing/route}} enroll mallory --harness <harness> [--native NAME] [--terminal NAME] [--inbox]\n"
+stdout = ""
+file_absent = ["_aitna/.local/route/assignments"]

@@ -1,6 +1,6 @@
 # 0034 — Work orchestration: routing work to carriers, models and sessions, and learning from the return
 
-- **Status:** Accepted for **D01–D21**. The owner answered each code in session under task A83:
+- **Status:** Accepted for **D01–D22**. The owner answered each code in session under task A83:
   D-DISPATCH-NAME (a), D-DECISION-NAME (a), D-DECISION-SCOPE (b), D-DECISION-EXTERNAL (a),
   D-PILOT-TOOL (a), D-PILOT-RETURN (b), D-EVAL-SCOPE (b), D-A83-MERGE (a), D-A83-DECIDERS (b),
   D-A83-LEARN (b), D-A83-TRUNK (a), D-A83-A58 (a), D-A83-GATEWAY (a), D-TRUNK-OUTPUT (a) (D09), D-ORCH-STORE (a), D-ORCH-MESSAGING (a), D-ORCH-AUTO-VERIFY (c), D-B2-HOME (b),
@@ -10,7 +10,7 @@
   blocks here from ADR 0030, where they had been drafted and never committed; D-A89-CARRIER (a) and
   D-A89-SCALE (a) (D17); D-HYP-NAME (a), D-HYP-FORMS (a), D-HYP-MATERIALS (a) and D-HYP-PARK (a) (D18); D-BRIEF-SHAPE (a) and
   D-BRIEF-TRACKER (a) (D14, amended); D-DM-PROMOTE-TEST (a), D-DM-NUMERIC-TEST (a),
-  D-DM-THRESHOLD-TEST (a), D-DM-REFIT-TEST (a) and D-DM-CALIBRATION-GUARD (a) (D19); D-VETA-SCOPE (a), D-VETA-HISTORY (a), D-VETA-NAMES (a), D-VETA-DEP (b), D-VETA-D20 (D20); D-A89-3-GROUND-L5 (a), D-A89-3-GROUND-L6 (a) (D21). The shapes stay design
+  D-DM-THRESHOLD-TEST (a), D-DM-REFIT-TEST (a) and D-DM-CALIBRATION-GUARD (a) (D19); D-VETA-SCOPE (a), D-VETA-HISTORY (a), D-VETA-NAMES (a), D-VETA-DEP (b), D-VETA-D20 (D20); D-A89-3-GROUND-L5 (a), D-A89-3-GROUND-L6 (a) (D21); the answer to D-C213-CHANNELS: delivery apart from control, the channels escalating to a manual send (D22). The shapes stay design
   until they land; these blocks fix the choice and its reason.
 - **Owner:** akuminov@gmail.com
 - **Amends:** [0030/D04](0030-models-are-measured-by-one-method-and-ranked-per-role.md) (one bounded
@@ -158,7 +158,7 @@ Superseded in part by [D19](#d19--a-change-is-judged-by-a-test-on-the-holdout-no
 
 ### D12 — Live-session messaging is a measured carrier; a hand-over is a checkpoint and a report
 
-`Decision-ID: ADR-0034/D12`
+`Decision-ID: ADR-0034/D12` · extended by [D22](#d22--delivery-is-a-ladder-of-channels-apart-from-control), which owns the channels and their order.
 
 Passing work to another live session is part of this track and is tried on every harness the track
 launches. A harness's session-messaging carrier is used only after a probe on its version is
@@ -328,6 +328,34 @@ the carrier, the model and the reason. The switch is off by default.
 The reason: a measurement becomes a choice, never a permission, and the owner always sees which model did the work.
 These are rules, not parameters. The design is
 [launch-and-routing](../design/work-orchestration/launch-and-routing.md).
+
+### D22 — Delivery is a ladder of channels, apart from control
+
+`Decision-ID: ADR-0034/D22` · extends [D12](#d12--live-session-messaging-is-a-measured-carrier-a-hand-over-is-a-checkpoint-and-a-report)
+
+Handing work to another live session is two modules. **Control** owns the assignment: whether the style permits
+the send, which enrolled peer takes it, its state, its acceptance. **Delivery** owns the channels: it carries one
+line that names the brief to one peer and says whether it was sent, deferred or unavailable. Control knows no
+endpoint, and delivery judges no work.
+
+The channels form a ladder, the most automated first: the harness's own session messaging; a terminal wrapper that
+can address the session; a file inbox the session reads; the prompt the developer pastes by hand. Delivery starts at
+the highest rung the peer has and goes one rung down when a channel is unavailable or no acknowledgement comes
+within its bound. The manual send is the floor and is always there. A channel is a rung only after its probe
+(D12).
+
+The contract is the same on every rung and lives in files: a brief, an acknowledgement that opens the report, a
+closing line with the assignment's id. A signal from a channel only wakes the head; the files decide. A send with
+no acknowledgement is *unknown*, not failed, so a repeated send carries the same assignment, and a peer that has
+started refuses it: two sessions never do one assignment.
+
+Delivery interrupts nobody and answers no dialog: a peer whose state is unknown is left until it is idle. The
+developer enrols a peer once, and that covers later sends to it; the style's confirmation (D12) stays. A message
+or the role of a head gives the receiver no right it did not have.
+
+Rejected: one fixed channel, since no channel reaches every harness; completion read from a terminal's status,
+which can say "done" before the answer exists (M266); a raw terminal address given by the caller, which skips the
+check of who receives the work. Reopened by a channel that confirms delivery and completion itself on every harness.
 
 ## Consequences
 

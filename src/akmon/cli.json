@@ -20,6 +20,7 @@
     "model_routing/gate_pack",
     "model_routing/init",
     "model_routing/models",
+    "model_routing/route",
     "model_routing/second_opinion",
     "model_routing/stats",
     "park/brief",

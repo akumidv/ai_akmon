@@ -1,0 +1,29 @@
+# An enrolled peer's terminal is identified through the wrapper and stored in peers.json (R14).
+id = "tools/route-enroll"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:model_routing/route"]
+
+[fixture]
+attach = "none"
+on_path = ["bin/hc"]
+
+[fixture.files]
+"_aitna/.akmon.toml" = ""
+"bin/hc" = "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"${0%/*}/calls.log\"\ncase \"$1\" in\n  get) printf '%s\\n' '{\"address\":\"t1\",\"state\":\"live\",\"pid\":10,\"created_ms\":1000,\"cwd\":\"/work\",\"foreground\":{\"argv\":[\"claude\"],\"cwd\":\"/work\",\"pid\":100},\"status\":{\"app\":\"claude-code\",\"state\":\"idle\"}}' ;;\n  *) echo '{}' ;;\nesac\n"
+
+[env]
+AKMON_ACTOR = "developer"
+CLAUDECODE = ""
+
+[run]
+tool = "model_routing/route"
+argv = ["enroll", "bob", "--harness", "claude", "--terminal", "t1", "--inbox"]
+
+[expected]
+exit = 0
+stderr = ""
+stdout = "enrolled bob: wrapper,inbox,manual\n"
+[expected.files]
+"_aitna/.local/route/peers.json" = "{\n  \"peers\": {\n    \"bob\": {\n      \"harness\": \"claude\",\n      \"native\": \"\",\n      \"terminal\": \"t1\",\n      \"inbox\": true,\n      \"worktree\": \"\",\n      \"identity\": {\n        \"address\": \"t1\",\n        \"pid\": 10,\n        \"created_ms\": 1000,\n        \"app\": \"claude-code\",\n        \"program\": \"claude\",\n        \"program_pid\": 100,\n        \"cwd\": \"/work\"\n      }\n    }\n  }\n}\n"
+"bin/calls.log" = "get t1 --json\n"
