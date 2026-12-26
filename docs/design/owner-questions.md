@@ -42,6 +42,11 @@ holds across them:
   would decide alone (20 of 25), though not in the taste or high-risk groups.
 - **The owner repeats the same additions:** cite sources and rejected options; explain plainly with an example; do the
   design pass before asking; ask the rule for the class, not the instance; "record it" after accepting.
+- **A text put for acceptance was not shown.** Three requests in one later session named a block by its code and the
+  owner had to ask for it ("I see no block"). *Requirement:* a request to accept a text carries the whole text.
+- **A linked design was split into questions.** The owner asked for a design decision with its variants instead of a
+  list of codes. *Requirement:* interdependent choices are put as one design with compared variants. Both stand as
+  rules in [collaboration](../../rules/collaboration.md) § Writing a request until this design is settled.
 - **Carrying an item forward unchanged** is load of its own: 41 items were listed again with nothing new.
 
 ## 3. The concept — three gates before a question reaches the owner

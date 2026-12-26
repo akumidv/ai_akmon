@@ -28,6 +28,8 @@ learning run finds in delegate or autonomous sessions is proposed here.
 
 ## The report — to the head, not to the owner
 
+- **End your own background work before the report:** wait for it or stop it. A command left running
+  sends the same report to the head again.
 - **English**, whatever language the owner or a memory note uses for chat: the head translates.
 - **Findings first, with `file:line` evidence;** then what was changed; then assumptions and what
   stays open. Conclusions, not file dumps.

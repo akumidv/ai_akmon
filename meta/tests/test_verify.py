@@ -2234,6 +2234,82 @@ def test_check_ci_package_mode_rejects_mounted_style_command(tmp_path):
     assert _levels(verifier.findings) == {"warn"}
 
 
+_UV_SOURCE = '[dependency-groups]\ndev = ["akmon"]\n[tool.uv.sources]\nakmon = {source}\n'
+_OUTSIDE_SOURCE = _UV_SOURCE.format(source='{ path = "../../akmon", editable = true }')
+
+
+def _ci_findings(root: Path, manifest: str, workflow: str = PACKAGE_CI_YML, *, mount: str = "package") -> list:
+    """The ``check_ci`` findings of a project with this manifest and one workflow."""
+    _write(root / "_aitna" / ".akmon.toml", f'mount = "{mount}"\n')
+    _write(root / "pyproject.toml", manifest)
+    _write(root / ".github" / "workflows" / "akmon.yml", workflow)
+    verifier = verify.Verifier(root)
+    verifier.check_ci()
+    return verifier.findings
+
+
+@pytest.mark.parametrize(
+    "manifest",
+    [
+        _OUTSIDE_SOURCE,
+        _UV_SOURCE.format(source='{ path = "/srv/akmon" }'),
+        _UV_SOURCE.format(source='[{ path = "../akmon", marker = "sys_platform == \'linux\'" }]'),
+        '[tool.poetry.group.dev.dependencies]\nakmon = { path = "../akmon", develop = true }\n',
+    ],
+    ids=["uv-relative", "uv-absolute", "uv-source-list", "poetry-group"],
+)
+def test_check_ci_warns_when_ci_takes_akmon_from_outside_the_repository(tmp_path, manifest):
+    findings = _ci_findings(tmp_path, manifest)
+    assert [(f.severity, f.code, f.target) for f in findings] == [
+        ("warn", "ci.akmon-checks", ".github/workflows/akmon.yml")
+    ]
+    assert "outside this repository" in findings[0].message
+    assert exit_code(findings, strict=True) == 1
+
+
+@pytest.mark.parametrize(
+    "manifest",
+    [
+        '[dependency-groups]\ndev = ["akmon==0.4.0"]\n',
+        _UV_SOURCE.format(source='{ git = "https://github.com/akumidv/ai_akmon", branch = "main" }'),
+        _UV_SOURCE.format(source='{ path = "vendor/akmon" }'),
+        _OUTSIDE_SOURCE.replace("\nakmon = ", "\nother = "),
+        "not toml",
+    ],
+    ids=["version", "git-branch", "path-inside", "another-package", "unreadable"],
+)
+def test_check_ci_accepts_a_source_a_checkout_can_reach(tmp_path, manifest):
+    assert _levels(_ci_findings(tmp_path, manifest)) == {"ok"}
+
+
+@pytest.mark.parametrize(
+    "workflow",
+    [
+        PACKAGE_CI_YML.replace("uv run akmon", "uv run --no-sources-package akmon akmon"),
+        PACKAGE_CI_YML.replace("jobs:", 'env:\n  UV_NO_SOURCES: "1"\njobs:'),
+        PACKAGE_CI_YML.replace(
+            "steps:", "steps:\n      - run: git clone https://github.com/akumidv/ai_akmon ../../akmon"
+        ),
+    ],
+    ids=["no-sources-flag", "no-sources-env", "clone"],
+)
+def test_check_ci_accepts_a_workflow_that_gets_akmon_another_way(tmp_path, workflow):
+    assert _levels(_ci_findings(tmp_path, _OUTSIDE_SOURCE, workflow)) == {"ok"}
+
+
+def test_check_ci_does_not_take_a_comment_for_an_override(tmp_path):
+    workflow = "# the pin of ai_akmon is local, see --no-sources\n" + PACKAGE_CI_YML
+    assert _levels(_ci_findings(tmp_path, _OUTSIDE_SOURCE, workflow)) == {"warn"}
+
+
+def test_check_ci_reads_no_source_for_a_mounted_record(tmp_path):
+    workflow = (
+        "steps:\n  - run: python3 _aitna/akmon/bin/sync.py --check\n"
+        "  - run: python3 _aitna/akmon/bin/verify.py --strict\n"
+    )
+    assert _levels(_ci_findings(tmp_path, _OUTSIDE_SOURCE, workflow, mount="submodule")) == {"ok"}
+
+
 def test_check_agents_md_package_mode_contract(tmp_path):
     root = tmp_path
     _write(root / "_aitna" / ".akmon.toml", 'mount = "package"\n')
@@ -2692,6 +2768,10 @@ def test_verify_data_pins_its_structure():
         "reasoner_policy_values",
         "gitignore_patterns",
         "ci_required_commands",
+        # a CI job that takes akmon from a path outside the repository (C242)
+        "ci_source_overrides",
+        "ci_outside_source",
+        "ci_outside_source_fix",
         "record_required_keys",
         "task_statuses",
         "tasks_max_lines",

@@ -276,6 +276,7 @@ A50.2 (D-A50-FIRST (a)): the trunk, the frontier and the critical chain of A83. 
 | **D-A50-LENGTH** | (a) the critical chain is measured in unfinished athloses, ties by open scenarios; a task without an ergon weighs 1 and is `unplanned` | §3.7 |
 | **D-A50-BINDING** | (a) an athlos's branch: live lease, then branch name, then record; a disagreement shows `stale`; `athlos_doc_for` stops recording the caller's branch | §3.2 |
 | **D-A50-DELETED-LANE** | (b) a deleted branch's lane keeps its carry commit, found by the athlos id in the commit subject; fork point unknown; job branches deleted only when the ergon closes | §3.6 |
+| **D-A50-DIGEST-BOUND** | (a) `--digest` prints at most 20 lines, the open athloses first | §3.1, spec R4 |
 | **D-A50-TEXT-ALWAYS** | (a) text is printed on every run except `--json` and `--digest`; with `--html` or `--open`, text and file both | §3.1 |
 | **D-A50-HTML** | (a) one self-contained HTML file with four views, written to `.tmp/roadmap/<project>/roadmap.html` and overwritten each run | §3.7 |
 | **D-A50-DISPLAY** | (a) `--open` only through a probed surface, else the path; `[roadmap].display` in `.akmon.toml`; VS Code first, then `file://` through A82's browser | §3.7 |

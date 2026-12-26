@@ -216,7 +216,7 @@ SHALL NOT propose rewriting history (design §6.1).
 `spec pack <athlos>` SHALL ask for the target branch to be merged in when its head is not an ancestor of the
 branch's head, SHALL carry each changed specification at the merge base, at the parent of the last landing commit
 with its delta, and at the head, and SHALL report a `MODIFIED` or `REMOVED` quote that differs from the target's
-text and an `ADDED` number the target already holds (design §6.2).
+text and an `ADDED` number whose block in the target differs from the one at the merge base (design §6.2).
 
 `spec pack` SHALL take as the target `--target BRANCH`, else the record's `[git] default_branch`, else the remote's HEAD, else the local `origin/HEAD`, else the first of `develop`, `main`, `master` that exists; when none is found it SHALL fail naming `[git] default_branch` and `--target`.
 
@@ -227,7 +227,7 @@ text and an `ADDED` number the target already holds (design §6.2).
   runs · THEN its output holds the specification at the merge base, the specification and the delta as reviewed,
   and the landed one at the head. Test: `unit meta/tests/test_spec_pack.py::test_three_texts`.
 - **R11.3 — a change that the target already moved is a finding.** GIVEN a `MODIFIED` quote that no longer
-  matches the target's sentence, and an `ADDED R7` where the target holds `R7` · WHEN `spec pack` runs · THEN both
+  matches the target's sentence, and an `ADDED R7` where the target gained another `R7` after the merge base · WHEN `spec pack` runs · THEN both
   are findings, the second naming the next free number. Test:
   `unit meta/tests/test_spec_pack.py::test_findings_against_target`.
 - **R11.4 — the two implementations answer alike.** Test: `conf meta/conformance/scenarios/tools/spec-pack.toml`.

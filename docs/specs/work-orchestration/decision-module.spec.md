@@ -64,7 +64,7 @@ ask's and the session's budget, and every skip SHALL be listed in the answer and
   it; the circuit-breaker opens only after its consecutive-failure limit and closes after its pause.
   Test: `unit metis/tests/test_engine.py::test_failure_is_per_ask`.
 
-### R6-journal-joins-outcome — The journal joins the outcome by `ask_id` and stores no case · ADDED · A88.1
+### R6-journal-joins-outcome — The journal joins the outcome by `ask_id` and stores no case · ADDED (D-A89-3-GROUND-DM6 (b)) · A88.1
 
 - **R6.1 — three asks, three lines, each with the state hash and every decider's answer.** Test: `unit metis/tests/test_journal.py::test_journal_lines`.
 - **R6.2 — no line holds the case text or its features.** Test: `unit metis/tests/test_journal.py::test_journal_has_no_case`.

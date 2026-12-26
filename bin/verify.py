@@ -1868,6 +1868,14 @@ class Verifier:
                 target=".github/workflows",
                 fix="Add the listed akmon commands to a CI workflow step.",
             )
+        elif unreachable := self._ci_unreachable_source(workflows, required):
+            workflow, path = unreachable
+            self.warn(
+                "ci.akmon-checks",
+                jsondata.fill(self.data["ci_outside_source"], {"workflow": workflow, "path": path}),
+                target=workflow,
+                fix=self.data["ci_outside_source_fix"],
+            )
         else:
             self.ok(
                 "ci.akmon-checks",
@@ -1875,6 +1883,27 @@ class Verifier:
                 target=".github/workflows",
                 fix="Keep the akmon sync and verify commands in CI.",
             )
+
+    def _ci_unreachable_source(self, workflows: Sequence[Path], commands: Sequence[str]) -> tuple[str, str] | None:
+        """The first workflow that runs akmon from a path no checkout has, with that path; else ``None``.
+
+        Package mode only: a mounted record's CI runs the mount. A workflow that names one of
+        ``ci_source_overrides`` outside a comment gets akmon another way — uv told to skip the
+        local source, or the akmon repository fetched by the job — and is not reported. That is a
+        text match: whether the override works is for the CI run itself to show.
+        """
+        if not sync_tool.is_package_mode(self.root):
+            return None
+        path = sync_tool.outside_source_path(self.root)
+        if path is None:
+            return None
+        for workflow in workflows:
+            lines = workflow.read_text(encoding="utf-8").splitlines()
+            text = "\n".join(line for line in lines if not line.lstrip().startswith("#"))
+            runs_akmon = any(command in text for command in commands)
+            if runs_akmon and not any(override in text for override in self.data["ci_source_overrides"]):
+                return workflow.relative_to(self.root).as_posix(), path
+        return None
 
     def check_changelog(self) -> None:
         """Warn when akmon's CHANGELOG.md exists without an `Unreleased` section.

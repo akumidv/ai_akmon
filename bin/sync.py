@@ -280,6 +280,37 @@ def package_pin_status(project_root: Path) -> str:
     return "none"
 
 
+def _akmon_source_paths(manifest: dict) -> list[str]:
+    """Every local path the manifest takes akmon from: ``[tool.uv.sources]``, then poetry's tables.
+
+    uv accepts one source table or a list of them (one per marker); poetry writes the path in the
+    dependency itself.
+    """
+    tool = _table(manifest, "tool")
+    poetry = _table(tool, "poetry")
+    tables = [
+        _table(tool, "uv", "sources"),
+        _table(poetry, "dev-dependencies"),
+        *(_table(group, "dependencies") for group in _table(poetry, "group").values()),
+    ]
+    declared = [value for table in tables for name, value in table.items() if str(name).casefold() == "akmon"]
+    sources = [source for value in declared for source in (value if isinstance(value, list) else [value])]
+    return [source["path"] for source in sources if isinstance(source, dict) and isinstance(source.get("path"), str)]
+
+
+def outside_source_path(project_root: Path) -> str | None:
+    """The path the manifest takes akmon from when it leaves ``project_root``, else ``None``.
+
+    Such a path exists on the machine that wrote it and in no fresh checkout, so a CI job that
+    installs akmon from it cannot start. The path is returned as the manifest spells it.
+    """
+    root = project_root.resolve()
+    for path in _akmon_source_paths(_read_manifest(project_root) or {}):
+        if not (root / path).resolve().is_relative_to(root):
+            return path
+    return None
+
+
 def standard_tree_root(project_root: Path) -> Path:
     """The standard-tree content this script operates against for ``project_root``.
 
@@ -661,11 +692,9 @@ def _skill_stubs(root: Path, source: Path, data: Mapping[str, Any] | None = None
     """
     name = source.parent.name
     frontmatter = _skill_frontmatter_block(source.read_text(encoding="utf-8"))
-    try:
-        source.relative_to(root)
-        in_repo = True
-    except ValueError:
-        in_repo = False
+    # Mode ``package`` keeps the venv inside the project root (BOOTSTRAP §F), so being under the root
+    # does not make an installed source part of the repository.
+    in_repo = source.is_relative_to(root) and "site-packages" not in source.relative_to(root).parts
     data = _or_read(data)
     stubs = []
     shapes = data["skill_stubs"]

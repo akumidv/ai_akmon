@@ -368,7 +368,7 @@ builds what that review reads, and review-flow names it:
   last landing commit (what was reviewed), the landed specification at the head (what the target receives). A
   commit after the landing commit that touches the contract is a finding, fixed forward (§6.1 item 1).
 - **Against the target:** a `MODIFIED` or `REMOVED` quote that differs from the target's text, and an `ADDED`
-  number the target already holds, are findings.
+  number the target took for another block after the merge base (D-A89-5-PACK-HELD (a)), are findings.
 
 ### 6.3 A large change merges its specification first (D-A89-SPEC-FIRST (a))
 
@@ -494,6 +494,7 @@ contract is the grammar and its check, which §4 and §7 give here.
 | **D-A89-LAND-UNIT** | (a) a piece of work writes a delta; it lands per athlos as the job branch's last commit touching the contract, after the athlos's review and before the carry or the pull request; a requirement without a marker is landed whatever the stage. Amends D-A89-ARCHIVE's "when the last athlos is done" | ADR 0023/D08, §6, §6.1 |
 | **D-A89-LAND-LAST** | (a) with the owner's rule: `spec pack` fails an unlanded athlos and a change to the contract after its landing; it is fixed forward — a marker under the athlos's tag and a new landing — never by rewriting history | ADR 0023/D08, §6.1, §7 |
 | **D-A89-PACK** | (a) the review of a branch that changes a specification reads three texts, with the target merged in first and its findings against the target | ADR 0023/D08, §6.2 |
+| **D-A89-5-PACK-HELD** | (a) an `ADDED` number is a clash only when the target's block differs from the merge base's; a block both hold alike is the branch's to edit | §6.2, spec R11.3 |
 | **D-A89-SPEC-FIRST** | (a) a large change carries its accepted specification into the target before its implementation athloses | ADR 0023/D08, §6.3 |
 | **D-A89-DRIFT** | (a) `spec check --base` fails a landed scenario's test changed with no marker under the branch's athlos; a Python test compared by its function's source, any other by its file | ADR 0023/D08, §7 |
 | **D-A89-GROUND-STAGE** | (a) a ground on an ADR block that is not accepted fails under an accepted or landed specification | ADR 0023/D08, §7 |

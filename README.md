@@ -303,6 +303,13 @@ override the pin with a local editable install: `[tool.uv.sources] akmon = { pat
 "../ai_akmon", editable = true }` in its `pyproject.toml` (or ephemerally
 `uv pip install -e ../ai_akmon`, which lasts until the next `uv sync`); the wired hooks then
 run straight out of the working copy, and `akmon sync` refreshes the imported guardrails
-and profiles from it. When done: commit + tag here, drop
-the override, return the consumer to the tag pin. (This workflow lives here on purpose —
+and profiles from it. When done, drop the override, or keep it and give CI a source of its own.
+
+**Where a project takes akmon from is the project's choice**, and the checks work with each: a release tag; a branch
+(`akmon @ git+https://github.com/akumidv/ai_akmon@main`, its commit held by `uv.lock`); a local checkout. A path
+outside the repository does not exist in CI, and `akmon verify` says so. A project that keeps the local override
+declares the git source in its dev group beside it and runs `uv run --no-sources-package akmon akmon …` in the
+workflow, or clones akmon to that path in the job. A source that follows a branch needs a new `akmon sync` when the
+branch changes the generated files.
+ (This workflow lives here on purpose —
 BOOTSTRAP is consumer-only: developing *with* akmon, never akmon itself.)

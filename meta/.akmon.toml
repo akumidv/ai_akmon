@@ -14,8 +14,3 @@ format = "uv run ruff format --check {files}"
 self-ci = "python3 meta/self_ci.py"
 # The specification check (A89.1): reads `[spec] paths` and the ergon plans; with no plans it skips the plan rules.
 spec = "python3 tools/spec.py check"
-
-[spec]
-# The paths are the tool's default, docs/specs/**/*.spec.md (R7.1). The ground rule (R9.1) stays off until every
-# ADDED requirement of akmon's specifications names its ground (D-A89-3-GROUND-MISSING, eight have none).
-require_ground = false

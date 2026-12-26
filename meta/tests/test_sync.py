@@ -346,10 +346,13 @@ def test_skill_stub_without_source_frontmatter_stays_a_bare_pointer(tmp_path):
         assert content.startswith(f"# beta\n\n<!-- {sync.generated_banner(root)} -->\n\nSource skill: ")
 
 
-def test_skill_stub_outside_the_repository_points_through_akmon_path(tmp_path):
+@pytest.mark.parametrize(
+    "tree", ["wheel", "project/.venv/lib/python3.14/site-packages/akmon/_tree"], ids=["elsewhere", "project-venv"]
+)
+def test_skill_stub_of_an_installed_akmon_points_through_akmon_path(tmp_path, tree):
     (tmp_path / "project").mkdir()
     root = _make_root(tmp_path / "project")
-    source = tmp_path / "wheel" / "skills" / "alpha" / "SKILL.md"
+    source = tmp_path / tree / "skills" / "alpha" / "SKILL.md"
     source.parent.mkdir(parents=True)
     source.write_text(f"---\n{_ALPHA_FRONTMATTER}\n---\n", encoding="utf-8")
 

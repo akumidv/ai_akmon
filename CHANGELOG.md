@@ -253,6 +253,9 @@ they bump the pin. Convention ([ADR 0001](https://github.com/akumidv/ai_akmon/bl
   raises them.
 
 ### Changed
+- **Three short rules from akmon's own learning run.** The owner's session shows the whole text it asks to accept, and
+  puts a linked design as one proposal (`rules/collaboration.md`); a delegate ends its background work before it
+  reports (`rules/unattended.md`). Check: run `akmon sync` and commit the refreshed copies.
 - **A final release requires an empty `## Unreleased` (C138).** `release_check --check` (both the
   Python tool and its JS twin) now reports `error release.changelog-window` when the version is final
   and any `## Unreleased` section still holds an entry line; empty `### Added`-style subheadings are
@@ -357,6 +360,16 @@ they bump the pin. Convention ([ADR 0001](https://github.com/akumidv/ai_akmon/bl
   project overlay that sets neither is unaffected.
 
 ### Fixed
+- **`akmon verify` reports a CI job that cannot install akmon (C242).** When `pyproject.toml` takes akmon
+  from a path outside the repository (`[tool.uv.sources]`, or a poetry path dependency) and a workflow
+  runs the akmon checks, `ci.akmon-checks` is now a warning naming the workflow and the path, where it
+  used to be OK; under `--strict` it fails. A workflow that passes `--no-sources` or
+  `--no-sources-package`, sets `UV_NO_SOURCES`, or fetches `ai_akmon` itself is accepted.
+- **Package-mode skill stubs no longer carry the virtualenv's Python version (C242).** For akmon installed
+  into the project's own `.venv`, `akmon sync` wrote `.venv/lib/python3.14/site-packages/…` into the
+  stubs, so `sync --check` failed on a machine or a CI runner with another Python, or with an editable
+  install. The stub now names `$(akmon path)/skills/<name>/SKILL.md` for every installed akmon.
+  Check: run `akmon sync` and commit the rewritten stubs.
 - **`sync` no longer reports every skill as a duplicate when two search roots are the same folder (C207).**
   Running akmon on itself, the standard tree is the project root, so `skills/` was read twice and
   each skill was flagged `duplicate skill name`; a folder reached through two roots is now read

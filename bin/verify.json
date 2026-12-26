@@ -175,6 +175,13 @@
     "env_example_keep": "!*.env.example",
     "pycache": "__pycache__"
   },
+  "ci_source_overrides": [
+    "--no-sources",
+    "UV_NO_SOURCES",
+    "ai_akmon"
+  ],
+  "ci_outside_source": "{{workflow}} runs akmon, but pyproject.toml takes akmon from {{path}}, outside this repository; a CI checkout does not have that path, so the job fails before any check runs",
+  "ci_outside_source_fix": "Give CI a source it can reach: declare `akmon @ git+https://github.com/akumidv/ai_akmon@<ref>` in the dev group and run `uv run --no-sources-package akmon akmon ...` in the workflow, or replace the path source with that git source.",
   "ci_required_commands": {
     "package": [
       "akmon sync --check",

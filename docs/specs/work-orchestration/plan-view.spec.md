@@ -38,7 +38,7 @@ the rows and git, and SHALL open no transcript and call no model.
 - **R3.1 — the park note, the athlos file, the checkpoint, the brief and the report parse with one reader.** Test: `unit meta/tests/test_record_header.py::test_one_reader_for_all`; `twin`.
 - **R3.2 — rows are JSON lines; a torn last line is ignored.** Test: `unit meta/tests/test_record_header.py::test_jsonl_torn_tail`.
 
-### R4-bounded-digest — The digest is bounded · ADDED · A50.1
+### R4-bounded-digest — The digest is bounded · ADDED (D-A50-DIGEST-BOUND (a)) · A50.1
 
 - **R4.1.** GIVEN any ergon · WHEN `--digest` is asked · THEN at most 20 lines, the open athloses first. Test: `unit meta/tests/test_roadmap_ergon.py::test_digest_bound`.
 

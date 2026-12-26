@@ -65,7 +65,7 @@ no dispatch file SHALL be read and no row written.
 
 - **R4.1.** Test: `unit meta/tests/test_dispatch.py::test_the_mode_off_leaves_the_carrier_to_the_session` (exists); `twin` (exists).
 
-### R5-auto-only-narrows — `auto` only narrows; a stale fact is a typed no-route · ADDED · A85.1
+### R5-auto-only-narrows — `auto` only narrows; a stale fact is a typed no-route · ADDED (ADR 0034/D21) · A85.1
 
 - **R5.1 — no eligible dispatch.** Test: `conf meta/conformance/scenarios/tools/dispatch-auto-no-route.toml` (exists).
 - **R5.2 — a stale case-set hash makes a dispatch ineligible, naming the hash.** Test: `unit meta/tests/test_dispatch.py::test_a_stale_row_leaves_the_dispatch_ineligible` (exists).
@@ -74,7 +74,7 @@ no dispatch file SHALL be read and no row written.
   declared order wins and the ask is journalled.
   Test: `unit meta/tests/test_dispatch.py::test_auto_uses_route_point_rule` (not yet written). · A85.5
 
-### R6-substitution-disclosed — A substitution is disclosed · ADDED · A85.2
+### R6-substitution-disclosed — A substitution is disclosed · ADDED (ADR 0034/D21) · A85.2
 
 A launch on a carrier other than the session's own SHALL print one line naming the carrier, the
 model that served and the reason; the session's own carrier SHALL print none.

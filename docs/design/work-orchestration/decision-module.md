@@ -462,7 +462,7 @@ probabilities; DeLong's test of AUROC — it compares the ranking over every thr
 at one, whose change is already a proposal, and a rule or an LLM decider gives no score to rank.
 
 **Several deciders, ordered by cost, the rule always present; learning in a reviewed cycle; raw material local,
-parameters upward; the journal stores a hash** — unchanged from ADR 0034 D04, D10, D11.
+parameters upward** — unchanged from ADR 0034 D04, D10, D11. **The journal stores a hash** — D-A89-3-GROUND-DM6 (b), §11.
 
 ## 11. Decisions taken
 
@@ -483,6 +483,7 @@ parameters upward; the journal stores a hash** — unchanged from ADR 0034 D04, 
 | **D-DM-REFIT-TEST** | (a) a new parameters version of the champion is a challenger and takes the same test, under `auto` and `propose` | §7.2; ADR 0034/D19 |
 | **D-DM-CALIBRATION-GUARD** | (a) a paired bootstrap of the Brier difference; an interval wholly above zero turns an `auto` change into a proposal | §7.2; ADR 0034/D19 |
 | **D-DM-THRESHOLD-TEST** | (a) a threshold change is always a proposal with precision and recall and their intervals; the proposal names option (b) — a declared measure applied by `auto` — each time a person reviews it | §7.2; ADR 0034/D19 |
+| **D-A89-3-GROUND-DM6** | (b) the journal keeps the case's hash as the join key and never the case's text or features; an outcome labels its ask by `ask_id` | §10; spec R6 |
 
 ## 12. Open — the owner's choices
 

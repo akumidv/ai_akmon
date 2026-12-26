@@ -45,6 +45,8 @@ Runtime check: role.declaration — subset (a switch is not observable); detail 
   example, not argued.
 - **A proposal from another agent or session is an option** to weigh, not a decision; one that departs
   from an accepted decision block names which of that block's reasons no longer holds.
+- **A request to accept a text shows the whole text** in the same reply, not only its code or path.
+- **A linked design is one proposal** with its variants compared, not split into questions.
 - A question that needs the owner's own knowledge may stay open rather than gain invented options.
 
 ## The closing block
