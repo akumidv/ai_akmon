@@ -31,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from common import jsondata, model_ref
 from common.markers import claim_diagnostic_marker, release_diagnostic_markers
-from common.project_root import aitna_root, aitna_root_name
+from common.project_root import aitna_root, aitna_root_name, git_common_root
 from common.runtime import harness_command, harness_commands
 
 
@@ -2522,8 +2522,13 @@ def read_local_config(project_root: Path) -> dict:
 
     The hooks that need the live binding all read the same file the same way; the one
     tolerated failure is a missing or malformed config, which means "not set up yet".
+
+    Git ignores the file, so a linked worktree starts without it: there the main checkout's file
+    is read, until the worktree is bound on its own and has one (C243).
     """
     path = project_root / local_config_rel()
+    if not path.is_file():
+        path = (git_common_root(project_root) or project_root) / local_config_rel()
     if not path.is_file():
         return {}
     try:

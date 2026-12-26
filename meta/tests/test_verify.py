@@ -2325,6 +2325,33 @@ def test_check_agents_md_package_mode_contract(tmp_path):
     assert _levels(verifier.findings) == {"ok"}
 
 
+def test_a_self_hosted_tree_is_asked_for_no_consumer_scaffold(tmp_path, monkeypatch):
+    """C245: akmon has no akmon block and no agents/memory folder; a consumer still needs all three."""
+    root = _make_project(tmp_path)
+    shutil.rmtree(root / "_aitna" / "akmon")
+    shutil.rmtree(root / "_aitna" / "agents")
+    shutil.rmtree(root / "_aitna" / "memory")
+    (root / "AGENTS.md").write_text("# AGENTS\n", encoding="utf-8")
+    asked = {"_aitna/agents is missing", "_aitna/memory is missing"}
+
+    def errors() -> list[str]:
+        verifier = verify.Verifier(root)
+        verifier.check_basic_layout()
+        verifier.check_agents_md()
+        return _messages(verifier.findings, "error")
+
+    consumer = errors()
+    assert asked <= set(consumer)
+    assert any("akmon block is missing" in message for message in consumer)
+
+    monkeypatch.setattr(sync, "_TREE_ROOT", root.resolve())
+    own = errors()
+    assert not asked & set(own)
+    assert not any("akmon block is missing" in message for message in own)
+    (root / "AGENTS.md").unlink()
+    assert "AGENTS.md is missing" in errors()
+
+
 def test_check_agents_md_requires_direct_delegation_rule(tmp_path):
     root = tmp_path
     _write(root / "_aitna" / ".akmon.toml", 'mount = "package"\n')

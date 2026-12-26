@@ -370,6 +370,10 @@ they bump the pin. Convention ([ADR 0001](https://github.com/akumidv/ai_akmon/bl
   stubs, so `sync --check` failed on a machine or a CI runner with another Python, or with an editable
   install. The stub now names `$(akmon path)/skills/<name>/SKILL.md` for every installed akmon.
   Check: run `akmon sync` and commit the rewritten stubs.
+- **Model routing works in a linked worktree (C243).** `.claude/model-routing.local.json` is ignored by git,
+  so a session in a worktree of an initialized project was told that routing needs initialization and lost
+  its binding and opt-ins. The hooks, `dispatch`, `init` and `second_opinion` now read the main
+  checkout's file there, until the worktree has its own.
 - **`sync` no longer reports every skill as a duplicate when two search roots are the same folder (C207).**
   Running akmon on itself, the standard tree is the project root, so `skills/` was read twice and
   each skill was flagged `duplicate skill name`; a folder reached through two roots is now read

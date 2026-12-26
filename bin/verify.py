@@ -558,13 +558,16 @@ class Verifier:
         """Check that the consumer's and the standard's required files and directories exist.
 
         The required paths are the shared ``verify.json`` tables; the consumer-side ones
-        carry the run's dev-layer name.
+        carry the run's dev-layer name. The standard running itself keeps its charters at the root
+        and has no memory folder, so the two directories a realign scaffolds are not asked of it (C245).
         """
         data = self.data
         for item in data["basic_layout_consumer_paths"]:
             self.check_path(jsondata.fill(item, {"aitna": self.aitna}))
         for relative in data["basic_layout_standard_paths"]:
             self.check_standard_path(relative)
+        if sync_tool.is_self_hosted(self.root):
+            return
         for relative in (f"{self.aitna}/agents", f"{self.aitna}/memory"):
             self.check_path(relative, kind="dir")
 
@@ -620,7 +623,10 @@ class Verifier:
         return found
 
     def check_agents_md(self) -> None:
-        """Check that AGENTS.md is hand-owned and its akmon block carries every required anchor."""
+        """Check that AGENTS.md is hand-owned and its akmon block carries every required anchor.
+
+        The standard's own AGENTS.md has no akmon block: it imports the files in place (C245).
+        """
         path = self.root / "AGENTS.md"
         if not path.is_file():
             return
@@ -632,6 +638,8 @@ class Verifier:
                 target="AGENTS.md",
                 fix="Remove the generated banner and hand-own AGENTS.md.",
             )
+        if sync_tool.is_self_hosted(self.root):
+            return
         # Provisional package-mode contract (ADR 0009 §4-5, pinned by the owner ahead of
         # C37 slice B's verify.py adaptation): no mounted tree to link, so the
         # load-bearing anchor is the materialized guardrails import (the always-on

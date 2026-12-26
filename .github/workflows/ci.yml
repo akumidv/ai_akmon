@@ -15,7 +15,11 @@ jobs:
         # 3.12 is the supported floor (pyproject requires-python); 3.13 is the upper leg.
         python-version: ["3.12", "3.13"]
     steps:
+      # The whole history and the tags: the attach tests mount this checkout as a submodule at a
+      # release tag and as a subtree, and neither works from a shallow clone.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: astral-sh/setup-uv@v6
         with:

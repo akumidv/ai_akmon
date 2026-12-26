@@ -61,7 +61,6 @@ import {
   isModelAlias,
   ladderPinsDefault,
   loadRegistry,
-  localConfigRel,
   opinionAsks,
   opinionCarrier,
   opinionChain,
@@ -72,6 +71,7 @@ import {
   providerFamily,
   providerRow,
   providers,
+  readLocalConfig,
   readModelAliases,
   refuseRetiredKeys,
   resolveOpinionChain,
@@ -818,7 +818,7 @@ export function main(argv = process.argv.slice(2)) {
     process.stderr.write(`${notice}\n`);
   }
   ctx.root = root;
-  const config = readJsonObject(pyPath(root, localConfigRel(ctx.agents)));
+  const config = readLocalConfig(ctx.agents, root);
   try {
     const registry = loadRegistry(ctx.agents, standardTreeRoot(root), root);
     refuseRetiredKeys(ctx.agents, registry, config, root, { layered: true });

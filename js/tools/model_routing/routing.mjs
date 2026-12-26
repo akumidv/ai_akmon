@@ -61,7 +61,7 @@ import { fill } from "../../common/jsondata.mjs";
 import { FloatValue, canonicalForm, wiringForm } from "../../common/json_writer.mjs";
 import { splitModelEffort, splitOpinionEntry } from "../../common/model_ref.mjs";
 import { claimDiagnosticMarker, gettempdir, releaseDiagnosticMarkers } from "../../common/markers.mjs";
-import { aitnaRoot, aitnaRootName } from "../../common/project_root.mjs";
+import { aitnaRoot, aitnaRootName, gitCommonRoot } from "../../common/project_root.mjs";
 import { harnessCommand, harnessCommands } from "../../common/runtime.mjs";
 import {
   pyError as _pyError,
@@ -3851,12 +3851,18 @@ export function parseDelegationEntries(lines) {
  *
  * The hooks that need the live binding all read the same file the same way; the one
  * tolerated failure is a missing or malformed config, which means "not set up yet".
+ *
+ * Git ignores the file, so a linked worktree starts without it: there the main checkout's file is
+ * read, until the worktree is bound on its own and has one (C243).
  * @param {AgentsData} data the parsed `tools/model_routing/agents.json`
  * @param {string} projectRoot
  * @returns {Record<string, Json>}
  */
 export function readLocalConfig(data, projectRoot) {
-  const path = _path(projectRoot, localConfigRel(data));
+  let path = _path(projectRoot, localConfigRel(data));
+  if (!_isFile(path)) {
+    path = _path(gitCommonRoot(projectRoot) ?? projectRoot, localConfigRel(data));
+  }
   if (!_isFile(path)) {
     return {};
   }

@@ -2267,6 +2267,24 @@ def test_the_local_config_reader_tolerates_absence_and_damage(tmp_path):
     assert routing.read_local_config(tmp_path) == {"orchestrator": "big"}
 
 
+def test_a_linked_worktree_reads_the_main_checkouts_config_until_it_has_its_own(tmp_path):
+    """C243: git ignores the file, so a worktree of an initialized project starts without it."""
+    main, linked = tmp_path / "main", tmp_path / "main" / ".worktrees" / "C1-demo.1"
+    main.mkdir()
+    (main / "AGENTS.md").write_text("# AGENTS\n", encoding="utf-8")
+    git = ["git", "-C", str(main), "-c", "user.name=t", "-c", "user.email=t@t"]
+    for args in (["init", "-q"], ["add", "AGENTS.md"], ["commit", "-qm", "x"]):
+        subprocess.run([*git, *args], check=True, capture_output=True)
+    subprocess.run([*git, "worktree", "add", "-q", "-b", "job", str(linked)], check=True, capture_output=True)
+    assert routing.read_local_config(linked) == {}
+    for root, model in ((main, "big"), (linked, "small")):
+        config = root / routing.local_config_rel()
+        config.parent.mkdir(parents=True)
+        config.write_text(json.dumps({"orchestrator": model}), encoding="utf-8")
+        assert routing.read_local_config(linked) == {"orchestrator": model}
+    assert routing.read_local_config(main) == {"orchestrator": "big"}
+
+
 def test_a_heading_is_split_into_words_in_any_script(tmp_path):
     """C98: a latin-only split read every non-latin heading as wordless, so nothing counted.
 

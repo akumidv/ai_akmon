@@ -72,19 +72,8 @@ def _settings_model(project_root: Path) -> str | None:
     return None
 
 
-def _existing_config(project_root: Path) -> dict:
-    path = project_root / routing.local_config_rel()
-    if not path.is_file():
-        return {}
-    try:
-        config = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
-        return {}
-    return config if isinstance(config, dict) else {}
-
-
 def _existing_second_opinion(project_root: Path) -> bool:
-    return bool(_existing_config(project_root).get("second_opinion"))
+    return bool(routing.read_local_config(project_root).get("second_opinion"))
 
 
 def _session_stanza(args: argparse.Namespace, registry: dict, existing: dict, root: Path) -> dict | None:
@@ -223,7 +212,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         routing.refuse_retired_keys(registry, {}, root, layered=True)
-        session = _session_stanza(args, registry, _existing_config(root), root)
+        session = _session_stanza(args, registry, routing.read_local_config(root), root)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

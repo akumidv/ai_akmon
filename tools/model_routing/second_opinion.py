@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
-import json
 import os
 import subprocess  # noqa: F401 - the run lives in launch.py; the tests of this module patch subprocess.run here
 import sys
@@ -58,16 +57,6 @@ def _standard_tree_root(project_root: Path) -> Path:
     if not records_package_mode(project_root) and mounted.is_dir():
         return mounted
     return Path(__file__).resolve().parents[2]
-
-
-def _read_json(path: Path) -> dict:
-    if not path.is_file():
-        return {}
-    try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
-        return {}
-    return value if isinstance(value, dict) else {}
 
 
 def _prompt(gate: str, prompt_text: str) -> str:
@@ -392,7 +381,7 @@ def main(argv: list[str] | None = None) -> int:
     root, root_notice = resolve_project_root(args.project_root)
     if root_notice:
         print(root_notice, file=sys.stderr)
-    config = _read_json(root / routing.local_config_rel())
+    config = routing.read_local_config(root)
     try:
         registry = routing.load_registry(_standard_tree_root(root), root)
         routing.refuse_retired_keys(registry, config, root, layered=True)

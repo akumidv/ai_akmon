@@ -4,6 +4,7 @@
  * `meta/conformance/units/routing.toml`, run through `probe.mjs`.
  */
 
+import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -53,6 +54,7 @@ import {
   parseCatalog,
   providerFamily,
   providerRow,
+  readLocalConfig,
   readModelAliases,
   refuseRetiredKeys,
   resolveOpinionChain,
@@ -989,4 +991,29 @@ test("a shipped carrier refuses a level it does not list", () => {
     name: "EffortError",
     message: /declares no `efforts`/,
   });
+});
+
+test("a linked worktree reads the main checkout's config until it has its own (C243)", () => {
+  const main = fs.realpathSync(tempDir("routing-worktree-"));
+  const linked = posix.join(main, ".worktrees", "C1-demo.1");
+  fs.writeFileSync(posix.join(main, "AGENTS.md"), "# AGENTS\n");
+  for (const args of [
+    ["init", "-q"],
+    ["add", "AGENTS.md"],
+    ["commit", "-qm", "x"],
+    ["worktree", "add", "-q", "-b", "job", linked],
+  ]) {
+    const done = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: main });
+    assert.equal(done.status, 0, String(done.stderr));
+  }
+  assert.deepEqual(readLocalConfig(AGENTS, linked), {});
+  for (const [root, model] of [
+    [main, "big"],
+    [linked, "small"],
+  ]) {
+    fs.mkdirSync(posix.join(root, ".claude"), { recursive: true });
+    fs.writeFileSync(posix.join(root, ".claude", "model-routing.local.json"), JSON.stringify({ orchestrator: model }));
+    assert.deepEqual(readLocalConfig(AGENTS, linked), { orchestrator: model });
+  }
+  assert.deepEqual(readLocalConfig(AGENTS, main), { orchestrator: "big" });
 });

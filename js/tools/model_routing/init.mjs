@@ -68,6 +68,7 @@ import {
   localConfigRel,
   opinionHead,
   overlayName,
+  readLocalConfig,
   refuseRetiredKeys,
   removeObsoleteAgents,
   selectionLadder,
@@ -146,35 +147,12 @@ function _settingsModel(data, projectRoot) {
 }
 
 /**
- * The recorded local config, `{}` when absent, unparsable or not an object.
- * @param {AgentsData} data
- * @param {string} projectRoot
- * @returns {Record<string, Json>}
- */
-function _existingConfig(data, projectRoot) {
-  const path = pyPath(projectRoot, localConfigRel(data));
-  if (!isFile(path)) {
-    return {};
-  }
-  let config;
-  try {
-    config = jsonLoads(readText(path));
-  } catch (error) {
-    if (error instanceof JSONDecodeError) {
-      return {};
-    }
-    throw error;
-  }
-  return isDict(config) ? config : {};
-}
-
-/**
  * @param {AgentsData} data
  * @param {string} projectRoot
  * @returns {boolean}
  */
 function _existingSecondOpinion(data, projectRoot) {
-  return truthy(dictGet(_existingConfig(data, projectRoot), "second_opinion"));
+  return truthy(dictGet(readLocalConfig(data, projectRoot), "second_opinion"));
 }
 
 /**
@@ -400,7 +378,7 @@ export function main(argv = process.argv.slice(2)) {
   /** @type {Record<string, string> | null} */ let session;
   try {
     refuseRetiredKeys(data, registry, {}, root, { layered: true });
-    session = _sessionStanza(data, options, registry, _existingConfig(data, root), root);
+    session = _sessionStanza(data, options, registry, readLocalConfig(data, root), root);
   } catch (exc) {
     if (!_isRefusal(exc)) {
       throw exc;
