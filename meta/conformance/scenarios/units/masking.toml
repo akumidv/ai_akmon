@@ -1,0 +1,14 @@
+id = "units/masking"
+ecosystem = "shared"
+kind = "unit"
+covers = ["unit:masking"]
+
+[run]
+probe = "masking"
+table = "masking.toml"
+
+# The document is pinned, not just the exit code: the node run compares the same bytes.
+[expected]
+exit = 0
+stdout = "{\n  \"ok\": true,\n  \"answered\": 37,\n  \"failed\": []\n}\n"
+stderr = ""

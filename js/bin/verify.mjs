@@ -755,6 +755,23 @@ function _validEfforts(efforts) {
 }
 
 /**
+ * The environment tables of a row or of `opinion_env`: each an object of non-empty names to true or
+ * false. An object, not a list, so an overlay adds a name by key; an empty name would, as a prefix,
+ * pass every variable.
+ * @param {Json} owner
+ * @param {string[]} keys
+ * @returns {string[]}
+ */
+function _envTableProblems(owner, keys) {
+  return keys
+    .filter((key) => {
+      const table = Object.hasOwn(owner, key) ? dictGet(owner, key) : {};
+      return !(isDict(table) && Object.keys(table).every((name) => name && typeof dictGet(table, name) === "boolean"));
+    })
+    .map((key) => `${key} must be an object of non-empty names to true or false`);
+}
+
+/**
  * A provider row's `efforts` defects and the `models` entries whose `@effort` it cannot take (ADR 0024/D17).
  *
  * `efforts` is an object whose `flag` holds `{effort}` and whose `levels` are a non-empty list of
@@ -2094,6 +2111,7 @@ export class Verifier {
     problems.push(..._aliasProblems(row, this.data.routing_catalog_formats, this.data.routing_default_model_token));
     problems.push(..._effortProblems(row));
     problems.push(..._writeFenceProblems(row));
+    problems.push(..._envTableProblems(row, ["env_names", "env_prefixes"]));
     if (Object.hasOwn(row, "argv")) {
       problems.push(..._argvProblems(row, pinned));
     } else if (!shipped && !Object.hasOwn(harnessCommands(this.runtimeData), provider)) {
@@ -2132,6 +2150,9 @@ export class Verifier {
     const vocabulary = _familyNames(policy);
     if (Object.hasOwn(ownPolicy, "families")) {
       this._checkVocabulary(vocabulary, `project overlay ${file}`, `${file}#second_opinion_policy`);
+    }
+    if (Object.hasOwn(overlay, "opinion_env")) {
+      this._checkOpinionEnv(merged, `project overlay ${file}`, `${file}#opinion_env`);
     }
     const rowsValue = dictGet(merged, "providers");
     const rows = isDict(rowsValue) ? rowsValue : {};
@@ -2203,6 +2224,26 @@ export class Verifier {
   }
 
   /**
+   * The common environment table of the second opinion, when the registry declares one; only a break reports.
+   * @param {Json} registry
+   * @param {string} subject
+   * @param {string} target
+   */
+  _checkOpinionEnv(registry, subject, target) {
+    if (!Object.hasOwn(registry, "opinion_env")) {
+      return;
+    }
+    const table = dictGet(registry, "opinion_env");
+    const problems = isDict(table) ? _envTableProblems(table, ["names", "prefixes"]) : ["it must be an object"];
+    if (problems.length > 0) {
+      this.error("routing.second-opinion", `${subject} opinion_env: ${problems.join("; ")}`, {
+        target,
+        fix: "Keep names and prefixes objects of names to true or false.",
+      });
+    }
+  }
+
+  /**
    * One finding for a provider row: the problems joined, or its being configured.
    * @param {string} subject
    * @param {string} target
@@ -2237,6 +2278,7 @@ export class Verifier {
       });
       return;
     }
+    this._checkOpinionEnv(registry, "model-routing", "tools/model_routing/registry.json#opinion_env");
     const registryPolicy = dictGet(registry, "second_opinion_policy");
     const vocabulary = isDict(registryPolicy) ? _familyNames(registryPolicy) : [];
     if (vocabulary.length === 0) {

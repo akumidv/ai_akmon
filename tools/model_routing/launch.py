@@ -114,6 +114,28 @@ def feeds_prompt_on_stdin(registry: dict, carrier: str, project_root: Path | Non
     return str(routing.provider_row(registry, carrier, project_root).get("prompt", "argv")) == "stdin"
 
 
+def _enabled(table: object) -> set[str]:
+    """The keys an environment table switches on: a JSON object of name to ``true``, so an overlay adds by key."""
+    return {key for key, value in table.items() if value is True} if isinstance(table, dict) else set()
+
+
+def allowed_environment(
+    env: Mapping[str, str], registry: dict, carrier: str, project_root: Path | None
+) -> dict[str, str]:
+    """The variables of ``env`` a second opinion's ``carrier`` may receive; names match case-sensitively.
+
+    Allowed are the registry's ``opinion_env`` table (``names``, ``prefixes``), which every carrier
+    gets, and what the carrier's own row adds (``env_names``, ``env_prefixes``). Everything else is
+    left out, so a registry with neither passes nothing.
+    """
+    row = routing.provider_row(registry, carrier, project_root)
+    common = registry.get("opinion_env")
+    common = common if isinstance(common, dict) else {}
+    names = _enabled(common.get("names")) | _enabled(row.get("env_names"))
+    prefixes = tuple(_enabled(common.get("prefixes")) | _enabled(row.get("env_prefixes")))
+    return {name: value for name, value in env.items() if name in names or name.startswith(prefixes)}
+
+
 def run(
     command: list[str],
     cwd: Path,

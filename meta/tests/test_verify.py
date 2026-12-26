@@ -3165,3 +3165,27 @@ def test_an_overlay_row_with_a_write_fence_is_accepted(tmp_path):
     _write_overlay(root, {"providers": {"mine": row}})
 
     assert _second_opinion_errors(root) == []
+
+
+@pytest.mark.parametrize("key", ["env_names", "env_prefixes"])
+@pytest.mark.parametrize("value", [["A"], {"A": "yes"}, {"": True}])
+def test_an_overlay_row_with_a_bad_environment_table_is_one_error_naming_the_row(tmp_path, key, value):
+    root = _make_project(tmp_path)
+    _write_overlay(root, {"providers": {"mine": {"argv": ["mine"], "family": "qwen", key: value}}})
+
+    errors = _second_opinion_errors(root)
+
+    assert [target for target, _ in errors] == ["_aitna/model-routing.json#providers.mine"]
+    assert f"{key} must be an object of non-empty names to true or false" in errors[0][1]
+
+
+def test_an_overlay_addition_to_the_common_environment_table_is_checked(tmp_path):
+    root = _make_project(tmp_path)
+    _write_overlay(root, {"opinion_env": {"names": {"TEAM_PROXY": True}}})
+    assert _second_opinion_errors(root) == []
+
+    _write_overlay(root, {"opinion_env": {"prefixes": ["CORP_"]}})
+    errors = _second_opinion_errors(root)
+
+    assert [target for target, _ in errors] == ["_aitna/model-routing.json#opinion_env"]
+    assert "prefixes must be an object" in errors[0][1]

@@ -15,7 +15,10 @@
     "result_line": "second-opinion provider={{provider}} priors={{priors}} carrier={{carrier}} repo={{repo}} model={{model}} kind={{kind}} gate={{gate}} exit={{exit}}",
     "skip_line": "skipped {{provider}}: {{reason}}",
     "ask_line": "ask: {{ask}}",
-    "warning_line": "warning: {{warning}}"
+    "warning_line": "warning: {{warning}}",
+    "withheld_line": "environment: {{count}} variables withheld from the carrier",
+    "masked_line": "gate pack: {{count}} secrets or e-mail addresses masked",
+    "withheld_hint": "{{provider}} failed; if it needs a withheld variable (a key its own configuration names), allow it by name: `providers.{{provider}}.env_names` in the model-routing overlay"
   },
   "unavailable_reasons": {
     "rank_past_chain": "the chain holds {{count}} provider(s), fewer than rank {{rank}} asks for; the last resort applies only to an empty chain at rank 2",

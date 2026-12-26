@@ -98,6 +98,21 @@
     "model_rule": "max",
     "never": "silently-same-model"
   },
+  "opinion_env": {
+    "names": {
+      "PATH": true, "HOME": true, "USER": true, "LOGNAME": true, "SHELL": true, "TERM": true, "LANG": true, "TZ": true,
+      "TMPDIR": true, "TMP": true, "TEMP": true, "HTTP_PROXY": true, "http_proxy": true, "HTTPS_PROXY": true,
+      "https_proxy": true, "NO_PROXY": true, "no_proxy": true, "SSL_CERT_FILE": true, "SSL_CERT_DIR": true,
+      "REQUESTS_CA_BUNDLE": true, "NODE_EXTRA_CA_CERTS": true, "Path": true, "SystemRoot": true, "SYSTEMROOT": true,
+      "SystemDrive": true, "SYSTEMDRIVE": true, "ComSpec": true, "COMSPEC": true, "windir": true, "WINDIR": true,
+      "PATHEXT": true, "USERPROFILE": true, "USERNAME": true, "HOMEDRIVE": true, "HOMEPATH": true, "APPDATA": true,
+      "LOCALAPPDATA": true, "ProgramData": true, "PROGRAMDATA": true, "ProgramFiles": true, "PROGRAMFILES": true,
+      "ProgramFiles(x86)": true, "PROGRAMFILES(X86)": true, "ProgramW6432": true, "PROGRAMW6432": true
+    },
+    "prefixes": {
+      "LC_": true, "XDG_": true, "AKMON_": true
+    }
+  },
   "providers": {
     "claude": {
       "operation": "review",
@@ -105,7 +120,16 @@
       "family": "claude",
       "models": ["haiku", "sonnet", "opus"],
       "efforts": { "flag": "--effort {effort}", "levels": ["low", "medium", "high", "xhigh", "max"] },
-      "report_dir": ".claude/second-opinion/"
+      "report_dir": ".claude/second-opinion/",
+      "env_prefixes": {
+        "ANTHROPIC_": true, "CLAUDE_CODE_": true, "VERTEX_REGION_": true
+      },
+      "env_names": {
+        "CLAUDE_CONFIG_DIR": true, "CLOUD_ML_REGION": true, "GOOGLE_APPLICATION_CREDENTIALS": true,
+        "GOOGLE_CLOUD_PROJECT": true, "GCLOUD_PROJECT": true, "AWS_PROFILE": true, "AWS_ACCESS_KEY_ID": true,
+        "AWS_SECRET_ACCESS_KEY": true, "AWS_SESSION_TOKEN": true, "AWS_REGION": true, "AWS_DEFAULT_REGION": true,
+        "AWS_CONFIG_FILE": true, "AWS_SHARED_CREDENTIALS_FILE": true, "AWS_BEARER_TOKEN_BEDROCK": true
+      }
     },
     "codex": {
       "operation": "review",
@@ -118,7 +142,10 @@
         "flag": "-c 'model_reasoning_effort=\"{effort}\"'",
         "levels": ["low", "medium", "high", "xhigh", "max"]
       },
-      "report_dir": ".codex/second-opinion/"
+      "report_dir": ".codex/second-opinion/",
+      "env_prefixes": {
+        "CODEX_": true, "OPENAI_": true
+      }
     },
     "qwen": {
       "operation": "review",
@@ -126,7 +153,17 @@
       "prompt": "stdin",
       "family": "qwen",
       "models": [],
-      "report_dir": ".qwen/second-opinion/"
+      "report_dir": ".qwen/second-opinion/",
+      "env_prefixes": {
+        "QWEN_": true, "QWENCLOUD_": true, "BAILIAN_": true, "DASHSCOPE_": true, "OPENAI_": true, "ANTHROPIC_": true,
+        "GEMINI_": true
+      },
+      "env_names": {
+        "GOOGLE_API_KEY": true, "GOOGLE_MODEL": true, "GOOGLE_APPLICATION_CREDENTIALS": true,
+        "GOOGLE_CLOUD_PROJECT": true, "GOOGLE_CLOUD_LOCATION": true, "GOOGLE_CLOUD_QUOTA_PROJECT": true,
+        "GOOGLE_GENAI_USE_VERTEXAI": true, "GOOGLE_GENAI_USE_GCA": true, "GOOGLE_GEMINI_BASE_URL": true,
+        "GOOGLE_VERTEX_BASE_URL": true
+      }
     },
     "opencode": {
       "operation": "review",
@@ -134,7 +171,26 @@
       "family": null,
       "models": [],
       "model_families": {},
-      "report_dir": ".opencode/second-opinion/"
+      "report_dir": ".opencode/second-opinion/",
+      "env_prefixes": {
+        "OPENCODE_": true
+      },
+      "env_names": {
+        "ANTHROPIC_API_KEY": true, "OPENAI_API_KEY": true, "OPENAI_BASE_URL": true, "GOOGLE_API_KEY": true,
+        "GOOGLE_GENERATIVE_AI_API_KEY": true, "GEMINI_API_KEY": true, "GOOGLE_APPLICATION_CREDENTIALS": true,
+        "GOOGLE_VERTEX_PROJECT": true, "GOOGLE_VERTEX_LOCATION": true, "GOOGLE_CLOUD_PROJECT": true,
+        "GOOGLE_CLOUD_LOCATION": true, "GCP_PROJECT": true, "GCLOUD_PROJECT": true, "VERTEX_LOCATION": true,
+        "AWS_PROFILE": true, "AWS_ACCESS_KEY_ID": true, "AWS_SECRET_ACCESS_KEY": true, "AWS_SESSION_TOKEN": true,
+        "AWS_REGION": true, "AWS_DEFAULT_REGION": true, "AWS_CONFIG_FILE": true, "AWS_SHARED_CREDENTIALS_FILE": true,
+        "AWS_BEARER_TOKEN_BEDROCK": true, "AZURE_API_KEY": true, "AZURE_RESOURCE_NAME": true,
+        "AZURE_COGNITIVE_SERVICES_RESOURCE_NAME": true, "COPILOT_GITHUB_TOKEN": true, "OPENROUTER_API_KEY": true,
+        "XAI_API_KEY": true, "GROQ_API_KEY": true, "MISTRAL_API_KEY": true, "DEEPSEEK_API_KEY": true,
+        "DASHSCOPE_API_KEY": true, "MOONSHOT_API_KEY": true, "ZHIPU_API_KEY": true, "TOGETHER_API_KEY": true,
+        "FIREWORKS_API_KEY": true, "CEREBRAS_API_KEY": true, "MINIMAX_API_KEY": true, "HF_TOKEN": true,
+        "NVIDIA_API_KEY": true, "AI_GATEWAY_API_KEY": true, "CLOUDFLARE_ACCOUNT_ID": true, "CLOUDFLARE_API_KEY": true,
+        "CLOUDFLARE_API_TOKEN": true, "CLOUDFLARE_GATEWAY_ID": true, "PERPLEXITY_API_KEY": true,
+        "COHERE_API_KEY": true, "OLLAMA_API_KEY": true, "LITELLM_API_KEY": true, "LITELLM_BASE_URL": true
+      }
     },
     "pi": {
       "operation": "review",
@@ -146,7 +202,34 @@
         "flag": "--thinking {effort}",
         "levels": ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
       },
-      "report_dir": ".pi/second-opinion/"
+      "report_dir": ".pi/second-opinion/",
+      "env_prefixes": {
+        "PI_": true
+      },
+      "env_names": {
+        "ANTHROPIC_AUTH_TOKEN": true, "ANTHROPIC_API_KEY": true, "ANTHROPIC_OAUTH_TOKEN": true,
+        "ANTHROPIC_FEDERATION_RULE_ID": true, "ANTHROPIC_IDENTITY_TOKEN_FILE": true, "ANTHROPIC_ORGANIZATION_ID": true,
+        "ANTHROPIC_SERVICE_ACCOUNT_ID": true, "ANTHROPIC_WORKSPACE_ID": true, "ANT_LING_API_KEY": true,
+        "OPENAI_API_KEY": true, "AZURE_OPENAI_API_KEY": true, "AZURE_OPENAI_BASE_URL": true,
+        "AZURE_OPENAI_RESOURCE_NAME": true, "AZURE_OPENAI_API_VERSION": true, "AZURE_OPENAI_DEPLOYMENT_NAME_MAP": true,
+        "DEEPSEEK_API_KEY": true, "NVIDIA_API_KEY": true, "GEMINI_API_KEY": true, "GOOGLE_CLOUD_API_KEY": true,
+        "GOOGLE_APPLICATION_CREDENTIALS": true, "GOOGLE_CLOUD_PROJECT": true, "GOOGLE_CLOUD_LOCATION": true,
+        "GCLOUD_PROJECT": true, "GROQ_API_KEY": true, "CEREBRAS_API_KEY": true, "XAI_API_KEY": true,
+        "FIREWORKS_API_KEY": true, "TOGETHER_API_KEY": true, "BASETEN_API_KEY": true, "OPENROUTER_API_KEY": true,
+        "AI_GATEWAY_API_KEY": true, "ZAI_API_KEY": true, "ZAI_CODING_CN_API_KEY": true, "MISTRAL_API_KEY": true,
+        "MINIMAX_API_KEY": true, "MINIMAX_CN_API_KEY": true, "MOONSHOT_API_KEY": true, "OPENCODE_API_KEY": true,
+        "KIMI_API_KEY": true, "META_API_KEY": true, "CLOUDFLARE_API_KEY": true, "CLOUDFLARE_ACCOUNT_ID": true,
+        "CLOUDFLARE_GATEWAY_ID": true, "QWEN_TOKEN_PLAN_API_KEY": true, "QWEN_TOKEN_PLAN_CN_API_KEY": true,
+        "QWEN_TOKEN_PLAN_TEAM_API_KEY": true, "QWEN_TOKEN_PLAN_TEAM_CN_API_KEY": true,
+        "QWEN_TOKEN_PLAN_INDIVIDUAL_API_KEY": true, "QWEN_TOKEN_PLAN_INDIVIDUAL_CN_API_KEY": true,
+        "XIAOMI_API_KEY": true, "XIAOMI_TOKEN_PLAN_CN_API_KEY": true, "XIAOMI_TOKEN_PLAN_AMS_API_KEY": true,
+        "XIAOMI_TOKEN_PLAN_SGP_API_KEY": true, "HF_TOKEN": true, "COPILOT_GITHUB_TOKEN": true, "RADIUS_API_KEY": true,
+        "TYPESAFE_API_KEY": true, "AWS_CONTAINER_CREDENTIALS_FULL_URI": true,
+        "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI": true, "AWS_WEB_IDENTITY_TOKEN_FILE": true, "AWS_PROFILE": true,
+        "AWS_ACCESS_KEY_ID": true, "AWS_SECRET_ACCESS_KEY": true, "AWS_SESSION_TOKEN": true, "AWS_REGION": true,
+        "AWS_DEFAULT_REGION": true, "AWS_CONFIG_FILE": true, "AWS_SHARED_CREDENTIALS_FILE": true,
+        "AWS_BEARER_TOKEN_BEDROCK": true
+      }
     }
   },
   "gate_triggers": {

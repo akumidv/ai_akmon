@@ -35,7 +35,7 @@ import { spawnSync } from "node:child_process";
 import { ACTOR_ENV, ACTORS, RUN_BRANCH_ENV } from "../../common/access_matrix.mjs";
 import { fill } from "../../common/jsondata.mjs";
 import { isRelativeTo, localRoot, resolvePath } from "../../common/project_root.mjs";
-import { dictGet, isFile, pyPath, pyStr, pyStrip, universalNewlines } from "../../common/pyvalue.mjs";
+import { dictGet, isDict, isFile, pyPath, pyStr, pyStrip, universalNewlines } from "../../common/pyvalue.mjs";
 import { briefTexts, checkReport, BriefError } from "../park/brief.mjs";
 import { checkpointTexts, parseCheckpoint, renderCheckpoint, writeCheckpoint } from "../park/checkpoint.mjs";
 import {
@@ -160,6 +160,44 @@ export function buildWriteCommand(data, runtimeData, registry, stored, { target,
  */
 export function feedsPromptOnStdin(data, registry, carrier, projectRoot) {
   return pyStr(dictGet(providerRow(data, registry, carrier, projectRoot), "prompt", "argv")) === "stdin";
+}
+
+/**
+ * The keys an environment table switches on: a JSON object of name to `true`, so an overlay adds by key.
+ * @param {Json} table
+ * @returns {string[]}
+ */
+function _enabled(table) {
+  return isDict(table) ? Object.keys(table).filter((key) => dictGet(table, key) === true) : [];
+}
+
+/**
+ * The variables of `env` a second opinion's `carrier` may receive; names match case-sensitively.
+ *
+ * Allowed are the registry's `opinion_env` table (`names`, `prefixes`), which every carrier gets,
+ * and what the carrier's own row adds (`env_names`, `env_prefixes`). Everything else is left out,
+ * so a registry with neither passes nothing.
+ * @param {AgentsData} data the parsed `tools/model_routing/agents.json`
+ * @param {Record<string, string | undefined>} env
+ * @param {Json} registry
+ * @param {string} carrier
+ * @param {string | null} projectRoot
+ * @returns {Record<string, string>}
+ */
+export function allowedEnvironment(data, env, registry, carrier, projectRoot) {
+  const row = providerRow(data, registry, carrier, projectRoot);
+  const table = dictGet(registry, "opinion_env");
+  const common = isDict(table) ? table : {};
+  const names = new Set([..._enabled(dictGet(common, "names")), ..._enabled(dictGet(row, "env_names"))]);
+  const prefixes = [..._enabled(dictGet(common, "prefixes")), ..._enabled(dictGet(row, "env_prefixes"))];
+  /** @type {Array<[string, string]>} */
+  const kept = [];
+  for (const [name, value] of Object.entries(env)) {
+    if (value !== undefined && (names.has(name) || prefixes.some((prefix) => name.startsWith(prefix)))) {
+      kept.push([name, value]);
+    }
+  }
+  return Object.fromEntries(kept);
 }
 
 /**

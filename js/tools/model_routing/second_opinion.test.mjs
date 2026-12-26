@@ -291,7 +291,7 @@ test("main: --dry-run prints the command, the report, the header and the skip le
   assert.match(lines[0], /^codex exec --model gpt-6\.1-sol You are an independent second-opinion reviewer/);
   assert.match(
     result.stdout,
-    /\nreport: \.codex\/second-opinion\/g-1\.md\nprovider=codex priors=gpt carrier=harness repo=worktree model=sol→gpt-6.1-sol kind=chain\nskipped claude: self\nskipped qwen: carrier absent\nskipped opencode: carrier absent\nskipped pi: carrier absent\n$/,
+    /\nreport: \.codex\/second-opinion\/g-1\.md\nprovider=codex priors=gpt carrier=harness repo=worktree model=sol→gpt-6.1-sol kind=chain\nskipped claude: self\nskipped qwen: carrier absent\nskipped opencode: carrier absent\nskipped pi: carrier absent\nenvironment: [0-9]+ variables withheld from the carrier\n$/,
   );
   assert.equal(fs.existsSync(path.join(root, ".codex")), false);
 });
@@ -443,12 +443,19 @@ test("main: a run writes the header, the ledger and the review to the report, an
   const ledger =
     "skipped claude: self\nskipped qwen: carrier absent\nskipped opencode: carrier absent\nskipped pi: carrier absent";
   assert.equal(result.code, 3);
+  assert.match(result.stderr, /`providers\.codex\.env_names`/);
+  // How many variables are withheld is the host's fact; the line's place and words are not.
+  const counted = (/** @type {string} */ text) => text.replace(/^environment: [0-9]+ /m, "environment: N ");
+  const withheld = "environment: N variables withheld from the carrier";
   assert.equal(
-    result.stdout,
-    `${header}\nreport: .codex/second-opinion/g-1.md\n${ledger}\n\nverdict: fine\n\n[stderr]\nwarn\n`,
+    counted(result.stdout),
+    `${header}\nreport: .codex/second-opinion/g-1.md\n${ledger}\n${withheld}\n\nverdict: fine\n\n[stderr]\nwarn\n`,
   );
   const report = path.join(root, ".codex", "second-opinion", "g-1.md");
-  assert.equal(fs.readFileSync(report, "utf8"), `${header}\n${ledger}\n\nverdict: fine\n\n[stderr]\nwarn\n`);
+  assert.equal(
+    counted(fs.readFileSync(report, "utf8")),
+    `${header}\n${ledger}\n${withheld}\n\nverdict: fine\n\n[stderr]\nwarn\n`,
+  );
   const again = withPath(dir, () => run(args(root, "--task", "C7", ...SESSION)));
   assert.match(again.stdout, /\nreport: \.codex\/second-opinion\/C7-g-1\.md\n/);
 });
@@ -920,4 +927,40 @@ test("main: --default-model with an explicit model and effort is still refused",
   );
   assert.equal(result.code, 2);
   assert.ok(result.stderr.includes("--default-model cannot be combined with --provider 'codex:sol@high'"));
+});
+
+test("main: a child receives no foreign variable and no secret of the pack; --dry-run states both", () => {
+  const root = project();
+  overlay(root, {
+    providers: {
+      sh: {
+        argv: ["/bin/sh", "-c", 'echo "foreign:${FOREIGN_VARIABLE:-absent}"; while read line; do echo "$line"; done'],
+        prompt: "stdin",
+        family: "qwen",
+        report_dir: ".sh/second-opinion/",
+      },
+    },
+    second_opinion_policy: { ladder: ["sh"] },
+  });
+  const text = "key value-only-the-env-knows from someone@example.com\n";
+  fs.writeFileSync(path.join(root, "pack.md"), text);
+  process.env.FOREIGN_VARIABLE = "private";
+  process.env.SOME_API_KEY = "value-only-the-env-knows";
+  try {
+    const result = withPath(bin({}), () => run(args(root, ...SESSION)));
+    const dry = withPath(bin({}), () => run(args(root, ...SESSION, "--dry-run")));
+
+    assert.equal(result.code, 0);
+    assert.match(result.stdout, /\nforeign:absent\n/);
+    assert.match(result.stdout, /\nkey \*\*\* from \*\*\*email\*\*\*\n/);
+    assert.ok(!result.stdout.includes("value-only-the-env-knows"));
+    for (const output of [result.stdout, dry.stdout]) {
+      assert.match(output, /\nenvironment: [1-9][0-9]* variables withheld from the carrier\n/);
+      assert.match(output, /\ngate pack: 2 secrets or e-mail addresses masked\n/);
+    }
+    assert.equal(fs.readFileSync(path.join(root, "pack.md"), "utf8"), text);
+  } finally {
+    delete process.env.FOREIGN_VARIABLE;
+    delete process.env.SOME_API_KEY;
+  }
 });

@@ -10,7 +10,8 @@ covers = ["tool:park/park"]
 # on the athlos folder) and its holder; the path is the athlos folder.
 #
 # The worktree is a real linked one: the fixture lays out by hand what `git worktree add` writes (the `.git`
-# link file in the worktree folder, `HEAD` and `commondir` in the repository's `worktrees/` folder), and
+# link file in the worktree folder, `HEAD`, `commondir` and `gitdir` in the repository's `worktrees/` folder; without
+# `gitdir` git 2.56 prunes the entry in the maintenance a commit starts), and
 # ignores the folder, so git answers the repository's common directory. A plain subfolder would be a
 # project of its own (a repository subfolder keeps its own dev root).
 
@@ -25,6 +26,7 @@ attach = "none"
 ".gitignore" = ".worktrees/\n"
 ".git/worktrees/C186-holders-units.1/HEAD" = "ref: refs/heads/_aitna/C186-holders-units.1\n"
 ".git/worktrees/C186-holders-units.1/commondir" = "../..\n"
+".git/worktrees/C186-holders-units.1/gitdir" = "../../../.worktrees/C186-holders-units.1/.git\n"
 ".worktrees/C186-holders-units.1/.git" = "gitdir: ../../.git/worktrees/C186-holders-units.1\n"
 ".worktrees/C186-holders-units.1/README.md" = "a linked worktree folder\n"
 

@@ -481,3 +481,46 @@ def test_read_only_block_written(tmp_path: Path):
     answer.write_text(_block().rsplit("=== AKMON STAGE BLOCK END", 1)[0], encoding="utf-8")
     with pytest.raises(launch.StageBlockError, match="never closed"):
         launch.call(_stage_request("call-s4"), registry, {}, site)
+
+
+def test_a_carrier_is_allowed_the_common_table_and_its_own_row_matched_case_sensitively():
+    env = {
+        "PATH": "/bin",
+        "path": "lower",
+        "https_proxy": "p",
+        "LC_ALL": "C",
+        "AKMON_X": "1",
+        "OPENAI_API_KEY": "o",
+        "ANTHROPIC_API_KEY": "a",
+        "AWS_PROFILE": "dev",
+        "FOREIGN": "no",
+    }
+    common = {"PATH": "/bin", "https_proxy": "p", "LC_ALL": "C", "AKMON_X": "1"}
+
+    assert launch.allowed_environment(env, REGISTRY, "codex", None) == {**common, "OPENAI_API_KEY": "o"}
+    claude = launch.allowed_environment(env, REGISTRY, "claude", None)
+    assert claude == {**common, "ANTHROPIC_API_KEY": "a", "AWS_PROFILE": "dev"}
+
+
+def test_an_overlay_adds_names_and_prefixes_and_a_declared_row_gets_the_common_table(tmp_path: Path):
+    root = _project(tmp_path)
+    overlay = routing.overlay_path(root)
+    overlay.parent.mkdir(parents=True, exist_ok=True)
+    overlay.write_text(
+        json.dumps(
+            {
+                "opinion_env": {"names": {"TEAM_PROXY": True, "TERM": False}},
+                "providers": {
+                    "codex": {"env_names": {"AZURE_OPENAI_API_KEY": True}, "env_prefixes": {"CORP_": True}},
+                    "mine": {"argv": ["mine"], "family": "qwen"},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    registry = routing.load_registry(_AKMON, root)
+    env = {"TEAM_PROXY": "t", "TERM": "x", "AZURE_OPENAI_API_KEY": "z", "CORP_A": "c", "OPENAI_API_KEY": "o"}
+
+    codex = launch.allowed_environment(env, registry, "codex", root)
+    assert codex == {"TEAM_PROXY": "t", "AZURE_OPENAI_API_KEY": "z", "CORP_A": "c", "OPENAI_API_KEY": "o"}
+    assert launch.allowed_environment(env, registry, "mine", root) == {"TEAM_PROXY": "t"}

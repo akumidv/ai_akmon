@@ -23,6 +23,7 @@ at the process boundary without either one winning on spelling:
   is implementation-defined; that the file failed to parse, and which file, is spec;
 - where the project sits, where the standard tree sits, and where temp state goes, are
   facts of the host, not of the implementation;
+- how many variables of the host's environment a second opinion withholds is a fact of the host;
 - the running version, and dates and timestamps *of the run day*, are point-in-time facts.
   A date from any other day came from a fixture and is compared literally.
 
@@ -43,7 +44,8 @@ from dataclasses import dataclass, field
 #: point-in-time tokens only for the run day.
 #: v3: {{tool}} is the `akmon tool` spelling of both implementations (C108), no longer
 #: `python3 $(akmon path)/tools/<tool>.py`.
-NORM_VERSION = 3
+#: v4: {{count}} for the number of variables withheld from a second opinion's carrier.
+NORM_VERSION = 4
 
 # --- the tokens a scenario file may contain -------------------------------------
 
@@ -56,6 +58,7 @@ VERSION = "{{version}}"
 TS = "{{ts}}"
 DATE = "{{date}}"
 PARSE_ERROR = "{{parse-error}}"
+COUNT = "{{count}}"
 
 
 @dataclass(frozen=True)
@@ -87,6 +90,9 @@ _TOOL = re.compile(r"(?:npx )?akmon tool ([a-z0-9_]+(?:/[a-z0-9_]+)*)")
 # ever printed inside a finding line; it may itself hold a quoted repr such as '\n').
 _PARSE_DETAIL = re.compile(r"(invalid JSON|cannot be read as TOML): .+?(?= → |$)", re.MULTILINE)
 
+# How many variables the host's environment holds beyond the allowed ones is a fact of the host.
+_WITHHELD = re.compile(r"^(environment: )\d+( variables withheld from the carrier)$", re.MULTILINE)
+
 _TS_RE = re.compile(r"(\d{4}-\d{2}-\d{2})[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?")
 _STAMP_RE = re.compile(r"\b(\d{4})(\d{2})(\d{2})-\d{6}\b")
 _DATE_RE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
@@ -109,6 +115,7 @@ def normalize(text: str, ctx: Ctx) -> str:
     out = _LAUNCHER_HOOK.sub(_hook_token, out)
     out = _TOOL.sub(lambda m: f"{{{{tool {m.group(1)}}}}}", out)
     out = _PARSE_DETAIL.sub(lambda m: f"{m.group(1)}: {PARSE_ERROR}", out)
+    out = _WITHHELD.sub(lambda m: f"{m.group(1)}{COUNT}{m.group(2)}", out)
     # Longest path first: a path nested in another (the mount in the root) must win over its parent.
     paths = (
         (ctx.mount, MOUNT),

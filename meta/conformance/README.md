@@ -143,6 +143,9 @@ match exactly**. Rules, in normative order (see `normalize.py`):
    stamps → `{{ts}}` and bare dates → `{{date}}` **only for the run's own day(s)**. A date from
    any other day came from a fixture and is compared literally.
 
+6. **Withheld variables**: the number in the second opinion's `environment: N variables withheld from the
+   carrier` line → `{{count}}`: how much else the host's environment holds is a fact of the host.
+
 One token is spelled the other way, in the expectation rather than the output: **`{{ref}}`**, the
 ref the running version names — `v{{version}}` for a final release, `main` for any other version
 (`_init._tag_for_version` and its JS twin; "final" is `common/versions.py::is_final`). An output
@@ -159,7 +162,7 @@ Changing a rule, or adding one, is a corpus version change: bump `NORM_VERSION` 
 `normalize.py` and say what changed here. v2 (C101 review): rule 1 keeps the anchor and covers
 the launcher (v1 erased the whole path and kept the launcher's relative path); rules 2 and 3
 are new; rule 5 is limited to the run day. v3 (C108): rule 2 matches the `akmon tool` spelling of
-both implementations instead of `python3 $(akmon path)/tools/<tool>.py`.
+both implementations instead of `python3 $(akmon path)/tools/<tool>.py`. v4: rule 6 is new.
 
 ## Fixture model
 

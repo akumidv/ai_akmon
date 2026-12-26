@@ -21,6 +21,7 @@ attach = "none"
 ".gitignore" = ".worktrees/\n"
 ".git/worktrees/C186-holders-units.1/HEAD" = "ref: refs/heads/_aitna/C186-holders-units.1\n"
 ".git/worktrees/C186-holders-units.1/commondir" = "../..\n"
+".git/worktrees/C186-holders-units.1/gitdir" = "../../../.worktrees/C186-holders-units.1/.git\n"
 ".worktrees/C186-holders-units.1/.git" = "gitdir: ../../.git/worktrees/C186-holders-units.1\n"
 ".worktrees/C186-holders-units.1/README.md" = "a linked worktree folder\n"
 

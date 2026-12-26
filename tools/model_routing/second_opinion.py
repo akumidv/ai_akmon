@@ -30,7 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import launch
 import routing
 
-from common import jsondata, learning, model_ref
+from common import jsondata, learning, masking, model_ref
 from common.project_root import resolve_project_root
 from common.record import records_package_mode
 from common.report_path import create_report, next_report_path, report_prefix, safe_name, task_error
@@ -164,6 +164,15 @@ def _ledger_lines(
         for provider, reason in routing.opinion_skips(registry, session, root)
     ]
     lines += [jsondata.fill(summary["ask_line"], {"ask": ask}) for ask in routing.opinion_asks(registry, session, root)]
+    return lines
+
+
+def _guard_lines(allowed: Mapping[str, str], masked: int) -> list[str]:
+    """What the run kept from the carrier: the count of withheld variables, never a name or a value, and of masks."""
+    summary = _so_data()["summary"]
+    lines = [jsondata.fill(summary["withheld_line"], {"count": len(os.environ) - len(allowed)})]
+    if masked:
+        lines.append(jsondata.fill(summary["masked_line"], {"count": masked}))
     return lines
 
 
@@ -460,13 +469,17 @@ def _run(
         return 2
     # The resolved form, so the report line is always a path under the (resolved) root.
     report_dir = report_dir.resolve()
-    prompt = _prompt(args.gate, args.gate_pack.read_text(encoding="utf-8"))
+    # Masked with the whole environment, not the carrier's share: a value withheld from it can still sit in the pack.
+    material, masked = masking.mask(args.gate_pack.read_text(encoding="utf-8"), os.environ)
+    prompt = _prompt(args.gate, material)
     launch_target = routing.LaunchTarget(target.provider, target.model, target.effort)
     command = launch.build_command(registry, stored, launch_target, root, prompt=prompt)
     prefix = _report_prefix(args.gate, args.task)
     identity = _identity(registry, stored, target, choice.kind, root)
     summary = _so_data()["summary"]
+    env = launch.allowed_environment(os.environ, registry, target.provider, root)
     ledger = _ledger_lines(registry, session, choice.warnings, root)
+    ledger += _guard_lines(env, masked)
 
     if args.dry_run:
         print(" ".join(command))
@@ -480,7 +493,7 @@ def _run(
     try:
         # The marker tells hooks of the child this is a second opinion, not a session of the owner's:
         # the learning hook neither counts it nor sends it the reminder (ADR 0026/D07).
-        env = {**os.environ, learning.read_data()["second_opinion_variable"]: "1"}
+        env[learning.read_data()["second_opinion_variable"]] = "1"
         completed = launch.run(command, root, env, stdin_text)
     except OSError as exc:
         print(jsondata.fill(_so_data()["errors"]["not_run"], {"command": command[0], "reason": exc}), file=sys.stderr)
@@ -495,6 +508,8 @@ def _run(
     if output:
         print("")
         print(_digest(output))
+    if completed.returncode:
+        print(jsondata.fill(summary["withheld_hint"], {"provider": target.provider}), file=sys.stderr)
     return completed.returncode
 
 

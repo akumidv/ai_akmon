@@ -81,6 +81,7 @@ _REGISTRY = {
         },
     },
     "second_opinion_policy": {"ladder": ["claude", "codex", "qwen", "homi", "opencode"], "model_rule": "max"},
+    "opinion_env": {"names": {"PATH": True, "KEEP_ME": True}},
 }
 
 _ONE_PROVIDER_REGISTRY = {**_REGISTRY, "second_opinion_policy": {"ladder": ["claude"], "model_rule": "max"}}
@@ -608,12 +609,14 @@ def test_the_provider_runs_with_the_second_opinion_marker_in_its_environment(tmp
 
     monkeypatch.setattr(second_opinion.subprocess, "run", fake_run)
     monkeypatch.setenv("KEEP_ME", "yes")
+    monkeypatch.setenv("FOREIGN_VARIABLE", "private")
 
     assert _main(root) == 0
 
     capsys.readouterr()
     assert seen["env"]["AKMON_SECOND_OPINION"] == "1"  # the learning hook neither counts nor reminds this child
     assert seen["env"]["KEEP_ME"] == "yes"
+    assert "FOREIGN_VARIABLE" not in seen["env"]
 
 
 _STDIN_PROBE = (
@@ -1204,3 +1207,72 @@ def test_default_model_with_an_explicit_model_and_effort_is_still_refused(tmp_pa
     assert _main(root, *_FLAGS, "--default-model", "--provider", "codex:sol@high", "--dry-run") == 2
 
     assert "--default-model cannot be combined with --provider 'codex:sol@high'" in capsys.readouterr().err
+
+
+_ECHO_PROBE = (
+    "import os, sys\n"
+    "print('foreign:' + os.environ.get('FOREIGN_VARIABLE', 'absent'))\n"
+    "print('pack:' + sys.stdin.read())\n"
+)
+
+
+def test_a_child_receives_no_foreign_variable_and_no_secret_of_the_pack(tmp_path, capsys, monkeypatch):
+    probe = {
+        "argv": [sys.executable, "-c", _ECHO_PROBE],
+        "prompt": "stdin",
+        "family": "qwen",
+        "models": [],
+        "report_dir": ".probe/second-opinion/",
+    }
+    registry = {
+        **_REGISTRY,
+        "providers": {**_REGISTRY["providers"], "probe": probe},
+        "second_opinion_policy": {"ladder": ["probe"]},
+    }
+    root = _write_project(tmp_path, registry)
+    monkeypatch.setenv("FOREIGN_VARIABLE", "private")
+    monkeypatch.setenv("SOME_API_KEY", "value-only-the-env-knows")
+    text = "key value-only-the-env-knows from someone@example.com"
+    pack = _gate_pack(root, text)
+
+    assert second_opinion.main(["--project-root", str(root), "--gate", "g", "--gate-pack", str(pack)]) == 0
+
+    out = capsys.readouterr().out
+    assert "foreign:absent" in out
+    assert "key *** from ***email***" in out
+    assert "value-only-the-env-knows" not in out and "someone@example.com" not in out
+    assert "gate pack: 2 secrets or e-mail addresses masked" in out.splitlines()
+    withheld = len([name for name in os.environ if name not in ("PATH", "KEEP_ME")])
+    assert f"environment: {withheld} variables withheld from the carrier" in out.splitlines()
+    assert pack.read_text(encoding="utf-8") == text
+
+
+@pytest.mark.parametrize("exit_code", [0, 4])
+def test_a_failed_carrier_says_how_to_allow_a_variable(tmp_path, capsys, exit_code):
+    probe = {
+        "argv": [sys.executable, "-c", f"raise SystemExit({exit_code})"],
+        "prompt": "stdin",
+        "family": "qwen",
+        "models": [],
+        "report_dir": ".probe/second-opinion/",
+    }
+    registry = {
+        **_REGISTRY,
+        "providers": {**_REGISTRY["providers"], "probe": probe},
+        "second_opinion_policy": {"ladder": ["probe"]},
+    }
+    root = _write_project(tmp_path, registry)
+    pack = _gate_pack(root, "x")
+    assert second_opinion.main(["--project-root", str(root), "--gate", "g", "--gate-pack", str(pack)]) == exit_code
+    assert ("providers.probe.env_names" in capsys.readouterr().err) is (exit_code != 0)
+
+
+def test_a_dry_run_states_what_is_withheld_and_shows_the_masked_pack(tmp_path, capsys):
+    root = _write_project(tmp_path, _REGISTRY)
+    pack = _gate_pack(root, "mail someone@example.com")
+
+    assert second_opinion.main(["--project-root", str(root), "--gate", "g", "--gate-pack", str(pack), "--dry-run"]) == 0
+
+    out = capsys.readouterr().out
+    assert "mail ***email***" in out and "someone@example.com" not in out
+    assert "variables withheld from the carrier" in out

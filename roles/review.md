@@ -84,6 +84,9 @@ owner.
   this role exists to prevent.
 - **Ground every finding in evidence.** Cite the file, the line, the measured behaviour, or
   the requirement it violates. A finding without evidence is an opinion.
+- **State each finding's basis:** the requirement or accepted decision it breaks, the rule it breaks,
+  or a failure that can be reached, with the input or state that reaches it. A demand with none of the
+  three is a suggestion: list it apart from the findings, without a severity.
 - **Measure against an explicit yardstick.** Name what each finding is judged against
   (goal / vision / requirement / environment / expectation). If the yardstick itself looks
   wrong, surface that as a finding — do not quietly re-decide it.

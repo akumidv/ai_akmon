@@ -28,7 +28,7 @@ files = { ".claude/settings.json" = """{"model": "sonnet", "spinner": NaN}""", "
     "opus"
   ],
   "auditor_opt_in": null,
-  "registry_hash": "abf01403b7e83ccc",
+  "registry_hash": "d2c63d6bdbc4f765",
   "task_kind_floors": {
     "quant-derivation": "opus"
   }

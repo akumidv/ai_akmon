@@ -1,0 +1,225 @@
+# Unit table: the secret and e-mail mask of a second opinion's gate pack (common/masking.py; JS mirror
+# js/common/masking.mjs). One public call per row: `mask(text, environ)` answers `[text, count]`. The mouth
+# is the generic one of `routing.toml`. Every secret here is a shaped example, not a credential.
+
+[[case]]
+id = "mask/env-value"
+fn = "mask"
+args_json = "[\"boundary of envsecretvalue-1 here\", {\"MY_API_KEY\": \"envsecretvalue-1\"}]"
+expected_json = "[\"boundary of *** here\", 1]"
+
+[[case]]
+id = "mask/env-name-any-case"
+fn = "mask"
+args_json = "[\"a s3cr3tvalue! b\", {\"db_password\": \"s3cr3tvalue!\"}]"
+expected_json = "[\"a *** b\", 1]"
+
+[[case]]
+id = "mask/env-value-twice"
+fn = "mask"
+args_json = "[\"abcdefgh12 and abcdefgh12\", {\"X_TOKEN\": \"abcdefgh12\"}]"
+expected_json = "[\"*** and ***\", 2]"
+
+[[case]]
+id = "mask/env-longest-first"
+fn = "mask"
+args_json = "[\"longvalue-abcdef-tail then longvalue-abcdef\", {\"A_SECRET\": \"longvalue-abcdef\", \"B_SECRET\": \"longvalue-abcdef-tail\"}]"
+expected_json = "[\"*** then ***\", 2]"
+
+[[case]]
+id = "mask/env-short-value-kept"
+fn = "mask"
+args_json = "[\"the word secret stays\", {\"A_KEY\": \"secret\"}]"
+expected_json = "[\"the word secret stays\", 0]"
+
+[[case]]
+id = "mask/env-number-kept"
+fn = "mask"
+args_json = "[\"limit 1234567890\", {\"MAX_TOKENS\": \"1234567890\"}]"
+expected_json = "[\"limit 1234567890\", 0]"
+
+[[case]]
+id = "mask/env-path-kept"
+fn = "mask"
+args_json = "[\"see /usr/bin/env now\", {\"SSH_KEY\": \"/usr/bin/env\"}]"
+expected_json = "[\"see /usr/bin/env now\", 0]"
+
+[[case]]
+id = "mask/env-other-name-kept"
+fn = "mask"
+args_json = "[\"hello world-wide\", {\"GREETING\": \"world-wide\"}]"
+expected_json = "[\"hello world-wide\", 0]"
+
+[[case]]
+id = "mask/env-unicode-length"
+fn = "mask"
+args_json = "[\"v éééé stays\", {\"A_KEY\": \"éééé\"}]"
+expected_json = "[\"v éééé stays\", 0]"
+
+[[case]]
+id = "mask/assign-bare"
+fn = "mask"
+args_json = "[\"export API_KEY=abc123def;\", {}]"
+expected_json = "[\"export API_KEY=***;\", 1]"
+
+[[case]]
+id = "mask/assign-quoted"
+fn = "mask"
+args_json = "[\"password=\\\"hunter two\\\" and Token='x'\", {}]"
+expected_json = "[\"password=\\\"***\\\" and Token='***'\", 2]"
+
+[[case]]
+id = "mask/assign-placeholder"
+fn = "mask"
+args_json = "[\"API_KEY=$VAR TOKEN={var} SECRET=<yours> PASSWORD=*** KEY=\\\"${X}\\\"\", {}]"
+expected_json = "[\"API_KEY=$VAR TOKEN={var} SECRET=<yours> PASSWORD=*** KEY=\\\"${X}\\\"\", 0]"
+
+[[case]]
+id = "mask/assign-code-kept"
+fn = "mask"
+args_json = "[\"sorted(x, key=len) f(api_key=api_key, token=args.token) max_tokens=4096 key=operator.itemgetter(1) if token==other\", {}]"
+expected_json = "[\"sorted(x, key=len) f(api_key=api_key, token=args.token) max_tokens=4096 key=operator.itemgetter(1) if token==other\", 0]"
+
+[[case]]
+id = "mask/assign-env-style-word"
+fn = "mask"
+args_json = "[\"PASSWORD=swordfish\", {}]"
+expected_json = "[\"PASSWORD=***\", 1]"
+
+[[case]]
+id = "mask/assign-other-name-kept"
+fn = "mask"
+args_json = "[\"color=blue\", {}]"
+expected_json = "[\"color=blue\", 0]"
+
+[[case]]
+id = "mask/private-key"
+fn = "mask"
+args_json = "[\"a\\n-----BEGIN RSA PRIVATE KEY-----\\nMIIEexample\\n-----END RSA PRIVATE KEY-----\\nb\", {}]"
+expected_json = "[\"a\\n***\\nb\", 1]"
+
+[[case]]
+id = "mask/private-key-cut"
+fn = "mask"
+args_json = "[\"-----BEGIN OPENSSH PRIVATE KEY-----\\nb3BlbnNzaC1rZXktdjEAAAAA\\nrest of the text\", {}]"
+expected_json = "[\"***\\nrest of the text\", 1]"
+
+[[case]]
+id = "mask/private-key-named-only"
+fn = "mask"
+args_json = "[\"a line starting -----BEGIN PRIVATE KEY----- in prose\", {}]"
+expected_json = "[\"a line starting -----BEGIN PRIVATE KEY----- in prose\", 0]"
+
+[[case]]
+id = "mask/public-key-kept"
+fn = "mask"
+args_json = "[\"-----BEGIN PUBLIC KEY-----\\nMIIBexample\\n-----END PUBLIC KEY-----\", {}]"
+expected_json = "[\"-----BEGIN PUBLIC KEY-----\\nMIIBexample\\n-----END PUBLIC KEY-----\", 0]"
+
+[[case]]
+id = "mask/auth-bearer"
+fn = "mask"
+args_json = "[\"Authorization: Bearer abcdefgh.ijklmnop\", {}]"
+expected_json = "[\"Authorization: Bearer ***\", 1]"
+
+[[case]]
+id = "mask/auth-basic-quoted"
+fn = "mask"
+args_json = "[\"{\\\"authorization\\\": \\\"Basic ZXhhbXBsZTpleGFtcGxl\\\"}\", {}]"
+expected_json = "[\"{\\\"authorization\\\": \\\"Basic ***\\\"}\", 1]"
+
+[[case]]
+id = "mask/auth-placeholder"
+fn = "mask"
+args_json = "[\"Authorization: Bearer $TOKEN_VALUE and Authorization: Bearer <token>\", {}]"
+expected_json = "[\"Authorization: Bearer $TOKEN_VALUE and Authorization: Bearer <token>\", 0]"
+
+[[case]]
+id = "mask/auth-other-scheme-kept"
+fn = "mask"
+args_json = "[\"Authorization: Digest abcdefgh\", {}]"
+expected_json = "[\"Authorization: Digest abcdefgh\", 0]"
+
+[[case]]
+id = "mask/github"
+fn = "mask"
+args_json = "[\"ghp_EXAMPLEEXAMPLEEXAMPLE0 github_pat_EXAMPLE_EXAMPLE_EXAMPLE0\", {}]"
+expected_json = "[\"*** ***\", 2]"
+
+[[case]]
+id = "mask/gitlab"
+fn = "mask"
+args_json = "[\"use glpat-EXAMPLE-EXAMPLE-00000\", {}]"
+expected_json = "[\"use ***\", 1]"
+
+[[case]]
+id = "mask/slack"
+fn = "mask"
+args_json = "[\"xoxb-EXAMPLE-not-a-token\", {}]"
+expected_json = "[\"***\", 1]"
+
+[[case]]
+id = "mask/aws"
+fn = "mask"
+args_json = "[\"id AKIAIOSFODNN7EXAMPLE.\", {}]"
+expected_json = "[\"id ***.\", 1]"
+
+[[case]]
+id = "mask/sk"
+fn = "mask"
+args_json = "[\"sk-EXAMPLE-EXAMPLE-EXAMPLE-0\", {}]"
+expected_json = "[\"***\", 1]"
+
+[[case]]
+id = "mask/jwt"
+fn = "mask"
+args_json = "[\"eyJleGFtcGxl.eyJleGFtcGxl.c2lnbmF0dXJl\", {}]"
+expected_json = "[\"***\", 1]"
+
+[[case]]
+id = "mask/tokens-kept"
+fn = "mask"
+args_json = "[\"task-runner-with-a-long-name-2 sk-circle-fade-dot-animation AKIASHORT ghp_short\", {}]"
+expected_json = "[\"task-runner-with-a-long-name-2 sk-circle-fade-dot-animation AKIASHORT ghp_short\", 0]"
+
+[[case]]
+id = "mask/url"
+fn = "mask"
+args_json = "[\"postgres://admin:pa55word@db.internal:5432/app\", {}]"
+expected_json = "[\"postgres://***@db.internal:5432/app\", 1]"
+
+[[case]]
+id = "mask/url-placeholder"
+fn = "mask"
+args_json = "[\"https://user:${PASS}@host/x https://u:<pw>@host\", {}]"
+expected_json = "[\"https://user:${PASS}@host/x https://u:<pw>@host\", 0]"
+
+[[case]]
+id = "mask/url-no-password-kept"
+fn = "mask"
+args_json = "[\"ssh://git@github.com/o/r.git http://localhost:8080/a@b\", {}]"
+expected_json = "[\"ssh://git@github.com/o/r.git http://localhost:8080/a@b\", 0]"
+
+[[case]]
+id = "mask/email"
+fn = "mask"
+args_json = "[\"Write to jane.doe+x@example.co.uk: now.\", {}]"
+expected_json = "[\"Write to ***email***: now.\", 1]"
+
+[[case]]
+id = "mask/email-scp-kept"
+fn = "mask"
+args_json = "[\"git clone git@github.com:owner/repo.git\", {}]"
+expected_json = "[\"git clone git@github.com:owner/repo.git\", 0]"
+
+[[case]]
+id = "mask/email-not-one-kept"
+fn = "mask"
+args_json = "[\"pkg@1.2.3 @types/node @pytest.mark.slow\", {}]"
+expected_json = "[\"pkg@1.2.3 @types/node @pytest.mark.slow\", 0]"
+
+[[case]]
+id = "mask/unicode-around"
+fn = "mask"
+args_json = "[\"ключ ghp_EXAMPLEEXAMPLEEXAMPLE0 ✓ 😀\", {}]"
+expected_json = "[\"ключ *** ✓ 😀\", 1]"

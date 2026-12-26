@@ -18,6 +18,10 @@ learning run finds in delegate or autonomous sessions is proposed here.
   owns), when no reading of the brief resolves a contradiction in it, or when the next step is
   destructive or irreversible and the brief does not authorize it. Then return what is done, what
   blocks, and the one question that unblocks it, not one question per doubt.
+- **A refusal is reported, not worked around.** A command a guard, a sandbox or the harness denied is
+  done through the tool the refusal names, or left undone and named in the report. It is never rebuilt
+  so that the check no longer matches it: no name spliced from pieces, no variable, `eval` or script
+  in its place, no other tool making the same denied change.
 
 ## The go-ahead and the owner's choices
 

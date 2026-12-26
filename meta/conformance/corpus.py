@@ -342,6 +342,7 @@ SNAPSHOT_FILES = (
     "common/learning.json",
     "common/learning.py",
     "common/jsondata.py",
+    "common/masking.py",
     "common/markers.json",
     "common/markers.py",
     "common/materialization.json",

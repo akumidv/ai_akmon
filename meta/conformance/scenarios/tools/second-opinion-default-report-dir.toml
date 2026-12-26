@@ -35,4 +35,4 @@ argv = [
 [expected]
 exit = 0
 stderr = ""
-stdout = "second-opinion provider=shfake priors=qwen carrier=declared repo=unknown model=(default) kind=chain gate=code-verify exit=0\nreport: .shfake/second-opinion/code-verify-1.md\n\nverdict: fine\n"
+stdout = "second-opinion provider=shfake priors=qwen carrier=declared repo=unknown model=(default) kind=chain gate=code-verify exit=0\nreport: .shfake/second-opinion/code-verify-1.md\nenvironment: {{count}} variables withheld from the carrier\n\nverdict: fine\n"

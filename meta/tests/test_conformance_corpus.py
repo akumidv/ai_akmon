@@ -3,7 +3,7 @@
 The corpus compares normalized process output against scenario files; a silent change in the
 machinery that does the comparing moves every scenario at once without any one of them failing.
 So each rule here is pinned on its own, against synthetic inputs, with no corpus run: the
-normalization rules (NORM_VERSION 3), the scenario loader's refusals, the snapshot builder's two
+normalization rules (NORM_VERSION 4), the scenario loader's refusals, the snapshot builder's two
 refusals, the runner's line-level comparison and its ``--record`` round trip, and how
 ``release_check`` displays a suite command.
 
@@ -75,8 +75,13 @@ def _n(text: str, ctx=CTX) -> str:
 # --- 1. normalize ------------------------------------------------------------------
 
 
-def test_norm_version_is_3():
-    assert norm.NORM_VERSION == 3
+def test_the_withheld_variable_count_is_a_host_fact():
+    line = "environment: 41 variables withheld from the carrier"
+    assert _n(line) == "environment: {{count}} variables withheld from the carrier"
+
+
+def test_norm_version_is_4():
+    assert norm.NORM_VERSION == 4
 
 
 @pytest.mark.parametrize(

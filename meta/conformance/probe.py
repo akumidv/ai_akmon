@@ -1167,6 +1167,11 @@ def probe_model_ref(repo: Path, table: dict) -> list[dict]:
     return _probe_rows(repo, table, _load_module(repo, "common/model_ref.py", "conform_model_ref"), [])
 
 
+def probe_masking(repo: Path, table: dict) -> list[dict]:
+    """The secret and e-mail mask, one public call per row, against the tree's ``common/masking``."""
+    return _probe_rows(repo, table, _load_module(repo, "common/masking.py", "conform_masking"), [])
+
+
 def probe_sync(repo: Path, table: dict) -> list[dict]:
     """The pure helpers of ``sync``, one public call per row, against the tree's ``bin/sync`` (C105).
 
@@ -1218,6 +1223,7 @@ PROBES = {
     "sync": probe_sync,
     "versions": probe_versions,
     "findings": probe_findings,
+    "masking": probe_masking,
     "model_ref": probe_model_ref,
     "record": probe_record,
     "shlex": probe_shlex,

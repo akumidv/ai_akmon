@@ -253,9 +253,10 @@ they bump the pin. Convention ([ADR 0001](https://github.com/akumidv/ai_akmon/bl
   raises them.
 
 ### Changed
-- **Three short rules from akmon's own learning run.** The owner's session shows the whole text it asks to accept, and
+- **Short rules from akmon's own practice.** The owner's session shows the whole text it asks to accept, and
   puts a linked design as one proposal (`rules/collaboration.md`); a delegate ends its background work before it
-  reports (`rules/unattended.md`). Check: run `akmon sync` and commit the refreshed copies.
+  reports, and reports a refused command instead of rebuilding it (`rules/unattended.md`); a review finding
+  states its basis (`roles/review.md`). Check: run `akmon sync` and commit the refreshed copies.
 - **A final release requires an empty `## Unreleased` (C138).** `release_check --check` (both the
   Python tool and its JS twin) now reports `error release.changelog-window` when the version is final
   and any `## Unreleased` section still holds an entry line; empty `### Added`-style subheadings are
@@ -360,6 +361,13 @@ they bump the pin. Convention ([ADR 0001](https://github.com/akumidv/ai_akmon/bl
   project overlay that sets neither is unaffected.
 
 ### Fixed
+- **The second opinion's carrier no longer receives your whole environment or unmasked secrets (C248).** It gets the
+  common variables and those its provider row names (`opinion_env`, `env_names`, `env_prefixes` in
+  `tools/model_routing/registry.json`); secrets and e-mail addresses in the gate pack are masked before it is
+  sent, and the run states both counts. Check: a carrier whose own configuration reads a key from a variable
+  of another name now fails to sign in; allow it with
+  `{"providers": {"<name>": {"env_names": {"<VARIABLE>": true}}}}` in the model-routing overlay. The changed
+  registry makes the session start ask once for `akmon tool model_routing/init`.
 - **`akmon verify` reports a CI job that cannot install akmon (C242).** When `pyproject.toml` takes akmon
   from a path outside the repository (`[tool.uv.sources]`, or a poetry path dependency) and a workflow
   runs the akmon checks, `ci.akmon-checks` is now a warning naming the workflow and the path, where it

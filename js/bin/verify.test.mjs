@@ -2631,3 +2631,17 @@ test("routing overlay: a row with a write_fence is accepted", async () => {
     ]);
   });
 });
+
+test("routing overlay: a bad environment table is one error naming the row or opinion_env", async () => {
+  await withScratch((scratch) => {
+    const root = project(scratch);
+    const row = { argv: ["mine"], family: "qwen", env_names: ["A"] };
+    assert.deepEqual(overlayFindings(root, { providers: { mine: row } }), [
+      "error _aitna/model-routing.json#providers.mine project overlay _aitna/model-routing.json provider mine: env_names must be an object of non-empty names to true or false",
+    ]);
+    assert.deepEqual(overlayFindings(root, { opinion_env: { names: { TEAM_PROXY: true } } }), []);
+    assert.deepEqual(overlayFindings(root, { opinion_env: { prefixes: { "": true } } }), [
+      "error _aitna/model-routing.json#opinion_env project overlay _aitna/model-routing.json opinion_env: prefixes must be an object of non-empty names to true or false",
+    ]);
+  });
+});

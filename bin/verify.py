@@ -177,6 +177,19 @@ def _alias_problems(row: Mapping[str, Any], formats: Sequence[str], token: str) 
     return problems
 
 
+def _env_table_problems(owner: Mapping[str, Any], keys: Sequence[str]) -> list[str]:
+    """The environment tables of a row or of ``opinion_env``: each an object of non-empty names to true or false.
+
+    An object, not a list, so an overlay adds a name by key; an empty name would, as a prefix, pass every variable.
+    """
+    problems: list[str] = []
+    for key in keys:
+        table = owner.get(key, {})
+        if not (isinstance(table, dict) and all(name and isinstance(on, bool) for name, on in table.items())):
+            problems.append(f"{key} must be an object of non-empty names to true or false")
+    return problems
+
+
 def _entry_model(entry: object) -> object:
     """A ``models`` entry without its ``@effort`` (the last ``@``, ADR 0024/D17); a non-string stays as it is."""
     if isinstance(entry, str) and "@" in entry:
@@ -1471,6 +1484,7 @@ class Verifier:
         problems += _alias_problems(row, self.data["routing_catalog_formats"], self.data["routing_default_model_token"])
         problems += _effort_problems(row)
         problems += _write_fence_problems(row)
+        problems += _env_table_problems(row, ("env_names", "env_prefixes"))
         if "argv" in row:
             problems += _argv_problems(row, pinned=pinned)
         elif not shipped and provider not in harness_commands():
@@ -1502,6 +1516,8 @@ class Verifier:
         vocabulary = _family_names(policy)
         if "families" in own_policy:
             self._check_vocabulary(vocabulary, f"project overlay {file}", f"{file}#second_opinion_policy")
+        if "opinion_env" in overlay:
+            self._check_opinion_env(merged, f"project overlay {file}", f"{file}#opinion_env")
         rows = merged.get("providers")
         rows = rows if isinstance(rows, dict) else {}
         ladder = policy.get("ladder")
@@ -1548,6 +1564,22 @@ class Verifier:
                 fix="Declare families as an object (an overlay adds keys; a list would replace the whole vocabulary).",
             )
 
+    def _check_opinion_env(self, registry: Mapping[str, Any], subject: str, target: str) -> None:
+        """The common environment table of the second opinion, when the registry declares one; only a break reports."""
+        if "opinion_env" not in registry:
+            return
+        table = registry["opinion_env"]
+        problems = (
+            _env_table_problems(table, ("names", "prefixes")) if isinstance(table, dict) else ["it must be an object"]
+        )
+        if problems:
+            self.error(
+                "routing.second-opinion",
+                f"{subject} opinion_env: {'; '.join(problems)}",
+                target=target,
+                fix="Keep names and prefixes objects of names to true or false.",
+            )
+
     def _report_row(self, subject: str, target: str, problems: Sequence[str]) -> None:
         """One finding for a provider row: the problems joined, or its being configured."""
         if problems:
@@ -1577,6 +1609,7 @@ class Verifier:
                 fix="Add a providers object with one row per second-opinion carrier.",
             )
             return
+        self._check_opinion_env(registry, "model-routing", "tools/model_routing/registry.json#opinion_env")
         policy = registry.get("second_opinion_policy")
         vocabulary = _family_names(policy) if isinstance(policy, dict) else ()
         if not vocabulary:

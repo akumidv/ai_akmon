@@ -19,6 +19,7 @@ import {
   EVALUATIONS_FILE,
   LaunchStartError,
   Site,
+  allowedEnvironment,
   appendEvaluation,
   call,
   checkWriteLaunch,
@@ -634,4 +635,53 @@ test("no row field is a time", () => {
     [],
   );
   assert.doesNotMatch(text, /\d{4}-\d{2}-\d{2}|\d{10,}/u);
+});
+
+test("allowedEnvironment: the common table and the carrier's own row, matched case-sensitively", () => {
+  const registry = registryOf(project());
+  const env = {
+    PATH: "/bin",
+    path: "lower",
+    https_proxy: "p",
+    LC_ALL: "C",
+    AKMON_X: "1",
+    OPENAI_API_KEY: "o",
+    ANTHROPIC_API_KEY: "a",
+    AWS_PROFILE: "dev",
+    FOREIGN: "no",
+  };
+  const common = { PATH: "/bin", https_proxy: "p", LC_ALL: "C", AKMON_X: "1" };
+
+  assert.deepEqual(allowedEnvironment(AGENTS, env, registry, "codex", null), { ...common, OPENAI_API_KEY: "o" });
+  assert.deepEqual(allowedEnvironment(AGENTS, env, registry, "claude", null), {
+    ...common,
+    ANTHROPIC_API_KEY: "a",
+    AWS_PROFILE: "dev",
+  });
+});
+
+test("allowedEnvironment: an overlay adds names and prefixes; a declared row gets the common table", () => {
+  const root = project();
+  const file = path.join(root, "_aitna", "model-routing.json");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(
+    file,
+    JSON.stringify({
+      opinion_env: { names: { TEAM_PROXY: true, TERM: false } },
+      providers: {
+        codex: { env_names: { AZURE_OPENAI_API_KEY: true }, env_prefixes: { CORP_: true } },
+        mine: { argv: ["mine"], family: "qwen" },
+      },
+    }),
+  );
+  const registry = registryOf(root);
+  const env = { TEAM_PROXY: "t", TERM: "x", AZURE_OPENAI_API_KEY: "z", CORP_A: "c", OPENAI_API_KEY: "o" };
+
+  assert.deepEqual(allowedEnvironment(AGENTS, env, registry, "codex", root), {
+    TEAM_PROXY: "t",
+    AZURE_OPENAI_API_KEY: "z",
+    CORP_A: "c",
+    OPENAI_API_KEY: "o",
+  });
+  assert.deepEqual(allowedEnvironment(AGENTS, env, registry, "mine", root), { TEAM_PROXY: "t" });
 });

@@ -37,4 +37,4 @@ argv = [
 [expected]
 exit = 0
 stderr = ""
-stdout = "/bin/sh -m small\nreport: .shfake/second-opinion/code-verify-1.md\nprovider=shfake priors=qwen carrier=declared repo=unknown model=small kind=last-resort\nwarning: no ladder provider differs from the session, so this run uses the session's own provider with the strongest declared model that differs from big, or its default — same priors, filed as kind=last-resort\nskipped shfake: self\n"
+stdout = "/bin/sh -m small\nreport: .shfake/second-opinion/code-verify-1.md\nprovider=shfake priors=qwen carrier=declared repo=unknown model=small kind=last-resort\nwarning: no ladder provider differs from the session, so this run uses the session's own provider with the strongest declared model that differs from big, or its default — same priors, filed as kind=last-resort\nskipped shfake: self\nenvironment: {{count}} variables withheld from the carrier\n"

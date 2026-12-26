@@ -32,6 +32,7 @@ import { parseArgs } from "node:util";
 
 import { embeddedTreeRoot } from "../../akmon/_tree.mjs";
 import { fill, read } from "../../common/jsondata.mjs";
+import { mask } from "../../common/masking.mjs";
 import { splitModelEffort, splitOpinionEntry } from "../../common/model_ref.mjs";
 import { JSONDecodeError, jsonLoads } from "../../common/pyjson.mjs";
 import { aitnaRoot, isRelativeTo, resolvePath, resolveProjectRoot } from "../../common/project_root.mjs";
@@ -45,7 +46,7 @@ import {
   safeName,
   taskError,
 } from "../../common/report_path.mjs";
-import { LaunchStartError, buildCommand, feedsPromptOnStdin, run } from "./launch.mjs";
+import { LaunchStartError, allowedEnvironment, buildCommand, feedsPromptOnStdin, run } from "./launch.mjs";
 import {
   OPINION_RANK_SECOND,
   EffortError,
@@ -94,7 +95,8 @@ import {
  * @property {string} default_report_dir
  * @property {string} report_dir_outside
  * @property {{report_line: string, provider_line: string, result_line: string, skip_line: string,
- *   ask_line: string, warning_line: string}} summary
+ *   ask_line: string, warning_line: string, withheld_line: string, masked_line: string,
+ *   withheld_hint: string}} summary
  * @property {{rank_past_chain: string, no_row: string, carrier_absent: string}} unavailable_reasons
  * @property {{alias: string, unresolved: string, default: string}} model_shown
  * @property {{session: string, candidate: string, empty: string, last_resort: string,
@@ -383,6 +385,24 @@ function _ledgerLines(ctx, registry, session, warnings) {
     ),
     ...opinionAsks(ctx.agents, ctx.runtime, registry, session, ctx.root).map((ask) => fill(summary.ask_line, { ask })),
   ];
+}
+
+/**
+ * What the run kept from the carrier, as ledger lines: the count of withheld variables, never a name
+ * or a value, and the count of masked secrets when there is one.
+ * @param {Context} ctx
+ * @param {Record<string, string>} allowed the variables the carrier gets
+ * @param {number} masked
+ * @returns {string[]}
+ */
+function _guardLines(ctx, allowed, masked) {
+  const summary = ctx.texts.summary;
+  const withheld = Object.keys(process.env).length - Object.keys(allowed).length;
+  const lines = [fill(summary.withheld_line, { count: String(withheld) })];
+  if (masked > 0) {
+    lines.push(fill(summary.masked_line, { count: String(masked) }));
+  }
+  return lines;
 }
 
 /**
@@ -721,7 +741,9 @@ function _run(ctx, root, registry, session, options) {
   }
   // The resolved form, so the report line is always a path under the (resolved) root.
   const reportDir = resolvePath(pyPath(root, configuredDir));
-  const prompt = reviewPrompt(ctx.texts, options.gate, readText(options.gatePack));
+  // Masked with the whole environment, not the carrier's share: a value withheld from it can still sit in the pack.
+  const [material, masked] = mask(readText(options.gatePack), process.env);
+  const prompt = reviewPrompt(ctx.texts, options.gate, material);
   const launching = new LaunchTarget(target.provider, target.model, target.effort);
   const command = buildCommand(ctx.agents, ctx.runtime, registry, ctx.stored, {
     target: launching,
@@ -731,7 +753,9 @@ function _run(ctx, root, registry, session, options) {
   const prefix = reportPrefix(options.gate, options.task);
   const identity = _identity(ctx, registry, target, choice.kind);
   const summary = ctx.texts.summary;
+  const allowed = allowedEnvironment(ctx.agents, process.env, registry, target.provider, ctx.root);
   const ledger = _ledgerLines(ctx, registry, session, choice.warnings);
+  ledger.push(..._guardLines(ctx, allowed, masked));
 
   if (options.dryRun) {
     process.stdout.write(`${command.join(" ")}\n`);
@@ -748,7 +772,7 @@ function _run(ctx, root, registry, session, options) {
   const stdinText = feedsPromptOnStdin(ctx.agents, registry, target.provider, ctx.root) ? prompt : null;
   // The marker tells hooks of the child this is a second opinion, not a session of the owner's: the
   // learning hook neither counts it nor sends it the reminder (ADR 0026 D07).
-  const env = { ...process.env, [readLearningData().second_opinion_variable]: "1" };
+  const env = { ...allowed, [readLearningData().second_opinion_variable]: "1" };
   /** @type {Completed} */
   let completed;
   try {
@@ -769,11 +793,25 @@ function _run(ctx, root, registry, session, options) {
   for (const line of ledger) {
     process.stdout.write(`${line}\n`);
   }
+  _printOutcome(ctx, completed, target.provider);
+  return returncode;
+}
+
+/**
+ * The end of a run on the console: the digest of the carrier's answer, and after a failure how to
+ * allow a variable it may have needed.
+ * @param {Context} ctx
+ * @param {Completed} completed
+ * @param {string} provider
+ */
+function _printOutcome(ctx, { output, returncode }, provider) {
   if (output) {
     process.stdout.write("\n");
     process.stdout.write(`${digest(ctx.gate, output)}\n`);
   }
-  return returncode;
+  if (returncode !== 0) {
+    process.stderr.write(`${fill(ctx.texts.summary.withheld_hint, { provider })}\n`);
+  }
 }
 
 /**

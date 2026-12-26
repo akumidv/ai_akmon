@@ -2065,6 +2065,16 @@ async function probeFindings(tree, table) {
 }
 
 /**
+ * The secret and e-mail mask, one public call per row, against the tree's masking.mjs.
+ * @param {string} tree
+ * @param {Record<string, any>} table
+ * @returns {Promise<any[]>}
+ */
+async function probeMasking(tree, table) {
+  return probeRows(tree, table, { module: "js/common/masking.mjs", dataArgs: () => () => [] });
+}
+
+/**
  * The `carrier:model@effort` grammar (A85), one public call per row, against the tree's model_ref.mjs.
  * @param {string} tree
  * @param {Record<string, any>} table
@@ -2170,6 +2180,7 @@ const PROBES = {
   sync: probeSync,
   versions: probeVersions,
   findings: probeFindings,
+  masking: probeMasking,
   model_ref: probeModelRef,
   record: probeRecord,
   shlex: probeShlex,
