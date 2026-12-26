@@ -262,6 +262,8 @@ the prompt hook is a branch of the plan.
 
 `Decision-ID: ADR-0028/D07`
 
+*Extended by [0029/D13](0029-ergon-athlos-step-one-method-of-work.md#d13--work-stays-inside-the-project-and-a-tree-has-one-writer): the rule covers every kind of session and is held by a guard.*
+
 Scratch stays inside the project, so no harness asks for a permission outside it. Throwaway raw
 material read once lives in `<project>/.tmp/` (0022/D01); material a successor needs lives in
 `<kit>/material/`; the answers of other readers — a review, an audit, a second opinion — live in
@@ -319,6 +321,8 @@ jobs' files, leases and notes and from the rows of its tasks; a job with no fold
 ### D09 — The holder lease and the derived state
 
 `Decision-ID: ADR-0028/D09`
+
+*Extended by [0029/D13](0029-ergon-athlos-step-one-method-of-work.md#d13--work-stays-inside-the-project-and-a-tree-has-one-writer): a tree, the main checkout included, has one writer under a lease.*
 
 A plan and each of its jobs have at most one **holder**, a session. The hold is a lease file `HOLDER`
 in the unit's folder — the kit for the plan, `jobs/<n>-<name>/` for a job — created only when absent,

@@ -1,6 +1,6 @@
 # 0029 — Ergon, athlos, step: one method of work
 
-- **Status:** Accepted for **D01–D12**. The owner answered each code of the
+- **Status:** Accepted for **D01–D13**. The owner answered each code of the
   [merge record](../design/ergon-athlos-merge.md) in session: the levels and promotion (**D01**,
   D-A59-DEPTH); the words — *ergon* for the piece of work, *athlos* for the unit, no *argos* (**D02**,
   D-A59-PIECE, D-A59-ATHLOS, D-A59-ARGOS); the key (**D03**, D-A59-KEY); who holds what (**D04**,
@@ -11,7 +11,8 @@
   and the commit scope that **D09** records (D-COMMIT-SCOPE, record §11.12). After C194's measurement
 the owner accepted the gloss in the entry file with the words a user may say instead (**D10**,
 D-C194-GLOSS), names on the ergon's folder only (**D11**, D-C189-NAMES) and the translation of the
-old layout on read (**D12**, D-C189-COMPAT).
+old layout on read (**D12**, D-C189-COMPAT). Later: where a writer works, and how writers are kept apart
+(**D13**, D-PLACE-RULE (a), D-PLACE-PORTIONS (b), D-PLACE-GUARD (b)).
 - **Owner:** akuminov@gmail.com
 - **Supersedes, in part:** [0028/D02](0028-park-and-resume-the-kit-and-the-dotted-layer.md#d02--the-kit-one-folder-per-piece-of-work)
   for the word *kit*; [0028/D08](0028-park-and-resume-the-kit-and-the-dotted-layer.md#d08--task-plan-job-and-step)
@@ -268,3 +269,44 @@ and job words, `jobs/<n>-<label>/JOB.md`, the retired local index — and transl
 the method's words and shapes; it never writes an old form. Once C189 is implemented, the existing
 records are rewritten once to the new layout. The readings of D10 stay after that, because they are
 the words people use.
+
+### D13 — Work stays inside the project, and a tree has one writer
+
+`Decision-ID: ADR-0029/D13` · extends [0028/D07](0028-park-and-resume-the-kit-and-the-dotted-layer.md#d07--scratch-in-three-tiers-the-answers-of-other-readers-live-in-the-kit),
+[0028/D09](0028-park-and-resume-the-kit-and-the-dotted-layer.md#d09--the-holder-lease-and-the-derived-state) and [D09](#d09--an-agent-commits-only-inside-a-worktree)
+
+One rule for the head session, a dependent session, a subagent, a headless launch and an autonomous run.
+
+**Inside.** Whatever an agent writes itself is inside the project: tracked edits in the tree it was given;
+scripts and scratch projects in `.tmp/<task>/` of that tree; briefs, reports and material a successor needs in the
+ergon; leases and state in the local layer. The temporary folders a test runner makes for itself stay the system's:
+a scratch project inside the repository can take the real project for its own (M274). An agent that needs a path
+outside says so in its report instead of trying it.
+
+**One writer, one tree.** The number of those who write *at the same time* decides the tree. Readers are not counted.
+
+- One writer works in the current tree, the main checkout included.
+- Two or more writers have a worktree each, inside the project.
+- A tree that holds uncommitted changes of somebody else, the developer included, is not free: the writer takes a
+  worktree.
+- Work done in more than one accepted portion takes a worktree even for one writer, with a commit for each accepted
+  portion, since D09 leaves no commits to an agent in the main checkout.
+- A headless launch that writes and an autonomous run always take a worktree: nobody watches them.
+
+The writer holds the tree's lease. A head that handed the work over does not write in that tree until it accepts or
+returns the report. A subagent writes under the lease of its session.
+
+**Coming together.** Each worktree gives commits on its branch. The head merges them one at a time and runs the gates
+after each; a conflict is the head's to solve. The ergon's plan divides the paths beforehand. In the main checkout the
+agent leaves its changes uncommitted. The carry stays as D09 says.
+
+**A dependent session starts in the main checkout** and its brief names the tree: started inside a worktree, it would
+have the ergon outside its own folder.
+
+**The guard.** A hook denies a write outside the project and names the place to use, in every session. The folders
+that are allowed outside are data. A denial with a place lets the session go on; a harness's question stops it until
+the developer answers (M275).
+
+Rejected: a worktree for every write, a carry for nothing when one writer works; the text alone, since the rule of
+0028/D07 stood in a record and was still broken; the guard for delegates only, since it cannot tell a dependent
+session from the developer's own. Reopened by a harness that keeps the changes of two writers in one tree apart.

@@ -32,6 +32,7 @@ The owner's words, widened in three steps:
 | **B6 the pilot tool** — the offline input contract for a paired measurement, both halves | A90 | [pilot-tool](pilot-tool.md) | [spec](../../specs/work-orchestration/pilot-tool.spec.md) | B1's launch layer |
 | **B7 development efficiency** — every package of the other project's concept, adopted | A91 | [dev-efficiency](dev-efficiency.md) | [spec](../../specs/work-orchestration/dev-efficiency.spec.md) | B2, B4 |
 | **B8 peira — hypotheses tried before a design: a claim, a bar before the first measurement, a verdict kept even when it is no; three forms by scale; new projects start in the lemnos** | A92 | [peira](peira.md) | [spec](../../specs/work-orchestration/peira.spec.md) | B5's carriers (A89.2) |
+| **B9 places of work — everything an agent writes is inside the project; one writer works in the current tree, several have a worktree each; a guard denies a write outside and names the place** | A98 | [places-of-work](places-of-work.md) | [spec](../../specs/work-orchestration/places-of-work.spec.md) | A85.6 (the same `route`) |
 | **B9 the task model** — one record and one description contract over any tracker (local, GitHub, later GitLab and Jira); readiness judged before a task is taken; a task's events read back as outcomes | A94 | [task-model](task-model.md) | [spec](../../specs/work-orchestration/task-model.spec.md) | B1's evaluation rows, B4's points, B5's specification |
 | the decision points' tuning on real material | A84 | — | — | B4 |
 
@@ -91,7 +92,8 @@ several deciders, the review cycle, live-session messaging, the separable decisi
 checkpoint in the work layer, the plan view, the adoption of the development-efficiency concept, the
 specification's carriers and scale, peira, the delivery ladder, the dependent session), [ADR 0035](../../adr/0035-lemnos-the-general-repository.md) (lemnos, where a
 new project starts) and
-[ADR 0023/D08](../../adr/0023-project-documents-layout.md) (a specification beside its design, checked; it covers the stage, the step ids, derived state and landing). Open: listed in each block's design under *Open*, and gathered in the track's ergon.
+[ADR 0023/D08](../../adr/0023-project-documents-layout.md) (a specification beside its design, checked; it covers the stage, the step ids, derived state and landing) and
+[ADR 0029/D13](../../adr/0029-ergon-athlos-step-one-method-of-work.md) (places of work, one writer to a tree). Open: listed in each block's design under *Open*, and gathered in the track's ergon.
 
 ## 6. Development efficiency — what akmon adopts from the other project's concept
 
