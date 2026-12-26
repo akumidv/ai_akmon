@@ -181,6 +181,55 @@ live lease, as every write launch does (§3.1).
 hear a message until the wait ends (task N21): `route wait <id>` reads the files and returns on a change or at its
 bound.
 
+### 3.6 The dependent session
+
+**Accepted:** [ADR 0034/D23](../../adr/0034-work-orchestration.md#d23--a-dependent-session-keeps-its-context-runs-its-own-subagents-and-stays-the-developers-to-steer).
+**Not built yet** (task C256).
+
+| | Subagent | Dependent session |
+|---|---|---|
+| Context between tasks | none | kept until it is cleared |
+| The developer sees it and steps in | depends on the harness, often hard | yes, an ordinary terminal |
+| Model | the harness's own provider | any provider |
+| Fits | one short step | a series of related tasks, an implementation in portions |
+
+**The card** is `<dev root>/.local/route/cards/<peer>.md` of the main checkout: at most 40 lines of standing remarks,
+such as "before the report, run the command once on a real file and show its whole output". The head writes it, by
+hand, when a returned report shows a kind of defect that can come back. When the file exists the sent line names it
+beside the brief. It holds no task state and no decision: those stay in the brief and the project's records.
+
+**Subagents.** The brief says whether they are allowed; allowed is the default. The report's section *Decisions*
+names each: the kind of work, the model, what it returned. A peer uses the akmon delegates when they are installed
+for its harness in its folder; without them it uses the harness's own subagents, and the report says so.
+
+**The fill** is read from the harness's own record, never from the screen: the tokens of the last model call and the
+window's size (M272). The record is the one that holds the last assignment's id. When none is found the fill is
+*unknown*, and the head compacts nothing by itself.
+
+| Next assignment | Fill | Act | Who decides |
+|---|---|---|---|
+| the same ergon | under the threshold | go on | — |
+| the same ergon | past it | compact | the head; the developer when they may have written there |
+| another ergon | any | clear | the developer, each time |
+
+The threshold is data: 200,000 tokens or 60% of the window, whichever is less. It is a **starting estimate**, not a
+measurement; the first ten uses are recorded and it is set again from them.
+
+**The commands.** `route care <peer> [--next <brief>]` prints the fill, the advice and its reason, and changes nothing.
+`route compact <peer>` and `route clear <peer> --confirmed` send the harness's own command, which is data
+(`/compact`, `/compress`, `/clear`), through delivery. Both refuse while the peer has an open assignment, is busy or
+is blocked, and a harness whose command was not probed (Codex) gets it printed for the developer. The enrolment
+survives both (M271). After the act the command reads the record again and says whether the fill went down.
+
+**Whether the developer wrote there.** The wrapper counts the turns, not their author. Control keeps the count at
+acceptance and compares it before the next act; a higher count means *perhaps*, and no count at all means the same.
+The certain sign is the report's line `From the developer: …`, one for each instruction, or `none`; the sent line
+asks for it.
+
+**First use, C251.** A Qwen Code session took the task in three portions. Every first delivery had green tests and a
+defect that the head's own run found, so each portion was returned once. Its context grew to 445,811 of 1,046,528
+tokens with no compaction (M272).
+
 ## 4. Grounds for the load-bearing choices
 
 **One launch layer.** Two copies of the target grammar disagreed within one day of the second copy being
@@ -218,6 +267,8 @@ lost (M266).
 | **D-A85-STAGE-BLOCK** | (a) the stage block is three fixed lines, as built; the brief prints them in A83.2 | §3, `launch.block` in agents.json |
 | **D-ORCH-MESSAGING** | live-session messaging inside the track, after its probe; the printed prompt until then | ADR 0034/D12 |
 | **D-C213-CHANNELS** | delivery and control are two modules; the channels escalate to a manual send | ADR 0034/D22, §3.5 |
+| **D-C213-DEPENDENT** | (a) the dependent session with its own subagents, a card, and the developer's word above the brief | ADR 0034/D23, §3.6 |
+| **D-C213-REFRESH** | (c) the head compacts between assignments by itself; it clears only with the developer's consent | ADR 0034/D23, §3.6 |
 
 ## 6. Open
 

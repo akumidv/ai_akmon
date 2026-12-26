@@ -121,7 +121,7 @@ elsewhere delivery SHALL take the next rung and state the gap.
 - **R9.1 — an unmeasured harness falls back.** GIVEN a peer whose harness has no measured native or wrapper channel ·
   WHEN work is sent · THEN the next rung it has carries it and the output names the gap.
   Test: `unit meta/tests/test_route.py::test_unmeasured_messaging_falls_back`; `twin`.
-- **R9.2 — the probe.** Test: `live` M265, M268 — Claude Code, Codex, Qwen Code: one brief delivered, the answer file read.
+- **R9.2 — the probe.** Test: `live M265`, `live M268` — Claude Code, Codex, Qwen Code: one brief delivered, the answer file read.
 
 ### R10-one-evaluation-row — One evaluation row per call, outcome rows later · ADDED (ADR 0034/D08) · A85.2, A85.4
 
@@ -212,6 +212,52 @@ Acceptance SHALL need a ready report that passes B2's contract; remarks SHALL op
   brief, the next incarnation is sent, and a third return is refused.
   Test: `unit meta/tests/test_route.py::test_remarks_open_two_rounds_at_most`; `twin`.
 
+### R16-standing-card — A peer's card reaches it with every assignment · ADDED (ADR 0034/D23) · A85.6
+
+When a peer has a card, the sent line SHALL name it beside the brief on every channel; a card past its bound SHALL be
+refused before anything is sent.
+
+- **R16.1 — named.** GIVEN a peer with a card · WHEN work is sent, or returned · THEN the line names the card's path;
+  with no card the line is unchanged.
+  Test: `unit meta/tests/test_route.py::test_the_line_names_the_card` (not yet written); `twin`.
+- **R16.2 — bounded.** GIVEN a card of 41 lines · WHEN work is sent · THEN it is refused, naming the bound.
+  Test: `unit meta/tests/test_route.py::test_a_long_card_is_refused` (not yet written); `twin`.
+
+### R17-context-care — The context is cared for between assignments only · ADDED (ADR 0034/D23) · A85.6
+
+The advice SHALL follow the design's table from the fill the harness recorded, and no act SHALL touch a peer with an
+open assignment.
+
+- **R17.1 — the advice.** GIVEN a fill under and past the threshold, and the next brief in the same and in another
+  ergon · WHEN `route care` runs · THEN it answers go on, compact, clear, clear, with the fill, and changes nothing.
+  Test: `unit meta/tests/test_route.py::test_care_follows_the_table` (not yet written); `twin`.
+- **R17.2 — an unknown fill.** GIVEN no record that holds the last assignment's id · WHEN `route care` runs for the same
+  ergon · THEN the fill reads `unknown` and no compaction is advised.
+  Test: `unit meta/tests/test_route.py::test_an_unknown_fill_advises_nothing` (not yet written); `twin`.
+- **R17.3 — never during work.** GIVEN an open assignment, or a busy or blocked peer · WHEN `route compact` or `route
+  clear` runs · THEN nothing is typed.
+  Test: `unit meta/tests/test_route.py::test_no_care_during_an_assignment` (not yet written); `twin`.
+- **R17.4 — clearing needs the developer.** GIVEN any style · WHEN `route clear` runs without `--confirmed` · THEN
+  nothing is typed and the consent it needs is named.
+  Test: `unit meta/tests/test_route.py::test_clear_needs_consent` (not yet written); `twin`.
+- **R17.5 — an unprobed harness.** GIVEN a peer whose harness has no probed command · WHEN `route compact` runs · THEN
+  the command is printed for the developer, the result is `handed`, and nothing is typed.
+  Test: `unit meta/tests/test_route.py::test_an_unprobed_harness_is_handed` (not yet written); `twin`.
+- **R17.6 — live.** Test: `live` — Claude Code and Qwen Code: compacted and cleared through `route`, then a brief carried
+  out by the same enrolment (not yet run; the terminal commands themselves: M271).
+
+### R18-developers-word — The developer's word in the session reaches the head · ADDED (ADR 0034/D23) · A85.6
+
+The report of a dependent session SHALL carry what the developer told it, and control SHALL ask before an act when the
+developer may have written there.
+
+- **R18.1 — perhaps written.** GIVEN a turn count above the one kept at acceptance, or none · WHEN `route compact` runs
+  without `--confirmed` · THEN nothing is typed and the reason is named.
+  Test: `unit meta/tests/test_route.py::test_a_foreign_turn_asks_first` (not yet written); `twin`.
+- **R18.2 — the line is required.** GIVEN a ready report with no `From the developer:` line · WHEN it is accepted · THEN
+  it is refused, naming the line; with `none` or an instruction it is accepted and the instruction is printed.
+  Test: `unit meta/tests/test_route.py::test_the_report_says_what_the_developer_said` (not yet written); `twin`.
+
 Registration (every new tool is listed in `src/akmon/cli.json`, `tools/README.md`, `package.json`
 `exports`, the self-CI fixture and the pairing table) is carried by every athlos of this block, as the
 track's [README](../../design/work-orchestration/README.md) § Registration states.
@@ -221,5 +267,6 @@ track's [README](../../design/work-orchestration/README.md) § Registration stat
 | A85.1 the launch layer and the dispatch | R1, R3, R4, R5.1–R5.2 |
 | A85.2 the launch, the report and the evaluation row | R2, R6, R8, R10.1, R10.2, R10.4, R10.5 |
 | A85.3 targets by style, control and delivery for live sessions | R7, R9, R11, R12, R13, R14, R15 |
+| A85.6 the dependent session: card, context care, the developer's word | R16, R17, R18 |
 | A85.4 outcome rows and their label sources | R10.3 |
 | A85.5 `auto` through the decision point (after A88.2, metis's rule answers) | R5.3 |

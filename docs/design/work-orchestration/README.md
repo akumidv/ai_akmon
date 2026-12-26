@@ -85,11 +85,11 @@ Order: **A89.1** (the shipped specification check, D-A89-FIRST (a)) → **A85.1�
 drives through briefs, checkpoints and reports, and every component is tried on the track itself
 before it ships.
 
-Accepted: [ADR 0034](../../adr/0034-work-orchestration.md) D01–D18 (the dispatch, the decision
+Accepted: [ADR 0034](../../adr/0034-work-orchestration.md) D01–D23 (the dispatch, the decision
 point, the levels of the material, the bundle, the pilot tool, the outcome labels, one launch layer,
 several deciders, the review cycle, live-session messaging, the separable decision module, the session
 checkpoint in the work layer, the plan view, the adoption of the development-efficiency concept, the
-specification's carriers and scale, peira), [ADR 0035](../../adr/0035-lemnos-the-general-repository.md) (lemnos, where a
+specification's carriers and scale, peira, the delivery ladder, the dependent session), [ADR 0035](../../adr/0035-lemnos-the-general-repository.md) (lemnos, where a
 new project starts) and
 [ADR 0023/D08](../../adr/0023-project-documents-layout.md) (a specification beside its design, checked; it covers the stage, the step ids, derived state and landing). Open: listed in each block's design under *Open*, and gathered in the track's ergon.
 

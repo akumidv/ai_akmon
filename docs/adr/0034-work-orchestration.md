@@ -1,6 +1,6 @@
 # 0034 — Work orchestration: routing work to carriers, models and sessions, and learning from the return
 
-- **Status:** Accepted for **D01–D22**. The owner answered each code in session under task A83:
+- **Status:** Accepted for **D01–D23**. The owner answered each code in session under task A83:
   D-DISPATCH-NAME (a), D-DECISION-NAME (a), D-DECISION-SCOPE (b), D-DECISION-EXTERNAL (a),
   D-PILOT-TOOL (a), D-PILOT-RETURN (b), D-EVAL-SCOPE (b), D-A83-MERGE (a), D-A83-DECIDERS (b),
   D-A83-LEARN (b), D-A83-TRUNK (a), D-A83-A58 (a), D-A83-GATEWAY (a), D-TRUNK-OUTPUT (a) (D09), D-ORCH-STORE (a), D-ORCH-MESSAGING (a), D-ORCH-AUTO-VERIFY (c), D-B2-HOME (b),
@@ -10,7 +10,7 @@
   blocks here from ADR 0030, where they had been drafted and never committed; D-A89-CARRIER (a) and
   D-A89-SCALE (a) (D17); D-HYP-NAME (a), D-HYP-FORMS (a), D-HYP-MATERIALS (a) and D-HYP-PARK (a) (D18); D-BRIEF-SHAPE (a) and
   D-BRIEF-TRACKER (a) (D14, amended); D-DM-PROMOTE-TEST (a), D-DM-NUMERIC-TEST (a),
-  D-DM-THRESHOLD-TEST (a), D-DM-REFIT-TEST (a) and D-DM-CALIBRATION-GUARD (a) (D19); D-VETA-SCOPE (a), D-VETA-HISTORY (a), D-VETA-NAMES (a), D-VETA-DEP (b), D-VETA-D20 (D20); D-A89-3-GROUND-L5 (a), D-A89-3-GROUND-L6 (a) (D21); the answer to D-C213-CHANNELS: delivery apart from control, the channels escalating to a manual send (D22). The shapes stay design
+  D-DM-THRESHOLD-TEST (a), D-DM-REFIT-TEST (a) and D-DM-CALIBRATION-GUARD (a) (D19); D-VETA-SCOPE (a), D-VETA-HISTORY (a), D-VETA-NAMES (a), D-VETA-DEP (b), D-VETA-D20 (D20); D-A89-3-GROUND-L5 (a), D-A89-3-GROUND-L6 (a) (D21); the answer to D-C213-CHANNELS: delivery apart from control, the channels escalating to a manual send (D22); D-C213-DEPENDENT (a), D-C213-REFRESH (c) (D23). The shapes stay design
   until they land; these blocks fix the choice and its reason.
 - **Owner:** akuminov@gmail.com
 - **Amends:** [0030/D04](0030-models-are-measured-by-one-method-and-ranked-per-role.md) (one bounded
@@ -356,6 +356,35 @@ or the role of a head gives the receiver no right it did not have.
 Rejected: one fixed channel, since no channel reaches every harness; completion read from a terminal's status,
 which can say "done" before the answer exists (M266); a raw terminal address given by the caller, which skips the
 check of who receives the work. Reopened by a channel that confirms delivery and completion itself on every harness.
+
+### D23 — A dependent session keeps its context, runs its own subagents, and stays the developer's to steer
+
+`Decision-ID: ADR-0034/D23` · extends [D22](#d22--delivery-is-a-ladder-of-channels-apart-from-control)
+
+A **dependent session** is an enrolled peer that takes a series of related assignments from one head. It is
+chosen over a subagent when the next task gains from what the last one taught, when the work needs another
+provider, or when the developer wants to watch the work and step in; a single short step stays a subagent's.
+
+- **Its own subagents.** It may start subagents of its own harness, on models chosen by the kind of work, inside
+  the scope and the worktree of its brief and under the work style's rule. They start no further subagents. It
+  answers for their work, and its report names what it gave to whom. Another session or another provider is called
+  by the head only.
+- **Its memory.** Every brief is whole without the conversation; the kept context only saves reading. What must
+  outlive a cleared conversation is in the session's **card**, a short file the head keeps and the session reads
+  before each assignment.
+- **Care of its context.** Only between assignments, after acceptance: the same work with room left goes on, the
+  same work past the threshold is compacted, other work starts from a cleared conversation. The head compacts by
+  itself. It clears only with the developer's consent, given each time, since a cleared conversation is gone.
+- **The developer's word.** What the developer says in that session outranks the brief. The session writes it into
+  its report on a line of its own, so the head does not read it as a departure from the brief. When the developer
+  may have written there since the last acceptance, the head asks before it compacts too.
+
+Acceptance stays with the head (D22): a report and green tests do not close an assignment.
+
+Rejected: repeating the standing remarks in every brief, since a remark is easily left out; the head clearing by
+itself, since it cannot always see that the developer wrote there; the head only proposing a compaction, a manual
+step after every task for an act that keeps the substance. Reopened by a harness that restores a cleared
+conversation, or by a record that shows who typed each turn.
 
 ## Consequences
 
