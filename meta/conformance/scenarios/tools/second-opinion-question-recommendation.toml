@@ -1,0 +1,20 @@
+id = "tools/second-opinion-question-recommendation"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:model_routing/second_opinion"]
+
+# A question file that shows the recommendation is refused before any carrier is chosen: one line
+# on stderr, exit 2, nothing started and no report. The line is the shared text of
+# `blind_question.json` with the file's line number, so both implementations spell it the same.
+
+[fixture.files]
+"docs/question.md" = "## Question\n\nWhich way?\n\n## Options\n\n- (a) left\n- (b) right\n\nI recommend (b).\n"
+
+[run]
+tool = "model_routing/second_opinion"
+argv = ["--question", "docs/question.md", "--session-provider", "codex"]
+
+[expected]
+exit = 2
+stdout = ""
+stderr = "second-opinion: the line 10 shows the recommendation (matched 'recommend'); remove or reword the line so the file carries none.\n"

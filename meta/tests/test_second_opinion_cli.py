@@ -743,6 +743,7 @@ def test_second_opinion_data_pins_the_structure_and_characteristic_texts():
         "unavailable_reasons",
         "default_report_dir",
         "report_dir_outside",
+        "default_gate_name",
         "summary",
         "model_shown",
         "listing",
@@ -764,6 +765,10 @@ def test_second_opinion_data_pins_the_structure_and_characteristic_texts():
         "second-opinion provider={{provider}} priors={{priors}} carrier={{carrier}} repo={{repo}}"
         " model={{model}} kind={{kind}} gate={{gate}} exit={{exit}}"
     )
+    assert data["summary"]["answer_letter_line"] == "answer: ({{letter}})"
+    assert data["summary"]["answer_quote_line"] == "quote: {{quote}}"
+    assert data["summary"]["answer_none_line"] == "answer: none"
+    assert data["summary"]["answer_unusable_line"] == "answer: unusable: {{message}}"
 
 
 def test_second_opinion_loader_reads_exactly_its_two_data_files(monkeypatch):
@@ -1276,3 +1281,208 @@ def test_a_dry_run_states_what_is_withheld_and_shows_the_masked_pack(tmp_path, c
     out = capsys.readouterr().out
     assert "mail ***email***" in out and "someone@example.com" not in out
     assert "variables withheld from the carrier" in out
+
+
+# --------------------------------------------------------------------------------------
+# --question: the blind question path (tools/model_routing/blind_question.py)
+# --------------------------------------------------------------------------------------
+
+
+_QUESTION_TEXT = "## Question\n\nWhich way?\n\n## Options\n\n- (a) left\n- (b) right\n"
+
+
+def _question_file(root: Path, text: str = _QUESTION_TEXT) -> Path:
+    """A question file in the project, in the format of ``blind_question.parse_question``."""
+    path = root / "question.md"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def _question_main(root: Path, question: Path, *extra: str) -> int:
+    """``main`` with a question file and ``--gate`` left out, so the gate is the default name."""
+    return second_opinion.main(["--project-root", str(root), "--question", str(question), *extra])
+
+
+class _FakeCompleted:
+    """A stand-in for ``subprocess.run``'s result: the carrier's stdout and its exit status."""
+
+    def __init__(self, stdout: str, returncode: int = 0):
+        self.stdout = stdout.encode("utf-8")
+        self.stderr = b""
+        self.returncode = returncode
+
+
+def test_a_question_run_prints_the_letters_answer_and_its_quote(tmp_path, capsys, monkeypatch):
+    root = _write_project(tmp_path, _REGISTRY)
+    seen = {}
+
+    def fake_run(command, **kwargs):
+        seen.update(command=command, **kwargs)
+        return _FakeCompleted("ANSWER: (b)\nQUOTE: right\n")
+
+    monkeypatch.setattr(second_opinion.subprocess, "run", fake_run)
+
+    assert _question_main(root, _question_file(root)) == 0
+
+    out = capsys.readouterr().out.splitlines()
+    assert out[1] == "answer: (b)"
+    assert out[2] == "quote: right"
+    prompt = seen["command"][-1]
+    assert "independent reader" in prompt and "Material to review" not in prompt
+    report = (root / ".codex" / "second-opinion" / "question-1.md").read_text(encoding="utf-8").splitlines()
+    assert report[1] == "answer: (b)" and report[2] == "quote: right"
+
+
+def test_a_question_run_accepts_none_as_the_readers_answer(tmp_path, capsys, monkeypatch):
+    root = _write_project(tmp_path, _REGISTRY)
+    monkeypatch.setattr(second_opinion.subprocess, "run", lambda *_a, **_k: _FakeCompleted("ANSWER: none\nQUOTE:"))
+
+    assert _question_main(root, _question_file(root)) == 0
+
+    assert "answer: none" in capsys.readouterr().out
+
+
+def test_a_question_run_marks_an_unusable_answer_and_exits_one(tmp_path, capsys, monkeypatch):
+    root = _write_project(tmp_path, _REGISTRY)
+    monkeypatch.setattr(second_opinion.subprocess, "run", lambda *_a, **_k: _FakeCompleted("I prefer (b)."))
+
+    assert _question_main(root, _question_file(root)) == 1
+
+    out = capsys.readouterr().out
+    assert "answer: unusable:" in out
+    report = root / ".codex" / "second-opinion" / "question-1.md"
+    assert report.read_text(encoding="utf-8").endswith("\n\nI prefer (b).\n")
+
+
+def test_a_question_that_shows_the_recommendation_is_refused_before_anything_runs(tmp_path, capsys, monkeypatch):
+    root = _write_project(tmp_path, _REGISTRY)
+    _no_subprocess(monkeypatch)
+    question = _question_file(
+        root, "## Question\n\nWhich way?\n\n## Options\n\n- (a) left\n- (b) right\n\nI recommend (b).\n"
+    )
+
+    exit_code = _question_main(root, question)
+
+    captured = capsys.readouterr()
+    assert exit_code == 2
+    assert captured.out == ""
+    assert "shows the recommendation" in captured.err and "line 10" in captured.err
+    assert not (root / ".codex" / "second-opinion").exists()
+
+
+@pytest.mark.parametrize("dry_run", [False, True], ids=["run", "dry-run"])
+def test_an_unreadable_question_file_is_one_error_line_and_nothing_runs(tmp_path, capsys, monkeypatch, dry_run):
+    root = _write_project(tmp_path, _REGISTRY)
+    _no_subprocess(monkeypatch)
+
+    exit_code = _question_main(root, root / "missing.md", *(["--dry-run"] if dry_run else []))
+
+    captured = capsys.readouterr()
+    assert exit_code == 2
+    assert captured.out == ""
+    assert captured.err.count("\n") == 1
+    assert captured.err.startswith("second-opinion: could not read the question file")
+    assert not (root / ".codex" / "second-opinion").exists()
+
+
+def test_question_with_a_gate_pack_is_a_usage_error(tmp_path):
+    root = _write_project(tmp_path, _REGISTRY)
+    with pytest.raises(SystemExit) as excinfo:
+        _main(root, "--question", str(_question_file(root)))
+    assert excinfo.value.code == 2
+
+
+def test_a_question_run_files_its_report_under_the_default_gate_name(tmp_path, capsys, monkeypatch):
+    root = _write_project(tmp_path, _REGISTRY)
+    monkeypatch.setattr(second_opinion.subprocess, "run", lambda *_a, **_k: _FakeCompleted("ANSWER: none"))
+
+    assert _question_main(root, _question_file(root)) == 0
+
+    assert "report: .codex/second-opinion/question-1.md" in capsys.readouterr().out
+    assert (root / ".codex" / "second-opinion" / "question-1.md").exists()
+
+
+def test_a_question_dry_run_shows_the_command_and_creates_nothing(tmp_path, capsys, monkeypatch):
+    root = _write_project(tmp_path, _REGISTRY)
+    _no_subprocess(monkeypatch)
+
+    assert _question_main(root, _question_file(root), "--dry-run") == 0
+
+    out = capsys.readouterr().out
+    assert out.splitlines()[0].startswith("codex exec --model sol ")
+    assert "report: .codex/second-opinion/question-1.md" in out
+    assert not (root / ".codex" / "second-opinion").exists()
+
+
+def test_a_failed_question_run_prints_no_answer_line_and_keeps_its_status(tmp_path, capsys, monkeypatch):
+    root = _write_project(tmp_path, _REGISTRY)
+    monkeypatch.setattr(
+        second_opinion.subprocess, "run", lambda *_a, **_k: _FakeCompleted("ANSWER: (b)\nQUOTE: right\n", 1)
+    )
+
+    assert _question_main(root, _question_file(root)) == 1
+
+    captured = capsys.readouterr()
+    assert "answer:" not in captured.out
+    assert "providers.codex.env_names" in captured.err
+
+
+def test_a_secret_in_the_question_is_masked_in_the_prompt(tmp_path, capsys, monkeypatch):
+    root = _write_project(tmp_path, _REGISTRY)
+    monkeypatch.setenv("QUESTION_SECRET", "s3cr3t-value")
+    seen = {}
+
+    def fake_run(command, **kwargs):
+        seen.update(command=command, **kwargs)
+        return _FakeCompleted("ANSWER: none")
+
+    monkeypatch.setattr(second_opinion.subprocess, "run", fake_run)
+    question = _question_file(
+        root, "## Question\n\nWhich key?\n\n## Options\n\n- (a) the s3cr3t-value key\n- (b) another\n"
+    )
+
+    assert _question_main(root, question) == 0
+
+    prompt = seen["command"][-1]
+    assert "s3cr3t-value" not in prompt
+    assert "***" in prompt
+
+
+def test_a_question_with_no_secret_prints_and_files_no_masked_line(tmp_path, capsys, monkeypatch):
+    root = _write_project(tmp_path, _REGISTRY)
+    monkeypatch.setattr(second_opinion.subprocess, "run", lambda *_a, **_k: _FakeCompleted("ANSWER: none"))
+
+    assert _question_main(root, _question_file(root)) == 0
+
+    out = capsys.readouterr().out
+    assert "secrets or e-mail addresses masked" not in out
+    report = (root / ".codex" / "second-opinion" / "question-1.md").read_text(encoding="utf-8")
+    assert "secrets or e-mail addresses masked" not in report
+
+
+def test_a_question_with_one_secret_prints_the_masked_count(tmp_path, capsys, monkeypatch):
+    root = _write_project(tmp_path, _REGISTRY)
+    monkeypatch.setenv("QUESTION_SECRET", "s3cr3t-value")
+    monkeypatch.setattr(second_opinion.subprocess, "run", lambda *_a, **_k: _FakeCompleted("ANSWER: none"))
+    question = _question_file(
+        root, "## Question\n\nWhich key?\n\n## Options\n\n- (a) the s3cr3t-value key\n- (b) another\n"
+    )
+
+    assert _question_main(root, question) == 0
+
+    assert "question: 1 secrets or e-mail addresses masked" in capsys.readouterr().out
+
+
+def test_a_question_file_that_is_not_utf_8_is_refused_with_the_unreadable_message(tmp_path, capsys, monkeypatch):
+    root = _write_project(tmp_path, _REGISTRY)
+    _no_subprocess(monkeypatch)
+    question = root / "question.md"
+    question.write_bytes(b"\xff\xfe" + _QUESTION_TEXT.encode("utf-8"))
+
+    exit_code = _question_main(root, question)
+
+    captured = capsys.readouterr()
+    assert exit_code == 2
+    assert captured.err.count("\n") == 1
+    assert captured.err.startswith("second-opinion: could not read the question file")
+    assert str(question) in captured.err

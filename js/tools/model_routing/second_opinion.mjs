@@ -36,7 +36,17 @@ import { mask } from "../../common/masking.mjs";
 import { splitModelEffort, splitOpinionEntry } from "../../common/model_ref.mjs";
 import { JSONDecodeError, jsonLoads } from "../../common/pyjson.mjs";
 import { aitnaRoot, isRelativeTo, resolvePath, resolveProjectRoot } from "../../common/project_root.mjs";
-import { dictGet, isDict, isFile, pyError, pyPath, pyStr, pyStrip, readText } from "../../common/pyvalue.mjs";
+import {
+  dictGet,
+  isDict,
+  isFile,
+  isOSError,
+  pyError,
+  pyPath,
+  pyStr,
+  pyStrip,
+  readText,
+} from "../../common/pyvalue.mjs";
 import { readData as readLearningData } from "../../common/learning.mjs";
 import { recordsPackageMode } from "../../common/record.mjs";
 import {
@@ -46,6 +56,7 @@ import {
   safeName,
   taskError,
 } from "../../common/report_path.mjs";
+import { BlindQuestionError, buildPrompt, parseAnswer, parseQuestion } from "./blind_question.mjs";
 import { LaunchStartError, allowedEnvironment, buildCommand, feedsPromptOnStdin, run } from "./launch.mjs";
 import {
   OPINION_RANK_SECOND,
@@ -94,9 +105,11 @@ import {
  * @property {string[]} unavailable_notice
  * @property {string} default_report_dir
  * @property {string} report_dir_outside
+ * @property {string} default_gate_name
  * @property {{report_line: string, provider_line: string, result_line: string, skip_line: string,
  *   ask_line: string, warning_line: string, withheld_line: string, masked_line: string,
- *   withheld_hint: string}} summary
+ *   question_masked_line: string, answer_letter_line: string, answer_quote_line: string,
+ *   answer_none_line: string, answer_unusable_line: string, withheld_hint: string}} summary
  * @property {{rank_past_chain: string, no_row: string, carrier_absent: string}} unavailable_reasons
  * @property {{alias: string, unresolved: string, default: string}} model_shown
  * @property {{session: string, candidate: string, empty: string, last_resort: string,
@@ -105,7 +118,7 @@ import {
  * @property {{own_provider: string, same_priors: string, unknown_priors: string}} pinned_warnings
  * @property {string} last_resort_note
  * @property {{missing_gate: string, bad_rank: string, unknown_vendor: string, default_with_pin: string,
- *   pinned_row: string, not_run: string}} errors
+ *   pinned_row: string, not_run: string, question_with_gate_pack: string, question_unreadable: string}} errors
  */
 
 /** The keys of `tools/model_routing/gate.json` this runner reads. */
@@ -143,7 +156,8 @@ import {
  * @property {string | null} sessionFamily
  * @property {string | null} orchestratorVendor
  * @property {string} gate
- * @property {string} gatePack
+ * @property {string | null} gatePack
+ * @property {string | null} question
  * @property {string | null} task
  * @property {boolean} dryRun
  * @property {boolean} help
@@ -160,7 +174,7 @@ const USAGE = `usage: ${PROG} [-h] [--project-root PROJECT_ROOT] [--provider PRO
                          [--session-model SESSION_MODEL]
                          [--session-family SESSION_FAMILY]
                          [--orchestrator-vendor ORCHESTRATOR_VENDOR] [--gate GATE]
-                         [--gate-pack GATE_PACK] [--task TASK] [--dry-run]
+                         [--gate-pack GATE_PACK] [--question QUESTION] [--task TASK] [--dry-run]
 
 Run an advisory second-opinion review through the provider the ladder selects.
 
@@ -183,6 +197,8 @@ options:
   --gate GATE           Verify gate name, e.g. design-align or code-verify.
   --gate-pack GATE_PACK
                         Path to a built gate-pack markdown file (see gate_pack.py).
+  --question QUESTION
+                        A question file in the format of blind_question.parse_question, sent to the reader without the author's choice; takes the place of --gate-pack, and --gate then defaults to 'question'.
   --task TASK           Task id the review belongs to; the report is <report_dir>/[<task>-]<gate>-<n>.md, n the next ordinal.
   --dry-run             Print the command and target report path without running it.
 `;
@@ -389,20 +405,31 @@ function _ledgerLines(ctx, registry, session, warnings) {
 
 /**
  * What the run kept from the carrier, as ledger lines: the count of withheld variables, never a name
- * or a value, and the count of masked secrets when there is one.
+ * or a value, and the count of masked secrets when there is one, on the path's own line.
  * @param {Context} ctx
  * @param {Record<string, string>} allowed the variables the carrier gets
  * @param {number} masked
+ * @param {"masked_line" | "question_masked_line"} maskedKey
  * @returns {string[]}
  */
-function _guardLines(ctx, allowed, masked) {
+function _guardLines(ctx, allowed, masked, maskedKey) {
   const summary = ctx.texts.summary;
   const withheld = Object.keys(process.env).length - Object.keys(allowed).length;
   const lines = [fill(summary.withheld_line, { count: String(withheld) })];
   if (masked > 0) {
-    lines.push(fill(summary.masked_line, { count: String(masked) }));
+    lines.push(fill(summary[maskedKey], { count: String(masked) }));
   }
   return lines;
+}
+
+/**
+ * The summary key of the masked line: the question's own text on the question path, the pack's
+ * otherwise.
+ * @param {RunSite} site
+ * @returns {"masked_line" | "question_masked_line"}
+ */
+function _maskedKey(site) {
+  return site.question !== null ? "question_masked_line" : "masked_line";
 }
 
 /**
@@ -652,6 +679,7 @@ function _parse(argv) {
         "orchestrator-vendor": { type: "string" },
         gate: { type: "string" },
         "gate-pack": { type: "string" },
+        question: { type: "string" },
         task: { type: "string" },
         "dry-run": { type: "boolean" },
         help: { type: "boolean", short: "h" },
@@ -679,7 +707,8 @@ function _parse(argv) {
       sessionFamily: /** @type {string | undefined} */ (values["session-family"]) ?? null,
       orchestratorVendor: /** @type {string | undefined} */ (values["orchestrator-vendor"]) ?? null,
       gate: /** @type {string | undefined} */ (values.gate) ?? "",
-      gatePack: /** @type {string | undefined} */ (values["gate-pack"]) ?? "",
+      gatePack: /** @type {string | undefined} */ (values["gate-pack"]) ?? null,
+      question: /** @type {string | undefined} */ (values.question) ?? null,
       task: /** @type {string | undefined} */ (values.task) ?? null,
       dryRun: values["dry-run"] === true,
       help: values.help === true,
@@ -695,8 +724,23 @@ function _parse(argv) {
 }
 
 /**
+ * Everything a run needs beyond its own arguments: where it runs, who asked, and what the carrier
+ * gets — the gate-pack path and the question path share it.
+ * @typedef {object} RunSite
+ * @property {Context} ctx
+ * @property {Json} registry
+ * @property {SecondOpinionSession} session
+ * @property {Options} options
+ * @property {Choice} choice
+ * @property {string} gate
+ * @property {string} prompt
+ * @property {number} masked
+ * @property {import("./blind_question.mjs").Question | null} question
+ */
+
+/**
  * Whether `exc` is a failure the runner reports as one `second-opinion:` line and exit 2: a Python
- * `ValueError`/`KeyError` or one of the routing module's own refusals.
+ * `ValueError`/`KeyError`, a blind-question refusal, or one of the routing module's own refusals.
  * @param {unknown} exc
  * @returns {exc is Error}
  */
@@ -708,6 +752,7 @@ function _isReportable(exc) {
     exc instanceof UnpinnableModelError ||
     exc instanceof UnresolvedAliasError ||
     exc instanceof EffortError ||
+    exc instanceof BlindQuestionError ||
     (exc instanceof Error && (exc.name === "ValueError" || exc.name === "KeyError"))
   );
 }
@@ -725,58 +770,135 @@ function _isReportable(exc) {
  * @returns {number}
  */
 function _run(ctx, root, registry, session, options) {
+  if (options.question !== null) {
+    return _runQuestion(ctx, root, registry, session, options);
+  }
   const choice = _choose(ctx, registry, session, options);
   if (typeof choice === "string") {
     const notice = unavailableNotice(ctx.texts, options.gate, options.rank, choice);
     process.stdout.write(`${[notice, ..._ledgerLines(ctx, registry, session, [])].join("\n")}\n`);
     return 0;
   }
+  // Masked with the whole environment, not the carrier's share: a value withheld from it can still sit in the pack.
+  const [material, masked] = mask(readText(/** @type {string} */ (options.gatePack)), process.env);
+  const prompt = reviewPrompt(ctx.texts, options.gate, material);
+  return _runTarget({ ctx, registry, session, options, choice, gate: options.gate, prompt, masked, question: null });
+}
+
+/**
+ * The question path: read, mask and parse the file first, then choose and start exactly as for a
+ * gate pack. A file that cannot be read or is refused gives one line and no report, dry run
+ * included. The prompt is the built one, sent as it is, without the gate prompt around it.
+ * @param {Context} ctx
+ * @param {string} root
+ * @param {Json} registry
+ * @param {SecondOpinionSession} session
+ * @param {Options} options
+ * @returns {number}
+ */
+function _runQuestion(ctx, root, registry, session, options) {
+  const gate = options.gate || ctx.texts.default_gate_name;
+  // The path as Python's `Path` spells it (`Path("")` is `.`), so the refusal line names it the same.
+  const path = pyPath(/** @type {string} */ (options.question));
+  const [masked, question] = _readQuestion(ctx.texts, path);
+  const choice = _choose(ctx, registry, session, options);
+  if (typeof choice === "string") {
+    const notice = unavailableNotice(ctx.texts, gate, options.rank, choice);
+    process.stdout.write(`${[notice, ..._ledgerLines(ctx, registry, session, [])].join("\n")}\n`);
+    return 0;
+  }
+  return _runTarget({ ctx, registry, session, options, choice, gate, prompt: buildPrompt(question), masked, question });
+}
+
+/**
+ * The reason a question file could not be read, spelled as Python's `OSError` is for the common
+ * causes (the launch module's precedent), and as Node words any other.
+ * @param {Error & {code?: string}} error
+ * @param {string} path
+ * @returns {string}
+ */
+function _readReason(error, path) {
+  if (error.code === "ENOENT") {
+    return `[Errno 2] No such file or directory: '${path}'`;
+  }
+  if (error.code === "EACCES") {
+    return `[Errno 13] Permission denied: '${path}'`;
+  }
+  return error.message;
+}
+
+/**
+ * The question file read, masked as the gate pack is masked, and its masked text parsed:
+ * `[count, question]`.
+ * @param {SecondOpinionData} texts
+ * @param {string} path
+ * @returns {[number, import("./blind_question.mjs").Question]}
+ */
+function _readQuestion(texts, path) {
+  let raw;
+  try {
+    raw = readText(path);
+  } catch (error) {
+    if (error instanceof Error && isOSError(error)) {
+      const reason = _readReason(/** @type {Error & {code?: string}} */ (error), path);
+      throw pyError("ValueError", fill(texts.errors.question_unreadable, { path, reason }));
+    }
+    if (error instanceof Error && error.name === "UnicodeDecodeError") {
+      throw pyError("ValueError", fill(texts.errors.question_unreadable, { path, reason: error.message }));
+    }
+    throw error;
+  }
+  const [masked, count] = mask(raw, process.env);
+  return [count, parseQuestion(masked)];
+}
+
+/**
+ * The shared tail of both paths: the report dir, the environment and the command, then the run and
+ * the report file.
+ *
+ * A question run reads the reader's answer after a successful run and prints it — and files it in
+ * the report header, right after the result line — as the letter with its quote, as `none`, or as
+ * unusable with the message; the unusable answer exits 1, and the report is written in all three
+ * cases.
+ * @param {RunSite} site
+ * @returns {number}
+ */
+function _runTarget(site) {
+  const { ctx, choice, gate } = site;
   const target = choice.target;
-  const row = providerRow(ctx.agents, registry, target.provider, ctx.root);
+  const row = providerRow(ctx.agents, site.registry, target.provider, ctx.root);
   const configuredDir = configuredReportDir(ctx.texts, row, target.provider);
-  const outside = reportDirError(ctx.texts, root, pyPath(root, configuredDir), configuredDir);
+  const outside = reportDirError(ctx.texts, ctx.root, pyPath(ctx.root, configuredDir), configuredDir);
   if (outside !== null) {
     process.stderr.write(`${outside}\n`);
     return 2;
   }
   // The resolved form, so the report line is always a path under the (resolved) root.
-  const reportDir = resolvePath(pyPath(root, configuredDir));
-  // Masked with the whole environment, not the carrier's share: a value withheld from it can still sit in the pack.
-  const [material, masked] = mask(readText(options.gatePack), process.env);
-  const prompt = reviewPrompt(ctx.texts, options.gate, material);
+  const reportDir = resolvePath(pyPath(ctx.root, configuredDir));
   const launching = new LaunchTarget(target.provider, target.model, target.effort);
-  const command = buildCommand(ctx.agents, ctx.runtime, registry, ctx.stored, {
+  const command = buildCommand(ctx.agents, ctx.runtime, site.registry, ctx.stored, {
     target: launching,
     projectRoot: ctx.root,
-    prompt,
+    prompt: site.prompt,
   });
-  const prefix = reportPrefix(options.gate, options.task);
-  const identity = _identity(ctx, registry, target, choice.kind);
-  const summary = ctx.texts.summary;
-  const allowed = allowedEnvironment(ctx.agents, process.env, registry, target.provider, ctx.root);
-  const ledger = _ledgerLines(ctx, registry, session, choice.warnings);
-  ledger.push(..._guardLines(ctx, allowed, masked));
-
-  if (options.dryRun) {
-    process.stdout.write(`${command.join(" ")}\n`);
-    process.stdout.write(
-      `${fill(summary.report_line, { path: posix.relative(root, nextReportPath(reportDir, prefix)) })}\n`,
-    );
-    process.stdout.write(`${fill(summary.provider_line, identity)}\n`);
-    for (const line of ledger) {
-      process.stdout.write(`${line}\n`);
-    }
+  const prefix = reportPrefix(gate, site.options.task);
+  const identity = _identity(ctx, site.registry, target, choice.kind);
+  if (site.options.dryRun) {
+    _dryRun(site, command, reportDir, prefix, identity);
     return 0;
   }
-
-  const stdinText = feedsPromptOnStdin(ctx.agents, registry, target.provider, ctx.root) ? prompt : null;
+  const summary = ctx.texts.summary;
+  const allowed = allowedEnvironment(ctx.agents, process.env, site.registry, target.provider, ctx.root);
+  const ledger = _ledgerLines(ctx, site.registry, site.session, choice.warnings);
+  ledger.push(..._guardLines(ctx, allowed, site.masked, _maskedKey(site)));
+  const stdinText = feedsPromptOnStdin(ctx.agents, site.registry, target.provider, ctx.root) ? site.prompt : null;
   // The marker tells hooks of the child this is a second opinion, not a session of the owner's: the
   // learning hook neither counts it nor sends it the reminder (ADR 0026 D07).
   const env = { ...allowed, [readLearningData().second_opinion_variable]: "1" };
   /** @type {Completed} */
   let completed;
   try {
-    completed = run(command, root, env, stdinText);
+    completed = run(command, ctx.root, env, stdinText);
   } catch (error) {
     if (!(error instanceof LaunchStartError)) {
       throw error;
@@ -785,16 +907,87 @@ function _run(ctx, root, registry, session, options) {
     return 2;
   }
   const { output, returncode } = completed;
-  const result = fill(summary.result_line, { ...identity, gate: options.gate, exit: String(returncode) });
+  const result = fill(summary.result_line, { ...identity, gate, exit: String(returncode) });
+  const [answerLines, exitCode] = _answerStep(ctx, output, site.question, returncode);
   // The report opens with the header and the ledger, so the filed review carries its own provenance.
-  const report = createReport(reportDir, prefix, `${[result, ...ledger].join("\n")}\n\n${output}\n`);
+  const report = createReport(reportDir, prefix, `${[result, ...answerLines, ...ledger].join("\n")}\n\n${output}\n`);
   process.stdout.write(`${result}\n`);
-  process.stdout.write(`${fill(summary.report_line, { path: posix.relative(root, report) })}\n`);
+  for (const line of answerLines) {
+    process.stdout.write(`${line}\n`);
+  }
+  process.stdout.write(`${fill(summary.report_line, { path: posix.relative(ctx.root, report) })}\n`);
   for (const line of ledger) {
     process.stdout.write(`${line}\n`);
   }
   _printOutcome(ctx, completed, target.provider);
-  return returncode;
+  return exitCode;
+}
+
+/**
+ * What `--dry-run` shows: the command, the report's next path, the provider line and the ledger.
+ * @param {RunSite} site
+ * @param {string[]} command
+ * @param {string} reportDir
+ * @param {string} prefix
+ * @param {Record<string, string>} identity
+ */
+function _dryRun(site, command, reportDir, prefix, identity) {
+  const { ctx } = site;
+  const summary = ctx.texts.summary;
+  process.stdout.write(`${command.join(" ")}\n`);
+  process.stdout.write(
+    `${fill(summary.report_line, { path: posix.relative(ctx.root, nextReportPath(reportDir, prefix)) })}\n`,
+  );
+  process.stdout.write(`${fill(summary.provider_line, identity)}\n`);
+  const target = site.choice.target;
+  const ledger = _ledgerLines(ctx, site.registry, site.session, site.choice.warnings);
+  const allowed = allowedEnvironment(ctx.agents, process.env, site.registry, target.provider, ctx.root);
+  ledger.push(..._guardLines(ctx, allowed, site.masked, _maskedKey(site)));
+  for (const line of ledger) {
+    process.stdout.write(`${line}\n`);
+  }
+}
+
+/**
+ * The answer lines and exit code after a run: a question run reads them on success; any other
+ * keeps them empty.
+ * @param {Context} ctx
+ * @param {string} output
+ * @param {import("./blind_question.mjs").Question | null} question
+ * @param {number} returncode
+ * @returns {[string[], number]}
+ */
+function _answerStep(ctx, output, question, returncode) {
+  if (question !== null && returncode === 0) {
+    return _answerLines(ctx, output, question);
+  }
+  return [[], returncode];
+}
+
+/**
+ * The answer lines and exit code of a successful question run: the letter with its quote, `none`,
+ * or unusable with the message.
+ * @param {Context} ctx
+ * @param {string} output
+ * @param {import("./blind_question.mjs").Question} question
+ * @returns {[string[], number]}
+ */
+function _answerLines(ctx, output, question) {
+  const summary = ctx.texts.summary;
+  try {
+    const answer = parseAnswer(output, question);
+    if (answer.letter === "") {
+      return [[fill(summary.answer_none_line, {})], 0];
+    }
+    const letterLine = fill(summary.answer_letter_line, { letter: answer.letter });
+    const quoteLine = fill(summary.answer_quote_line, { quote: answer.quote });
+    return [[letterLine, quoteLine], 0];
+  } catch (exc) {
+    if (exc instanceof BlindQuestionError) {
+      return [[fill(summary.answer_unusable_line, { message: exc.message })], 1];
+    }
+    throw exc;
+  }
 }
 
 /**
@@ -846,7 +1039,11 @@ export function main(argv = process.argv.slice(2)) {
     process.stderr.write(`${PROG}: error: ${fill(ctx.texts.errors.bad_rank, { rank: String(options.rank) })}\n`);
     return 2;
   }
-  if (!options.list && !(options.gate && options.gatePack)) {
+  if (options.question !== null && options.gatePack !== null) {
+    process.stderr.write(`${PROG}: error: ${ctx.texts.errors.question_with_gate_pack}\n`);
+    return 2;
+  }
+  if (!options.list && !(options.gate && options.gatePack) && options.question === null) {
     process.stderr.write(`${PROG}: error: ${ctx.texts.errors.missing_gate}\n`);
     return 2;
   }

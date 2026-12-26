@@ -9,6 +9,7 @@
   ],
   "default_report_dir": ".{{provider}}/second-opinion/",
   "report_dir_outside": "second-opinion: report_dir '{{report_dir}}' resolves outside the project; it must be a directory inside the project root.",
+  "default_gate_name": "question",
   "summary": {
     "report_line": "report: {{path}}",
     "provider_line": "provider={{provider}} priors={{priors}} carrier={{carrier}} repo={{repo}} model={{model}} kind={{kind}}",
@@ -18,6 +19,11 @@
     "warning_line": "warning: {{warning}}",
     "withheld_line": "environment: {{count}} variables withheld from the carrier",
     "masked_line": "gate pack: {{count}} secrets or e-mail addresses masked",
+    "question_masked_line": "question: {{count}} secrets or e-mail addresses masked",
+    "answer_letter_line": "answer: ({{letter}})",
+    "answer_quote_line": "quote: {{quote}}",
+    "answer_none_line": "answer: none",
+    "answer_unusable_line": "answer: unusable: {{message}}",
     "withheld_hint": "{{provider}} failed; if it needs a withheld variable (a key its own configuration names), allow it by name: `providers.{{provider}}.env_names` in the model-routing overlay"
   },
   "unavailable_reasons": {
@@ -55,6 +61,8 @@
     "unknown_vendor": "second-opinion: --orchestrator-vendor '{{vendor}}' names no vendor with a `carrier` in the registry; pass --session-provider instead",
     "default_with_pin": "--default-model cannot be combined with --provider '{{entry}}', which pins a model; drop one of them",
     "pinned_row": "second-opinion: --provider names '{{provider}}', which the providers table does not declare",
-    "not_run": "second-opinion: could not start '{{command}}': {{reason}}"
+    "not_run": "second-opinion: could not start '{{command}}': {{reason}}",
+    "question_with_gate_pack": "second-opinion: --question takes the place of --gate-pack; drop one of them",
+    "question_unreadable": "could not read the question file '{{path}}': {{reason}}"
   }
 }

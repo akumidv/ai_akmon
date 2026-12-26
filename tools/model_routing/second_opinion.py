@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 # mounted tree and from the materialized ``<dev root>/.akmon/`` copy alike.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+import blind_question
 import launch
 import routing
 
@@ -167,12 +168,12 @@ def _ledger_lines(
     return lines
 
 
-def _guard_lines(allowed: Mapping[str, str], masked: int) -> list[str]:
+def _guard_lines(allowed: Mapping[str, str], masked: int, masked_key: str) -> list[str]:
     """What the run kept from the carrier: the count of withheld variables, never a name or a value, and of masks."""
     summary = _so_data()["summary"]
     lines = [jsondata.fill(summary["withheld_line"], {"count": len(os.environ) - len(allowed)})]
     if masked:
-        lines.append(jsondata.fill(summary["masked_line"], {"count": masked}))
+        lines.append(jsondata.fill(summary[masked_key], {"count": masked}))
     return lines
 
 
@@ -344,6 +345,12 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--gate", help="Verify gate name, e.g. design-align or code-verify.")
     parser.add_argument("--gate-pack", type=Path, help="Path to a built gate-pack markdown file (see gate_pack.py).")
     parser.add_argument(
+        "--question",
+        type=Path,
+        help="A question file in the format of blind_question.parse_question, sent to the reader without "
+        "the author's choice; takes the place of --gate-pack, and --gate then defaults to 'question'.",
+    )
+    parser.add_argument(
         "--task",
         help="Task id the review belongs to; the report is <report_dir>/[<task>-]<gate>-<n>.md, n the next ordinal.",
     )
@@ -384,7 +391,9 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(task_problem)
     if args.rank < routing.OPINION_RANK_SECOND:
         parser.error(jsondata.fill(errors["bad_rank"], {"rank": args.rank}))
-    if not args.list and not (args.gate and args.gate_pack):
+    if args.question is not None and args.gate_pack is not None:
+        parser.error(errors["question_with_gate_pack"])
+    if not args.list and not (args.gate and args.gate_pack) and args.question is None:
         parser.error(errors["missing_gate"])
 
     root, root_notice = resolve_project_root(args.project_root)
@@ -443,6 +452,27 @@ def _choose(
     return dataclasses.replace(choice, target=_unpinned(choice.target, default_model=args.default_model))
 
 
+@dataclass(frozen=True)
+class _RunSite:
+    """Everything a run needs beyond its choice: where it runs, who asked, and what the carrier gets."""
+
+    root: Path
+    registry: dict
+    stored: Mapping[str, routing.ProviderAliases]
+    session: routing.SecondOpinionSession
+    args: argparse.Namespace
+    choice: _Choice
+    gate: str
+    prompt: str
+    masked: int
+    question: blind_question.Question | None = None
+
+    @property
+    def masked_key(self) -> str:
+        """The summary key of the masked line: the question's own text on the question path, the pack's otherwise."""
+        return "question_masked_line" if self.question is not None else "masked_line"
+
+
 def _run(
     root: Path,
     registry: dict,
@@ -455,54 +485,105 @@ def _run(
     An alias is replaced by its concrete id before the command is built, and an alias with no id
     refuses the run, dry or not: the carrier is never sent a name it rejects (ADR 0024/D16).
     """
+    if args.question is not None:
+        return _run_question(root, registry, stored, session, args)
     choice = _choose(registry, session, args, root)
     if isinstance(choice, str):
         notice = _unavailable_notice(args.gate, args.rank, choice)
         print("\n".join([notice, *_ledger_lines(registry, session, [], root)]))
         return 0
-    target = choice.target
-    row = routing.provider_row(registry, target.provider, root)
+    # Masked with the whole environment, not the carrier's share: a value withheld from it can still sit in the pack.
+    material, masked = masking.mask(args.gate_pack.read_text(encoding="utf-8"), os.environ)
+    site = _RunSite(root, registry, stored, session, args, choice, args.gate, _prompt(args.gate, material), masked)
+    return _run_target(site)
+
+
+def _run_question(
+    root: Path,
+    registry: dict,
+    stored: Mapping[str, routing.ProviderAliases],
+    session: routing.SecondOpinionSession,
+    args: argparse.Namespace,
+) -> int:
+    """The question path: read, mask and parse the file first, then choose and start exactly as for a gate pack.
+
+    A file that cannot be read or is refused gives one line and no report, dry run included. The
+    prompt is the built one, sent as it is, without the gate prompt around it.
+    """
+    gate = args.gate or _so_data()["default_gate_name"]
+    count, question = _read_question(args.question)
+    choice = _choose(registry, session, args, root)
+    if isinstance(choice, str):
+        notice = _unavailable_notice(gate, args.rank, choice)
+        print("\n".join([notice, *_ledger_lines(registry, session, [], root)]))
+        return 0
+    site = _RunSite(
+        root, registry, stored, session, args, choice, gate, blind_question.build_prompt(question), count, question
+    )
+    return _run_target(site)
+
+
+def _read_question(path: Path) -> tuple[int, blind_question.Question]:
+    """The question file read, masked as the gate pack is masked, and its masked text parsed: ``(count, question)``."""
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ValueError(
+            jsondata.fill(_so_data()["errors"]["question_unreadable"], {"path": path, "reason": exc})
+        ) from exc
+    masked, count = masking.mask(raw, os.environ)
+    return count, blind_question.parse_question(masked)
+
+
+def _run_target(site: _RunSite) -> int:
+    """The shared tail of both paths: the report dir, the environment and the command, then the run and the report file.
+
+    A question run reads the reader's answer after a successful run and prints it — and files it in
+    the report header, right after the result line — as the letter with its quote, as ``none``, or as
+    unusable with the message; the unusable answer exits 1, and the report is written in all three cases.
+    """
+    target = site.choice.target
+    row = routing.provider_row(site.registry, target.provider, site.root)
     configured = _configured_report_dir(row, target.provider)
-    report_dir = root / configured
-    if (outside := _report_dir_error(root, report_dir, configured)) is not None:
+    report_dir = site.root / configured
+    if (outside := _report_dir_error(site.root, report_dir, configured)) is not None:
         print(outside, file=sys.stderr)
         return 2
     # The resolved form, so the report line is always a path under the (resolved) root.
     report_dir = report_dir.resolve()
-    # Masked with the whole environment, not the carrier's share: a value withheld from it can still sit in the pack.
-    material, masked = masking.mask(args.gate_pack.read_text(encoding="utf-8"), os.environ)
-    prompt = _prompt(args.gate, material)
-    launch_target = routing.LaunchTarget(target.provider, target.model, target.effort)
-    command = launch.build_command(registry, stored, launch_target, root, prompt=prompt)
-    prefix = _report_prefix(args.gate, args.task)
-    identity = _identity(registry, stored, target, choice.kind, root)
-    summary = _so_data()["summary"]
-    env = launch.allowed_environment(os.environ, registry, target.provider, root)
-    ledger = _ledger_lines(registry, session, choice.warnings, root)
-    ledger += _guard_lines(env, masked)
-
-    if args.dry_run:
-        print(" ".join(command))
-        print(jsondata.fill(summary["report_line"], {"path": next_report_path(report_dir, prefix).relative_to(root)}))
-        print(jsondata.fill(summary["provider_line"], identity))
-        for line in ledger:
-            print(line)
+    command = launch.build_command(
+        site.registry,
+        site.stored,
+        routing.LaunchTarget(target.provider, target.model, target.effort),
+        site.root,
+        prompt=site.prompt,
+    )
+    prefix = _report_prefix(site.gate, site.args.task)
+    identity = _identity(site.registry, site.stored, target, site.choice.kind, site.root)
+    if site.args.dry_run:
+        _dry_run(site, command, report_dir, prefix, identity)
         return 0
-
-    stdin_text = prompt if launch.feeds_prompt_on_stdin(registry, target.provider, root) else None
+    summary = _so_data()["summary"]
+    env = launch.allowed_environment(os.environ, site.registry, target.provider, site.root)
+    ledger = _ledger_lines(site.registry, site.session, site.choice.warnings, site.root)
+    ledger += _guard_lines(env, site.masked, site.masked_key)
+    stdin_text = site.prompt if launch.feeds_prompt_on_stdin(site.registry, target.provider, site.root) else None
     try:
         # The marker tells hooks of the child this is a second opinion, not a session of the owner's:
         # the learning hook neither counts it nor sends it the reminder (ADR 0026/D07).
         env[learning.read_data()["second_opinion_variable"]] = "1"
-        completed = launch.run(command, root, env, stdin_text)
+        completed = launch.run(command, site.root, env, stdin_text)
     except OSError as exc:
         print(jsondata.fill(_so_data()["errors"]["not_run"], {"command": command[0], "reason": exc}), file=sys.stderr)
         return 2
     output = completed.output
-    result = jsondata.fill(summary["result_line"], {**identity, "gate": args.gate, "exit": completed.returncode})
-    report = _write_report(report_dir, prefix, [result, *ledger], output)
+    result = jsondata.fill(summary["result_line"], {**identity, "gate": site.gate, "exit": completed.returncode})
+    answer_lines, exit_code = _answer_step(output, site.question, completed.returncode)
+    report = _write_report(report_dir, prefix, [result, *answer_lines, *ledger], output)
     print(result)
-    print(jsondata.fill(summary["report_line"], {"path": report.relative_to(root)}))
+    for line in answer_lines:
+        print(line)
+    print(jsondata.fill(summary["report_line"], {"path": report.relative_to(site.root)}))
     for line in ledger:
         print(line)
     if output:
@@ -510,7 +591,43 @@ def _run(
         print(_digest(output))
     if completed.returncode:
         print(jsondata.fill(summary["withheld_hint"], {"provider": target.provider}), file=sys.stderr)
-    return completed.returncode
+    return exit_code
+
+
+def _dry_run(site: _RunSite, command: list[str], report_dir: Path, prefix: str, identity: Mapping[str, object]) -> None:
+    """What ``--dry-run`` shows: the command, the report's next path, the provider line and the ledger."""
+    summary = _so_data()["summary"]
+    print(" ".join(command))
+    print(jsondata.fill(summary["report_line"], {"path": next_report_path(report_dir, prefix).relative_to(site.root)}))
+    print(jsondata.fill(summary["provider_line"], identity))
+    target = site.choice.target
+    ledger = _ledger_lines(site.registry, site.session, site.choice.warnings, site.root)
+    env = launch.allowed_environment(os.environ, site.registry, target.provider, site.root)
+    ledger += _guard_lines(env, site.masked, site.masked_key)
+    for line in ledger:
+        print(line)
+
+
+def _answer_step(output: str, question: blind_question.Question | None, returncode: int) -> tuple[list[str], int]:
+    """The answer lines and exit code after a run: a question run reads them on success; any other keeps them empty."""
+    if question is not None and returncode == 0:
+        return _answer_lines(output, question)
+    return [], returncode
+
+
+def _answer_lines(output: str, question: blind_question.Question) -> tuple[list[str], int]:
+    """The answer lines and exit code of a successful question run: the letter with its quote, ``none``, or unusable."""
+    summary = _so_data()["summary"]
+    try:
+        answer = blind_question.parse_answer(output, question)
+    except blind_question.BlindQuestionError as exc:
+        return [jsondata.fill(summary["answer_unusable_line"], {"message": exc.args[0]})], 1
+    if not answer.letter:
+        return [jsondata.fill(summary["answer_none_line"], {})], 0
+    return [
+        jsondata.fill(summary["answer_letter_line"], {"letter": answer.letter}),
+        jsondata.fill(summary["answer_quote_line"], {"quote": answer.quote}),
+    ], 0
 
 
 if __name__ == "__main__":

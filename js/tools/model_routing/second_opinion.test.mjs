@@ -964,3 +964,166 @@ test("main: a child receives no foreign variable and no secret of the pack; --dr
     delete process.env.SOME_API_KEY;
   }
 });
+
+// -- A97: --question sends a question to the reader without the author's choice --
+
+const QUESTION = "## Question\n\nWhich way?\n\n## Options\n\n- (a) left\n- (b) right\n";
+
+/**
+ * Write the question `text` into the project and answer its path.
+ * @param {string} root
+ * @param {string} [text]
+ * @returns {string}
+ */
+function question(root, text = QUESTION) {
+  fs.writeFileSync(path.join(root, "question.md"), text);
+  return path.join(root, "question.md");
+}
+
+/**
+ * The arguments that run the question `q`, session `claude` over `opus`.
+ * @param {string} root
+ * @param {string} q
+ * @param {...string} extra
+ * @returns {string[]}
+ */
+function qargs(root, q, ...extra) {
+  return ["--project-root", root, "--question", q, "--session-provider", "claude", "--session-model", "opus", ...extra];
+}
+
+test("main: --question dry-run shows the built prompt, the default gate's report path, nothing spawned", () => {
+  const root = project();
+  const dir = bin({ codex: "touch ran" });
+  const result = withPath(dir, () => run(qargs(root, question(root), "--dry-run")));
+  assert.equal(result.code, 0);
+  const lines = result.stdout.split("\n");
+  assert.ok(lines[0].startsWith("codex exec --model gpt-6.1-sol You are an independent reader"));
+  assert.ok(lines.some((line) => line.startsWith("report: .codex/second-opinion/question-1.md")));
+  assert.ok(lines.some((line) => line.startsWith("provider=codex priors=gpt")));
+  assert.equal(fs.existsSync(path.join(root, "ran")), false);
+  assert.equal(fs.existsSync(path.join(root, ".codex")), false);
+});
+
+test("main: a question run prints the reader's letter with its quote, after the result line", () => {
+  const root = project();
+  const dir = bin({ codex: "printf 'ANSWER: (b)\\nQUOTE: right\\n'" });
+  const result = withPath(dir, () => run(qargs(root, question(root))));
+  assert.equal(result.code, 0);
+  const lines = result.stdout.split("\n");
+  assert.ok(lines[0].startsWith("second-opinion provider=codex"));
+  assert.equal(lines[1], "answer: (b)");
+  assert.equal(lines[2], "quote: right");
+  const report = fs.readFileSync(path.join(root, ".codex", "second-opinion", "question-1.md"), "utf8");
+  assert.ok(report.includes("\nanswer: (b)\nquote: right\n"));
+  assert.ok(report.endsWith("\n\nANSWER: (b)\nQUOTE: right\n"));
+});
+
+test("main: a question run accepts none as the reader's answer", () => {
+  const root = project();
+  const dir = bin({ codex: "printf 'ANSWER: none'" });
+  const result = withPath(dir, () => run(qargs(root, question(root))));
+  assert.equal(result.code, 0);
+  assert.ok(result.stdout.includes("answer: none"));
+});
+
+test("main: a question run marks an unusable answer and exits one, the report still written", () => {
+  const root = project();
+  const dir = bin({ codex: "printf 'I prefer (b).'" });
+  const result = withPath(dir, () => run(qargs(root, question(root))));
+  assert.equal(result.code, 1);
+  assert.ok(result.stdout.includes("answer: unusable:"));
+  assert.ok(fs.existsSync(path.join(root, ".codex", "second-opinion", "question-1.md")));
+});
+
+test("main: a question that shows the recommendation refuses before spawning", () => {
+  const root = project();
+  const dir = bin({ codex: "touch ran" });
+  const result = withPath(dir, () =>
+    run(
+      qargs(
+        root,
+        question(root, "## Question\n\nWhich way?\n\n## Options\n\n- (a) left\n- (b) right\n\nI recommend (b).\n"),
+      ),
+    ),
+  );
+  assert.equal(result.code, 2);
+  assert.equal(result.stdout, "");
+  assert.ok(result.stderr.startsWith("second-opinion: the line 10 shows the recommendation"));
+  assert.equal(fs.existsSync(path.join(root, "ran")), false);
+  assert.equal(fs.existsSync(path.join(root, ".codex")), false);
+});
+
+test("main: a missing question file is one error line with the Python spelling of the OSError", () => {
+  const root = project();
+  const dir = bin({ codex: "touch ran" });
+  const missing = path.join(root, "missing.md");
+  const result = withPath(dir, () => run(qargs(root, missing)));
+  assert.equal(result.code, 2);
+  assert.equal(result.stdout, "");
+  assert.equal(
+    result.stderr,
+    `second-opinion: could not read the question file '${missing}': [Errno 2] No such file or directory: '${missing}'\n`,
+  );
+  assert.equal(fs.existsSync(path.join(root, "ran")), false);
+});
+
+test("main: a question file that is not UTF-8 is refused with the unreadable message", () => {
+  const root = project();
+  const dir = bin({ codex: "touch ran" });
+  const q = path.join(root, "question.md");
+  fs.writeFileSync(q, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(QUESTION)]));
+  const result = withPath(dir, () => run(qargs(root, q)));
+  assert.equal(result.code, 2);
+  assert.ok(result.stderr.startsWith("second-opinion: could not read the question file"));
+  assert.ok(result.stderr.includes("invalid UTF-8"));
+  assert.equal(fs.existsSync(path.join(root, "ran")), false);
+});
+
+test("main: --question with --gate-pack is a usage error", () => {
+  const root = project();
+  const result = run([...args(root, "--dry-run"), "--question", question(root)]);
+  assert.equal(result.code, 2);
+  assert.equal(result.stdout, "");
+  assert.ok(result.stderr.startsWith("second_opinion.mjs: error: "));
+  assert.ok(result.stderr.includes("--question takes the place of --gate-pack"));
+  assert.equal(result.stderr.split("\n").length, 2);
+});
+
+test("main: a secret in the question is masked and counted on the question line", () => {
+  const root = project();
+  process.env["QUESTION_SECRET"] = "s3cr3t-value";
+  const q = question(root, "## Question\n\nWhich key?\n\n## Options\n\n- (a) the s3cr3t-value key\n- (b) another\n");
+  try {
+    const result = withPath(bin({ codex: "exit 0" }), () => run(qargs(root, q, "--dry-run")));
+    assert.equal(result.code, 0);
+    assert.ok(result.stdout.includes("question: 1 secrets or e-mail addresses masked"));
+    assert.ok(result.stdout.includes("the *** key"));
+    assert.ok(!result.stdout.includes("s3cr3t-value"));
+  } finally {
+    delete process.env["QUESTION_SECRET"];
+  }
+});
+
+test("main: an empty --gate-pack with --question is the usage error, not a run", () => {
+  const root = project();
+  const result = run([
+    "--project-root",
+    root,
+    "--question",
+    question(root),
+    "--session-provider",
+    "codex",
+    "--gate-pack=",
+    "--dry-run",
+  ]);
+  assert.equal(result.code, 2);
+  assert.equal(result.stdout, "");
+  assert.ok(result.stderr.includes("--question takes the place of --gate-pack"));
+});
+
+test("main: an empty --question reads the path as Python's Path does", () => {
+  const root = project();
+  const result = run(["--project-root", root, "--question=", "--session-provider", "codex"]);
+  assert.equal(result.code, 2);
+  assert.ok(result.stderr.startsWith("second-opinion: could not read the question file '.'"));
+});

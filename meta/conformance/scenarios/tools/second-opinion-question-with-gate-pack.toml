@@ -1,0 +1,28 @@
+id = "tools/second-opinion-question-with-gate-pack"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:model_routing/second_opinion"]
+
+# --question takes the place of --gate-pack; both together are a usage refusal, exit 2, nothing on
+# stdout. The banner around the sentence is the argument parser's own text (DV12), so the shared
+# contract is the sentence, asserted with stderr_contains (as gate-pack-task-empty does).
+
+[fixture.files]
+"docs/question.md" = "## Question\n\nWhich way?\n\n## Options\n\n- (a) left\n- (b) right\n"
+"docs/pack.md" = "Gate material: findings A and B, against yardstick Y.\n"
+
+[run]
+tool = "model_routing/second_opinion"
+argv = [
+  "--question",
+  "docs/question.md",
+  "--gate",
+  "code-verify",
+  "--gate-pack",
+  "docs/pack.md",
+]
+
+[expected]
+exit = 2
+stdout = ""
+stderr_contains = ["--question takes the place of --gate-pack"]

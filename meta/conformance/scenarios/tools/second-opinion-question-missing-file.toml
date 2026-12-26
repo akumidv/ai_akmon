@@ -1,0 +1,17 @@
+id = "tools/second-opinion-question-missing-file"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:model_routing/second_opinion"]
+
+# A question file that cannot be read is refused before any carrier is chosen: one line on stderr,
+# exit 2, nothing started. The reason is spelled as Python spells the OSError for the missing-file
+# cause on both sides (the launch module's precedent), so the whole line is shared text.
+
+[run]
+tool = "model_routing/second_opinion"
+argv = ["--question", "docs/missing.md", "--session-provider", "codex"]
+
+[expected]
+exit = 2
+stdout = ""
+stderr = "second-opinion: could not read the question file 'docs/missing.md': [Errno 2] No such file or directory: 'docs/missing.md'\n"

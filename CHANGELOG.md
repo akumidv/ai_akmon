@@ -260,6 +260,17 @@ they bump the pin. Convention ([ADR 0001](https://github.com/akumidv/ai_akmon/bl
   always-loaded caps grew to hold the largest language profile: 752 lines and 46,900 bytes for a consumer.
   Check: a Rust project re-runs `akmon sync`; a project that pins the always-loaded caps in its own checks
   raises them.
+- **`second_opinion --question` sends a question to the reader without the author's choice (A97).**
+  `akmon tool model_routing/second_opinion --question <file>` takes the place of `--gate-pack`: the
+  question file — Markdown `## Question` / `## Options` (`- (letter) text`, two or more) / optional
+  `## Context`, the format of `tools/model_routing/blind_question.py` — is read, masked like a gate
+  pack and parsed; a file whose lines show the recommendation is refused (one line, exit 2, nothing
+  started). The reader gets the built prompt as it is — independent, judging the question on its
+  merits, answering with `ANSWER: (<letter>)` or `ANSWER: none` and `QUOTE: …` — and the tool reads
+  the answer back against the masked question, printing and filing it right after the result line:
+  `answer: (b)` with `quote: …`, `answer: none`, or `answer: unusable: <message>` (exit 1; the report
+  is written in all three cases). `--gate` may be left out and is then `question`; both CLIs. Check:
+  `akmon tool model_routing/second_opinion --question <file> --dry-run`.
 
 ### Changed
 - **Short rules from akmon's own practice.** The owner's session shows the whole text it asks to accept, and

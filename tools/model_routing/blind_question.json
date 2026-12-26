@@ -1,0 +1,23 @@
+{
+  "prompt": "You are an independent reader for an akmon question: judge the question on its own merits.\n\nQuestion:\n{{question}}\n\nOptions:\n{{options}}\n\nContext:\n{{context}}\n\nChoose exactly one option, or say that none fits. End your answer with exactly two lines:\nANSWER: (<letter>)\nor\nANSWER: none\nQUOTE: <words copied exactly from the material>\nCopy the quote from the question, an option or the context; leave it empty only when you answer none.",
+  "no_context": "(no context given)",
+  "recommendation_markers": [
+    "recommend",
+    "рекоменд"
+  ],
+  "errors": {
+    "question_missing": "the question file has no '## Question' section; add one holding the question text.",
+    "question_empty": "the '## Question' section is empty; write the question under it.",
+    "options_missing": "the question file has no '## Options' section; add one holding at least two '- (letter) text' lines.",
+    "options_too_few": "the '## Options' section holds {{count}} option(s), fewer than the two required; add at least two '- (letter) text' lines.",
+    "option_item": "the line {{number}} is not an option item; rewrite it as '- (letter) text' with one lower-case letter.",
+    "option_letter_repeated": "the letter ({{letter}}) is used by more than one option (line {{number}}); give every option its own letter.",
+    "duplicate_section": "the '{{section}}' heading appears more than once; keep a single section.",
+    "recommendation_shown": "the line {{number}} shows the recommendation (matched '{{marker}}'); remove or reword the line so the file carries none.",
+    "answer_missing": "the reader's answer carries no 'ANSWER:' line; it must end with 'ANSWER: (<letter>)' or 'ANSWER: none'.",
+    "answer_format": "the answer value '{{value}}' is neither 'none' nor '(letter)'; answer with 'ANSWER: (<letter>)' or 'ANSWER: none'.",
+    "answer_letter_unknown": "the answer letter ({{letter}}) is not one of the question's options ({{available}}); choose one of the listed letters.",
+    "quote_missing": "the answer chose option ({{letter}}) but its 'QUOTE:' line is empty; copy the words supporting the choice into QUOTE.",
+    "quote_not_in_material": "the answer's quote appears neither in the question, its options nor its context; copy the quote from the question, an option or the context."
+  }
+}

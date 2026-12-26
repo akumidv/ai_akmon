@@ -1,0 +1,31 @@
+id = "tools/second-opinion-question-dry-run"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:model_routing/second_opinion"]
+
+# A question travels to the reader without the author's choice: the --dry-run of an explicitly
+# chosen provider (--provider claude, so no carrier needs to be on PATH) with --question in place
+# of --gate-pack. The prompt is the built one — the reader is independent, judges the question on
+# its merits, answers with the two-line protocol — sent as it is, without the gate prompt around
+# it; the report names the default gate `question` (nothing is created). The success path that
+# shells out and reads the answer back is out of the hermetic corpus; the node tests cover it.
+
+[fixture.files]
+"docs/question.md" = "## Question\n\nWhich way?\n\n## Options\n\n- (a) left\n- (b) right\n"
+
+[run]
+tool = "model_routing/second_opinion"
+argv = [
+  "--question",
+  "docs/question.md",
+  "--session-provider",
+  "codex",
+  "--provider",
+  "claude",
+  "--dry-run",
+]
+
+[expected]
+exit = 0
+stderr = ""
+stdout = "claude -p --output-format text --model opus You are an independent reader for an akmon question: judge the question on its own merits.\n\nQuestion:\nWhich way?\n\nOptions:\n- (a) left\n- (b) right\n\nContext:\n(no context given)\n\nChoose exactly one option, or say that none fits. End your answer with exactly two lines:\nANSWER: (<letter>)\nor\nANSWER: none\nQUOTE: <words copied exactly from the material>\nCopy the quote from the question, an option or the context; leave it empty only when you answer none.\nreport: .claude/second-opinion/question-1.md\nprovider=claude priors=claude carrier=harness repo=worktree model=opus kind=pinned\nskipped claude: carrier absent\nskipped codex: self\nskipped qwen: carrier absent\nskipped opencode: carrier absent\nskipped pi: carrier absent\nenvironment: {{count}} variables withheld from the carrier\n"
