@@ -68,6 +68,9 @@ choice inside the spec is taken and listed in the report; a choice outside it st
 **Two stages run in parallel** when their owned paths are disjoint and each holds its own worktree
 and lease. The roll-up (B3) shows an overlap before it becomes a conflict.
 
+**Several lines at once** — an orchestrator, a head for each task, implementers on any harness — are described in
+[parallel-lines](parallel-lines.md), a draft on trial.
+
 ## The trunk
 
 The track's acceptance condition at its coarsest scale, met by the first athloses of B1, B2 and B3
