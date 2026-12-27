@@ -1,0 +1,74 @@
+id = "tools/spec-verify-no-runner"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:spec"]
+
+# R16.3: the same fixture with no `[test].runner`: the athlos has scenarios to run and the record names no
+# runner, so `verify` prints the one error line naming the key and the record's path and exits 2, having run
+# nothing. Both implementations print the same line.
+
+[fixture]
+attach = "none"
+git = false
+
+[fixture.files]
+"_aitna/.akmon.toml" = """
+[test]
+"""
+"runner.sh" = """
+#!/bin/sh
+echo "running $1"
+case "$1" in
+  *test_a) exit 0 ;;
+  *) echo "failure detail"; exit 1 ;;
+esac
+"""
+"docs/specs/x.spec.md" = """
+# Specification — a fixture
+
+> **Stage: accepted.** Design: none.
+
+### R1-rule-1 — One · ADDED (ADR 0034/D17) · A9.1
+
+The check SHALL verify.
+
+- **R1.1 — pass.** Test: `unit tests/test_x.py::test_a`.
+
+| Athlos | Requirements |
+|---|---|
+| A9.1 the demo | R1 |
+"""
+"tests/test_x.py" = "def test_a():\n    pass\n"
+"_aitna/.ergon/A9-demo/PLAN.md" = """
+---
+id: A9
+name: demo
+title: demo
+tasks: A9
+---
+# Plan
+
+## Athlos
+
+- A9.1 · the demo · tasks A9 · result: done
+"""
+"_aitna/.ergon/A9-demo/1/ATHLOS.md" = """
+---
+id: A9
+name: demo
+next: x
+---
+
+## Steps
+
+- [x] R1.1
+"""
+
+[run]
+tool = "spec"
+argv = ["verify", "A9.1", "--root", "."]
+
+[expected]
+exit = 2
+stderr = ""
+stdout = "error: the athlos has scenarios to run and the record names no [test].runner: name the project's test runner in _aitna/.akmon.toml, such as \"uv run pytest\"\n"

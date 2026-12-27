@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * The specification check: `akmon tool spec check`, the steps of an athlos (`spec show <athlos>`), its landing
+ * The specification check: `akmon tool spec check`, the steps of an athlos (`spec show <athlos>`), their run
+ * through the project's runner (`spec verify <athlos>`), its landing
  * (`spec land`), a requirement's rename (`spec rename`) and the way back from a test (`spec show --test`) — the JavaScript twin of `tools/spec.py` (A89.1,
  * ADR 0020 D01). The Python module is the spec: the same findings in the same order, the same stdout
  * lines and exit codes; its docstring carries the full account of the rules. The texts are the shared
@@ -16,6 +17,7 @@
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import { posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -24,7 +26,18 @@ import { Finding, exitCode, printFindings, readFindingsData } from "../common/fi
 import { DataFileError, fill } from "../common/jsondata.mjs";
 import { aitnaRoot, ergonRoot, resolveProjectRoot } from "../common/project_root.mjs";
 import { RecordError } from "../common/record.mjs";
-import { exceptionClassName, isDir, isFile, pyInt, pyPath, pyRepr, pyStrip, readText } from "../common/pyvalue.mjs";
+import {
+  exceptionClassName,
+  isDir,
+  isFile,
+  pyInt,
+  pyPath,
+  pyRepr,
+  pyStrip,
+  readText,
+  universalNewlines,
+} from "../common/pyvalue.mjs";
+import { shlexJoin, shlexSplit } from "../common/shlex.mjs";
 import { codePointCompare } from "../common/sort.mjs";
 import {
   CLOSED_DIR_NAME,
@@ -59,6 +72,7 @@ import {
   parseSpec,
   pathParts,
   readConfig,
+  recordPath,
   relativeTo,
   requirementToken,
   resolveName,
@@ -80,6 +94,7 @@ export {
   markerIsValid,
   parseAthlosGroups,
   parseSpec,
+  recordPath,
   scenarioAthloses,
   scenarioId,
   specFiles,
@@ -1838,6 +1853,372 @@ export function showLines(states, athlos, texts, heading = "") {
     counts[name] = states.filter((item) => item.state === label).length;
   }
   lines.push(fill(showTexts.summary, { athlos, ...counts }));
+  return lines;
+}
+
+// --------------------------------------------------------------------------------------
+// verify: the unit tests of an athlos's scenarios, run through the project's runner
+// --------------------------------------------------------------------------------------
+
+/**
+ * One step of an athlos as `verify` reports it: its label, its state and, when there is one, why.
+ *
+ * `requirement` is the line of the requirement its scenario belongs to, as `StepState` carries it; `checked`
+ * says whether the step is checked, which decides whether a `fail` changes the exit. `command` and `output`
+ * are the runner's command (`shlex.join`) and its captured output, shown under a `fail`.
+ * @typedef {{readonly step: string, readonly state: string, readonly reason: string, readonly requirement: string, readonly checked: boolean, readonly command: string, readonly output: string}} VerifyState
+ */
+
+/**
+ * The answer of one run, shaped after `subprocess.CompletedProcess`: the exit status, the signal that ended
+ * it, the symbolic errno of a start failure (`"ENOENT"`, `"EACCES"`, `"ETIMEDOUT"`) and the merged output.
+ * @typedef {{status: number | null, signal: string | null, errorCode: string | null, output: string}} RunResult
+ */
+
+/**
+ * The seconds the outer `spawnSync` waits beyond a run's limit for the wrapper below to end.
+ */
+const _GROUP_RUN_MARGIN_S = 30;
+
+/**
+ * The wrapper a run goes through on POSIX, run by `process.execPath -e`: `spawnSync` cannot start a process
+ * group, so the wrapper starts the runner detached, in a group of its own, and kills that whole group when the
+ * runner ends, its limit passes or the terminal interrupts (Ctrl-C does not reach a detached group), then
+ * writes the outcome — the status, the signal, a start error's code or `ETIMEDOUT` — to the file it is given.
+ * Arguments: the outcome file, the limit in milliseconds, the runner's argv.
+ * A child that left the group on its own (`setsid`, a daemon) is out of reach of a group kill; on Windows there
+ * is no group and only the runner is killed (`_subprocessRun`).
+ */
+const _GROUP_RUN = `
+const { spawn } = require("node:child_process");
+const fs = require("node:fs");
+const [outcomeFile, limit, program, ...args] = process.argv.slice(1);
+let timedOut = false;
+const killGroup = (pid) => { try { process.kill(-pid, "SIGKILL"); } catch {} };
+const report = (outcome) => { fs.writeFileSync(outcomeFile, JSON.stringify(outcome)); process.exit(0); };
+const child = spawn(program, args, { detached: true, stdio: ["ignore", 1, 2] });
+child.on("error", (error) => report({ status: null, signal: null, errorCode: error.code ?? "EIO" }));
+const timer = setTimeout(() => { timedOut = true; killGroup(child.pid); }, Number(limit));
+for (const name of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+  process.on(name, () => { killGroup(child.pid); process.exit(1); });
+}
+child.on("exit", (status, signal) => {
+  clearTimeout(timer);
+  killGroup(child.pid);
+  report(timedOut ? { status: null, signal: "SIGKILL", errorCode: "ETIMEDOUT" } : { status, signal, errorCode: null });
+});
+`;
+
+/**
+ * One scenario's run through the project's runner; the default `run` of `verify`. stdout and stderr go to
+ * one file in the order written (Python's `stderr=STDOUT`), read as Python reads it: UTF-8 with each bad
+ * byte replaced, then universal newlines.
+ * @param {readonly string[]} argv
+ * @param {string} cwd
+ * @param {number} timeoutS
+ * @returns {RunResult}
+ */
+function _subprocessRun(argv, cwd, timeoutS) {
+  const folder = fs.mkdtempSync(pyPath(os.tmpdir(), "akmon-spec-verify-"));
+  const file = pyPath(folder, "output.log");
+  const outcomeFile = pyPath(folder, "outcome.json");
+  const handle = fs.openSync(file, "w+");
+  try {
+    const done =
+      process.platform === "win32"
+        ? spawnSync(/** @type {string} */ (argv[0]), argv.slice(1), {
+            cwd,
+            stdio: ["ignore", handle, handle],
+            timeout: timeoutS * 1000,
+            killSignal: "SIGKILL",
+          })
+        : spawnSync(process.execPath, ["-e", _GROUP_RUN, outcomeFile, String(timeoutS * 1000), ...argv], {
+            cwd,
+            stdio: ["ignore", handle, handle],
+            timeout: (timeoutS + _GROUP_RUN_MARGIN_S) * 1000,
+            killSignal: "SIGKILL",
+          });
+    const output = universalNewlines(
+      /** @type {TextDecoder} */ (new TextDecoder("utf-8", { ignoreBOM: true })).decode(fs.readFileSync(file)),
+    );
+    if (process.platform !== "win32" && fs.existsSync(outcomeFile)) {
+      const outcome = /** @type {{status: number | null, signal: string | null, errorCode: string | null}} */ (
+        JSON.parse(fs.readFileSync(outcomeFile, "utf8"))
+      );
+      return { ...outcome, output };
+    }
+    const error = /** @type {{code?: unknown}} */ (done.error);
+    return {
+      status: done.status,
+      signal: done.signal,
+      errorCode: typeof error?.code === "string" ? error.code : null,
+      output,
+    };
+  } finally {
+    fs.closeSync(handle);
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+/**
+ * A `unit` reference's target as an argument to the runner: the path from the project root, `::` chain kept.
+ * A bare file name is joined with `[test] root` the way `_resolveReference` joins it.
+ * @param {Reference} reference
+ * @param {string} projectRoot
+ * @param {string} testRoot
+ * @returns {string}
+ */
+function _runTarget(reference, projectRoot, testRoot) {
+  const cut = reference.target.indexOf("::");
+  const pathText = cut < 0 ? reference.target : reference.target.slice(0, cut);
+  const chain = cut < 0 ? "" : reference.target.slice(cut);
+  const path = _resolveReference(pathText, projectRoot, testRoot);
+  return `${displayPath(path, projectRoot)}${chain}`;
+}
+
+/**
+ * Why a scenario no `unit` test runs: one clause per reference kind, joined by `"; "`.
+ * @param {Run} run
+ * @param {Scenario} scenario
+ * @returns {string}
+ */
+function _notRunReason(run, scenario) {
+  const reasons = run.report.texts.verify.reasons;
+  /** @type {string[]} */
+  const clauses = [];
+  for (const reference of scenario.references) {
+    if (reference.kind === "live") {
+      const identifier = reference.target === "" ? PLACEHOLDER_ID : reference.target;
+      if (MEASUREMENT_ID.test(identifier) && _hasMeasurement(run.measurements, identifier)) {
+        clauses.push(fill(reasons.live_measured, { id: identifier }));
+      } else {
+        clauses.push(fill(reasons.live_missing, { id: identifier, measurements: run.measurementsFile }));
+      }
+    } else if (reference.kind === "conf") {
+      clauses.push(reasons.conf);
+    } else if (reference.kind === "twin") {
+      clauses.push(reasons.twin);
+    }
+  }
+  return clauses.join("; ");
+}
+
+/**
+ * One `VerifyState`, its command and output empty until a run fills them.
+ * @param {string} step
+ * @param {string} state
+ * @param {string} reason
+ * @param {string} requirement
+ * @param {boolean} checked
+ * @returns {VerifyState}
+ */
+function _vstate(step, state, reason, requirement, checked) {
+  return { step, state, reason, requirement, checked, command: "", output: "" };
+}
+
+/**
+ * The state and the `unit` targets of a step whose scenario is resolved: `not run` when the scenario has no
+ * `unit` reference, `missing` or `open` when the test is not there, and the targets when it reaches the runner.
+ * @param {Run} run
+ * @param {Spec} spec
+ * @param {Scenario} scenario
+ * @param {Step} step
+ * @param {string} label
+ * @returns {[VerifyState, string[] | null]}
+ */
+function _verifyRun(run, spec, scenario, step, label) {
+  const showTexts = run.report.texts.show;
+  const states = run.report.texts.verify.state;
+  const number = _requirementNumber(step.scenario);
+  const requirement = spec.requirements.find((item) => item.number === number);
+  const heading = requirement ? _titleLine(showTexts, requirementToken(requirement), requirement.title) : "";
+  const units = scenario.references.filter((reference) => reference.kind === "unit");
+  if (units.length === 0) {
+    const reason = _notRunReason(run, scenario) || showTexts.reasons.no_test;
+    return [_vstate(label, states.not_run, reason, heading, step.checked), null];
+  }
+  const problem = _scenarioProblem(run, spec, scenario);
+  if (problem !== "") {
+    return [_vstate(label, step.checked ? states.missing : states.open, problem, heading, step.checked), null];
+  }
+  const targets = units.map((reference) => _runTarget(reference, run.root, run.config.testRoot));
+  return [_vstate(label, states.pass, "", heading, step.checked), targets];
+}
+
+/**
+ * The state of one step, and the `unit` targets to hand the runner when its scenario reaches one.
+ * @param {Run} run
+ * @param {AthlosSteps} steps
+ * @param {Step} step
+ * @param {readonly Spec[]} tagging
+ * @param {ReadonlyMap<string, ReadonlyMap<string, Scenario>>} belonging
+ * @returns {[VerifyState, string[] | null]}
+ */
+function _verifyStep(run, steps, step, tagging, belonging) {
+  const showTexts = run.report.texts.show;
+  const states = run.report.texts.verify.state;
+  if (!step.scenario) {
+    return [_vstate(step.text, states.not_run, run.report.texts.verify.reasons.free_text, "", step.checked), null];
+  }
+  const named = step.name ? `${step.scenario}-${step.name}` : step.scenario;
+  const label = step.spec ? `${step.spec}#${named}` : named;
+  const { matches, ambiguous } = _stepMatches(step, steps.athlos, tagging, belonging);
+  if (ambiguous) {
+    const choices = _choices(step, tagging);
+    const reason = fill(showTexts.reasons.ambiguous, { athlos: steps.athlos, choices });
+    return [_vstate(label, states.not_run, reason, "", step.checked), null];
+  }
+  if (matches.length !== 1) {
+    const reason = fill(showTexts.reasons.no_scenario, { athlos: steps.athlos });
+    return [_vstate(label, states.not_run, reason, "", step.checked), null];
+  }
+  const spec = matches[0];
+  const scenario = /** @type {Scenario} */ (
+    /** @type {ReadonlyMap<string, Scenario>} */ (belonging.get(_pairKey(spec.path, steps.athlos))).get(step.scenario)
+  );
+  return _verifyRun(run, spec, scenario, step, label);
+}
+
+/**
+ * One scenario's run: `[state, reason, command, output]`, its timeout and start failure named.
+ * @param {(argv: readonly string[], cwd: string, timeoutS: number) => RunResult} run
+ * @param {string[]} argv
+ * @param {string} root
+ * @param {Record<string, any>} verifyTexts
+ * @returns {[string, string, string, string]}
+ */
+function _runOne(run, argv, root, verifyTexts) {
+  const command = shlexJoin(argv);
+  const done = run(argv, root, verifyTexts.timeout_s);
+  if (done.errorCode === "ETIMEDOUT") {
+    const reason = fill(verifyTexts.reasons.timed_out, { timeout: String(verifyTexts.timeout_s) });
+    return [verifyTexts.state.fail, reason, command, ""];
+  }
+  if (done.errorCode !== null) {
+    const reason = fill(verifyTexts.reasons.no_program, { program: argv[0] ?? "", code: done.errorCode });
+    return [verifyTexts.state.fail, reason, command, ""];
+  }
+  if (done.status === 0) {
+    return [verifyTexts.state.pass, "", command, ""];
+  }
+  if (done.signal !== null) {
+    const reason = fill(verifyTexts.reasons.killed, {
+      signal: String(os.constants.signals[/** @type {keyof typeof os.constants.signals} */ (done.signal)]),
+    });
+    return [verifyTexts.state.fail, reason, command, done.output];
+  }
+  return [verifyTexts.state.fail, "", command, done.output];
+}
+
+/**
+ * The last `count` lines of `output`, trailing blank lines dropped.
+ * @param {string} output
+ * @param {number} count
+ * @returns {string[]}
+ */
+function _tail(output, count) {
+  const lines = output.split("\n");
+  while (lines.length > 0 && (lines.at(-1) ?? "").trim() === "") {
+    lines.pop();
+  }
+  return count === 0 ? [] : lines.slice(-count);
+}
+
+/**
+ * The state of every step of `athlos`, its `unit` tests run through the project's runner (design §5.2).
+ *
+ * `[test].runner` of the record, split with `shlexSplit`, carries each scenario's `unit` targets as
+ * arguments; one run per scenario in the project root, a run over `verify.timeout_s` is killed and fails.
+ * @param {string} projectRoot
+ * @param {SpecTexts} texts
+ * @param {string} athlos
+ * @param {{run?: (argv: readonly string[], cwd: string, timeoutS: number) => RunResult}} [options]
+ * @returns {VerifyState[]}
+ * @throws {RecordError} the project's record does not parse
+ * @throws {SpecError} the record's values are unusable, no open athlos has these steps, or the athlos has a
+ *   scenario to run and the record names no `[test].runner` or one that cannot be read
+ */
+export function verify(projectRoot, texts, athlos, { run = _subprocessRun } = {}) {
+  const { run: loaded, steps } = _showRun(projectRoot, texts, athlos, { plans: readPlans });
+  const verifyTexts = texts.verify;
+  const tagging = loaded.specs.filter((spec) => taggedAthloses(spec).has(athlos));
+  const belonging = _belonging(loaded);
+  /** @type {VerifyState[]} */
+  const states = [];
+  /** @type {Array<[number, string[]]>} */
+  const plans = [];
+  for (const step of steps.steps) {
+    const [state, targets] = _verifyStep(loaded, steps, step, tagging, belonging);
+    if (targets !== null) {
+      plans.push([states.length, targets]);
+    }
+    states.push(state);
+  }
+  const record = displayPath(recordPath(projectRoot), projectRoot);
+  /** @type {string[]} */
+  const words = [];
+  if (plans.length > 0) {
+    // the runner is read once, before any run, and only when a scenario reaches one
+    try {
+      words.push(...shlexSplit(loaded.config.runner));
+    } catch (exc) {
+      throw new SpecError(
+        fill(texts.errors.runner_unparsable, {
+          record,
+          runner: loaded.config.runner,
+          why: /** @type {Error} */ (exc).message,
+        }),
+      );
+    }
+    if (words.length === 0) {
+      // a runner of no words is no runner
+      throw new SpecError(fill(texts.errors.verify_no_runner, { record }));
+    }
+  }
+  for (const [position, targets] of plans) {
+    const [state, reason, command, output] = _runOne(run, [...words, ...targets], loaded.root, verifyTexts);
+    states[position] = { ...states[position], state, reason, command, output };
+  }
+  return states;
+}
+
+/**
+ * The lines `verify` prints: the athlos's heading, the steps, a `fail`'s command and output tail, the summary.
+ *
+ * Each requirement's line stands before its first step, and again wherever the requirement changes, as
+ * `showLines` prints it.
+ * @param {readonly VerifyState[]} states
+ * @param {string} athlos
+ * @param {SpecTexts} texts
+ * @param {string} [heading]
+ * @returns {string[]}
+ */
+export function verifyLines(states, athlos, texts, heading = "") {
+  const verifyTexts = texts.verify;
+  const lines = heading ? [heading] : [];
+  let shown = "";
+  for (const item of states) {
+    if (item.requirement !== "" && item.requirement !== shown) {
+      lines.push(item.requirement);
+      shown = item.requirement;
+    }
+    lines.push(
+      fill(item.reason !== "" ? verifyTexts.line_reason : verifyTexts.line, {
+        step: item.step,
+        state: item.state,
+        reason: item.reason,
+      }),
+    );
+    if (item.state === verifyTexts.state.fail && item.command !== "") {
+      lines.push(...[item.command, ..._tail(item.output, verifyTexts.tail_lines)].map((line) => `    ${line}`));
+    }
+  }
+  /** @type {Record<string, number>} */
+  const counts = {};
+  for (const [name, label] of Object.entries(verifyTexts.state)) {
+    counts[name] = states.filter((item) => item.state === label).length;
+  }
+  lines.push(fill(verifyTexts.summary, { athlos, ...counts }));
   return lines;
 }
 
@@ -4005,6 +4386,7 @@ commands:
   check [--strict] [--base [REF]] [--target BRANCH]  Check every specification the record names.
   show ATHLOS       Show where each step of an athlos stands.
   show --test FILE::NAME  Show the scenario a test serves and its intent.
+  verify ATHLOS     Run the unit tests of an athlos's scenarios through the project's runner and report each step.
   land ATHLOS [--apply]  Preview, or write, the landing of an athlos's requirements.
   pack ATHLOS [--target BRANCH]  Read what the review of an athlos's job branch needs, and fail what is not ready.
   rename SPEC#R<N> NAME [--apply]  Preview, or write, a requirement's new name at its heading, its citations and its steps.
@@ -4034,9 +4416,9 @@ function _usageError(positionals, values) {
     return { error: "the following arguments are required: command", prog: PROG };
   }
   const command = positionals[0];
-  if (!["check", "show", "land", "pack", "rename"].includes(command)) {
+  if (!["check", "show", "verify", "land", "pack", "rename"].includes(command)) {
     return {
-      error: `argument command: invalid choice: ${pyRepr(command)} (choose from 'check', 'show', 'land', 'pack', 'rename')`,
+      error: `argument command: invalid choice: ${pyRepr(command)} (choose from 'check', 'show', 'verify', 'land', 'pack', 'rename')`,
       prog: PROG,
     };
   }
@@ -4062,7 +4444,7 @@ function _subjectError(command, given, test) {
   if (command === "rename" && given < 2) {
     return `the following arguments are required: ${given === 0 ? "requirement, name" : "name"}`;
   }
-  return (command === "land" || command === "pack") && given === 0
+  return (command === "land" || command === "pack" || command === "verify") && given === 0
     ? "the following arguments are required: athlos"
     : "";
 }
@@ -4090,7 +4472,10 @@ function _wantedPositionals(command, values) {
   if (command === "rename") {
     return 3;
   }
-  return command === "check" || (command === "show" && values.test !== undefined) ? 1 : 2;
+  if (command === "check" || (command === "show" && values.test !== undefined)) {
+    return 1;
+  }
+  return 2; // show ATHLOS, verify ATHLOS, land ATHLOS, pack ATHLOS
 }
 
 /**
@@ -4216,9 +4601,20 @@ function _runCheck(root, texts, options) {
   return exitCode(found, { strict: options.strict });
 }
 
+/** The verb of each command, as Python's `_COMMANDS` maps it; an unknown command is the parser's, not here. */
+const _COMMANDS = /** @type {Record<string, (root: string, texts: SpecTexts, options: Options) => number>} */ ({
+  check: _runCheck,
+  show: _runShow,
+  verify: _runVerify,
+  land: _runLand,
+  pack: _runPack,
+  rename: _runRename,
+});
+
 /**
  * CLI entry point: `check` exits by the findings contract, `show <athlos>` prints the steps of an athlos,
- * `show --test` the scenarios that name a test (1 when none does), `land` the landing; a failure to run exits 2.
+ * `show --test` the scenarios that name a test (1 when none does), `verify` the states of an athlos's steps
+ * (1 for a checked fail or missing), `land` the landing; a failure to run exits 2.
  * @param {string[]} [argv] the arguments (default: the process's)
  * @returns {number}
  */
@@ -4238,19 +4634,7 @@ export function main(argv = process.argv.slice(2)) {
     if (notice) {
       throw new SpecError(fill(texts.errors.root, { notice }));
     }
-    if (options.command === "land") {
-      return _runLand(root, texts, options);
-    }
-    if (options.command === "show") {
-      return _runShow(root, texts, options);
-    }
-    if (options.command === "pack") {
-      return _runPack(root, texts, options);
-    }
-    if (options.command === "rename") {
-      return _runRename(root, texts, options);
-    }
-    return _runCheck(root, texts, options);
+    return _COMMANDS[options.command](root, texts, options);
   } catch (exc) {
     return _refusal(exc, texts);
   }
@@ -4278,6 +4662,22 @@ function _runShow(root, texts, options) {
   }
   process.stdout.write(`${lines.join("\n")}\n`);
   return 0;
+}
+
+/**
+ * The `verify` command: the athlos's scenarios' unit tests run through the project's runner; 1 for a checked fail.
+ * @param {string} root
+ * @param {SpecTexts} texts
+ * @param {{athlos: string}} options
+ * @returns {number}
+ */
+function _runVerify(root, texts, options) {
+  const states = verify(root, texts, options.athlos);
+  process.stdout.write(
+    `${verifyLines(states, options.athlos, texts, showHeading(root, texts, options.athlos)).join("\n")}\n`,
+  );
+  const bad = new Set([texts.verify.state.fail, texts.verify.state.missing]);
+  return states.some((item) => item.checked && bad.has(item.state)) ? 1 : 0;
 }
 
 /**

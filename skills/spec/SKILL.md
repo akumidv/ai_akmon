@@ -31,7 +31,7 @@ spec show <athlos>` for where each step stands.
 ### verify
 
 Prove the named tests pass and the check is clean: [stage 4](../../pipelines/spec-flow.md#stage-4-verify), `akmon
-tool spec show <athlos>` and `akmon tool spec check`.
+tool spec verify <athlos>` and `akmon tool spec check`.
 
 ### land
 

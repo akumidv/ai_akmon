@@ -42,11 +42,15 @@ the JavaScript twin shares them. Stdlib-only; only ``land --apply`` writes, and 
     python3 tools/spec.py pack <athlos> [--root DIR] [--target BRANCH]
     python3 tools/spec.py show <athlos> [--root DIR]
     python3 tools/spec.py show --test <file>::<name> [--root DIR]
+    python3 tools/spec.py verify <athlos> [--root DIR]
     python3 tools/spec.py land <athlos> [--apply] [--root DIR]
     python3 tools/spec.py rename <spec>#R<n> <name> [--apply] [--root DIR]
 
 ``show`` prints where each step of an athlos stands, derived and never stored: ``done`` (checked, its test
 exists), ``failing`` (checked, its test is missing) or ``open`` (not checked); it does not run the tests.
+``verify`` runs them: each ``unit`` test of the scenarios an athlos's steps name, through the project's runner,
+``[test].runner`` of the record, one run per scenario, and prints each step's state — ``pass``, ``fail``,
+``missing``, ``open`` or ``not run``.
 ``land`` previews the resolution of the markers tagged with an athlos, merges and deletes the athlos's delta
 file, and with ``--apply`` writes it and prints the commit to make; it commits nothing. A requirement several
 athloses share keeps its marker until the last of them lands, and the steps of a removed requirement leave
@@ -60,12 +64,17 @@ from __future__ import annotations
 
 import argparse
 import ast
+import contextlib
+import errno
 import functools
 import os
 import posixpath
 import re
+import shlex
+import signal
 import subprocess
 import sys
+import tempfile
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -101,6 +110,7 @@ from spec_parse import (
     parse_requirement,
     parse_spec,
     read_config,
+    record_path,
     requirement_token,
     resolve_name,
     scenario_athloses,
@@ -1153,6 +1163,248 @@ def show_lines(states: Sequence[StepState], athlos: str, texts: Mapping, heading
         )
     counts = {name: sum(item.state == label for item in states) for name, label in show_texts["state"].items()}
     lines.append(jsondata.fill(show_texts["summary"], {"athlos": athlos, **counts}))
+    return lines
+
+
+# --------------------------------------------------------------------------------------
+# verify: the unit tests of an athlos's scenarios, run through the project's runner
+# --------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class VerifyState:
+    """One step of an athlos as ``verify`` reports it: its label, its state and, when there is one, why.
+
+    ``requirement`` is the line of the requirement its scenario belongs to, as ``StepState`` carries it;
+    ``checked`` says whether the step is checked, which decides whether a ``fail`` changes the exit. ``command``
+    and ``output`` are the runner's command (``shlex.join``) and its captured output, shown under a ``fail``.
+    """
+
+    step: str
+    state: str
+    reason: str = ""
+    requirement: str = ""
+    checked: bool = False
+    command: str = ""
+    output: str = ""
+
+
+def _kill_group(process: subprocess.Popen) -> None:
+    """Kill every process of the run's own group; nothing left is the usual case.
+
+    A process group is POSIX: on Windows only the runner itself is killed. A child that left the group on its own
+    (``setsid``, a daemon) is out of reach of a group kill.
+    """
+    if os.name != "posix":
+        process.kill()
+        return
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGKILL)
+
+
+def _subprocess_run(argv: Sequence[str], cwd: Path, timeout: int) -> subprocess.CompletedProcess[str]:
+    """One scenario's run through the project's runner; the default ``run`` of ``verify``.
+
+    The run starts in a process group of its own, and when it ends — by itself, by the time limit or by an
+    interrupt — the whole group is killed, so a test a wrapper (``uv run``, ``npx``) started never outlives it.
+    The output goes to one temporary file (stdout and stderr together), so a child that keeps the stream open
+    never blocks the read.
+
+    Raises:
+        subprocess.TimeoutExpired: the run passed ``timeout`` seconds; everything it started is killed first.
+        OSError: the runner could not start.
+    """
+    with tempfile.TemporaryFile() as output:
+        process = subprocess.Popen(
+            list(argv),
+            cwd=cwd,
+            stdout=output,
+            stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+            start_new_session=os.name == "posix",
+        )
+        try:
+            returncode = process.wait(timeout=timeout)
+        finally:
+            # An interrupt too: the terminal's Ctrl-C does not reach a group of its own.
+            _kill_group(process)
+            process.wait()
+        output.seek(0)
+        text = output.read().decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+    return subprocess.CompletedProcess(list(argv), returncode, stdout=text, stderr=None)
+
+
+def _run_target(reference: Reference, project_root: Path, test_root: str) -> str:
+    """A ``unit`` reference's target as an argument to the runner: the path from the project root, ``::`` chain kept.
+
+    A bare file name is joined with ``[test] root`` the way ``resolve_reference`` joins it.
+    """
+    path_text, separator, rest = reference.target.partition("::")
+    path = resolve_reference(path_text, project_root, test_root)
+    joined = path.relative_to(project_root).as_posix()
+    return f"{joined}{separator}{rest}" if separator else joined
+
+
+def _not_run_reason(run: _Run, scenario: Scenario) -> str:
+    """Why a scenario no ``unit`` test runs: one clause per reference kind, joined by ``"; "``."""
+    reasons = run.report.texts["verify"]["reasons"]
+    clauses: list[str] = []
+    for reference in scenario.references:
+        if reference.kind == "live":
+            identifier = reference.target or _PLACEHOLDER_ID
+            if _MEASUREMENT_ID.match(identifier) and _has_measurement(run.measurements, identifier):
+                clauses.append(jsondata.fill(reasons["live_measured"], {"id": identifier}))
+            else:
+                clauses.append(
+                    jsondata.fill(reasons["live_missing"], {"id": identifier, "measurements": run.measurements_file})
+                )
+        elif reference.kind == "conf":
+            clauses.append(reasons["conf"])
+        elif reference.kind == "twin":
+            clauses.append(reasons["twin"])
+    return "; ".join(clauses)
+
+
+def _verify_step(
+    run: _Run,
+    steps: AthlosSteps,
+    step: Step,
+    tagging: Sequence[Spec],
+    belonging: Mapping[tuple[str, str], Mapping[str, Scenario]],
+) -> tuple[VerifyState, list[str] | None]:
+    """The state of one step, and the ``unit`` targets to hand the runner when its scenario reaches one."""
+    show_texts = run.report.texts["show"]
+    verify_texts = run.report.texts["verify"]
+    states = verify_texts["state"]
+    if not step.scenario:
+        reason = verify_texts["reasons"]["free_text"]
+        return VerifyState(step.text, states["not_run"], reason, checked=step.checked), None
+    named = f"{step.scenario}-{step.name}" if step.name else step.scenario
+    label = f"{step.spec}#{named}" if step.spec else named
+    matches, ambiguous = _step_matches(step, steps.athlos, tagging, belonging)
+    if ambiguous:
+        choices = _choices(step, tagging)
+        reason = jsondata.fill(show_texts["reasons"]["ambiguous"], {"athlos": steps.athlos, "choices": choices})
+        return VerifyState(label, states["not_run"], reason, checked=step.checked), None
+    if len(matches) != 1:
+        reason = jsondata.fill(show_texts["reasons"]["no_scenario"], {"athlos": steps.athlos})
+        return VerifyState(label, states["not_run"], reason, checked=step.checked), None
+    spec = matches[0]
+    scenario = belonging[(spec.path, steps.athlos)][step.scenario]
+    number = _requirement_number(step.scenario)
+    requirement = next((item for item in spec.requirements if item.number == number), None)
+    heading = _title_line(show_texts, requirement_token(requirement), requirement.title) if requirement else ""
+    units = [reference for reference in scenario.references if reference.kind == "unit"]
+    if not units:
+        reason = _not_run_reason(run, scenario) or show_texts["reasons"]["no_test"]
+        return VerifyState(label, states["not_run"], reason, heading, step.checked), None
+    problem = _scenario_problem(run, spec, scenario)
+    if problem:
+        state = states["missing"] if step.checked else states["open"]
+        return VerifyState(label, state, problem, heading, step.checked), None
+    targets = [_run_target(reference, run.root, run.config.test_root) for reference in units]
+    return VerifyState(label, states["pass"], "", heading, step.checked), targets
+
+
+def _run_one(run: Callable, argv: list[str], root: Path, verify_texts: Mapping) -> tuple[str, str, str, str]:
+    """One scenario's run: ``(state, reason, command, output)``, its timeout and start failure named."""
+    command = shlex.join(argv)
+    try:
+        done = run(argv, root, verify_texts["timeout_s"])
+    except subprocess.TimeoutExpired:
+        reason = jsondata.fill(verify_texts["reasons"]["timed_out"], {"timeout": str(verify_texts["timeout_s"])})
+        return verify_texts["state"]["fail"], reason, command, ""
+    except OSError as exc:
+        reason = jsondata.fill(
+            verify_texts["reasons"]["no_program"],
+            {"program": argv[0] if argv else "", "code": errno.errorcode[exc.errno] if exc.errno else str(exc)},
+        )
+        return verify_texts["state"]["fail"], reason, command, ""
+    if done.returncode == 0:
+        return verify_texts["state"]["pass"], "", command, ""
+    if done.returncode < 0:
+        reason = jsondata.fill(verify_texts["reasons"]["killed"], {"signal": str(-done.returncode)})
+        return verify_texts["state"]["fail"], reason, command, done.stdout or ""
+    # stderr is merged into stdout (subprocess.STDOUT), so ``done.stderr`` is None and says nothing
+    return verify_texts["state"]["fail"], "", command, done.stdout or ""
+
+
+def _tail(output: str, count: int) -> list[str]:
+    """The last ``count`` lines of ``output``, trailing blank lines dropped."""
+    lines = output.split("\n")
+    while lines and not lines[-1].strip():
+        lines.pop()
+    return lines[-count:] if count else []
+
+
+def verify(project_root: Path, texts: Mapping, athlos: str, run: Callable = _subprocess_run) -> list[VerifyState]:
+    """The state of every step of ``athlos``, its ``unit`` tests run through the project's runner (design §5.2).
+
+    ``[test].runner`` of the record, split with ``shlex.split``, carries each scenario's ``unit`` targets as
+    arguments; one run per scenario in the project root, a run over ``verify.timeout_s`` is killed and fails.
+    A step that names no scenario, an ambiguous one, one whose scenario has no ``unit`` reference, one whose
+    test does not exist and a step whose scenario passes are ``not run``, ``missing``, ``open`` and ``pass``
+    respectively; only a checked ``fail`` or ``missing`` changes the exit.
+
+    Raises:
+        RecordError: the project's record does not parse.
+        SpecError: the record's values are unusable, no open athlos has these steps, or the athlos has a
+            scenario to run and the record names no ``[test].runner`` or one that cannot be read.
+    """
+    loaded, steps = _show_run(project_root, texts, athlos)
+    verify_texts = texts["verify"]
+    tagging = [spec for spec in loaded.specs if athlos in tagged_athloses(spec)]
+    belonging = _belonging(loaded)
+    states: list[VerifyState] = []
+    plans: list[tuple[int, list[str]]] = []
+    for step in steps.steps:
+        state, targets = _verify_step(loaded, steps, step, tagging, belonging)
+        if targets is not None:
+            plans.append((len(states), targets))
+        states.append(state)
+    record = display_path(record_path(project_root), project_root)
+    words: list[str] = []
+    if plans:  # the runner is read once, before any run, and only when a scenario reaches one
+        try:
+            words = shlex.split(loaded.config.runner)
+        except ValueError as exc:
+            raise SpecError(
+                jsondata.fill(
+                    texts["errors"]["runner_unparsable"],
+                    {"record": record, "runner": loaded.config.runner, "why": exc},
+                )
+            ) from exc
+        if not words:  # a runner of no words is no runner
+            raise SpecError(jsondata.fill(texts["errors"]["verify_no_runner"], {"record": record}))
+    for position, targets in plans:
+        state, reason, command, output = _run_one(run, [*words, *targets], loaded.root, verify_texts)
+        states[position] = replace(states[position], state=state, reason=reason, command=command, output=output)
+    return states
+
+
+def verify_lines(states: Sequence[VerifyState], athlos: str, texts: Mapping, heading: str = "") -> list[str]:
+    """The lines ``verify`` prints: the athlos's heading, the steps, a ``fail``'s command and output tail, the summary.
+
+    Each requirement's line stands before its first step, and again wherever the requirement changes, as
+    ``show_lines`` prints it.
+    """
+    verify_texts = texts["verify"]
+    lines = [heading] if heading else []
+    shown = ""
+    for item in states:
+        if item.requirement and item.requirement != shown:
+            lines.append(item.requirement)
+            shown = item.requirement
+        lines.append(
+            jsondata.fill(
+                verify_texts["line_reason" if item.reason else "line"],
+                {"step": item.step, "state": item.state, "reason": item.reason},
+            )
+        )
+        if item.state == verify_texts["state"]["fail"] and item.command:
+            lines.extend(f"    {line}" for line in [item.command, *_tail(item.output, verify_texts["tail_lines"])])
+    counts = {name: sum(item.state == label for item in states) for name, label in verify_texts["state"].items()}
+    lines.append(jsondata.fill(verify_texts["summary"], {"athlos": athlos, **counts}))
     return lines
 
 
@@ -2509,6 +2761,17 @@ def _run_show(args: argparse.Namespace, texts: Mapping) -> int:
     return 0
 
 
+def _run_verify(args: argparse.Namespace, texts: Mapping) -> int:
+    """``verify <athlos>`` runs the athlos's scenarios' unit tests and prints each step; 1 for a checked fail."""
+    root, notice = resolve_project_root(args.root)
+    if notice:
+        raise SpecError(jsondata.fill(texts["errors"]["root"], {"notice": notice}))
+    states = verify(root, texts, args.athlos)
+    print("\n".join(verify_lines(states, args.athlos, texts, show_heading(root, texts, args.athlos))))
+    bad = {texts["verify"]["state"]["fail"], texts["verify"]["state"]["missing"]}
+    return 1 if any(item.checked and item.state in bad for item in states) else 0
+
+
 def _run_land(args: argparse.Namespace, texts: Mapping) -> int:
     root, notice = resolve_project_root(args.root)
     if notice:
@@ -2573,6 +2836,13 @@ def _build_parser() -> argparse.ArgumentParser:
     subject.add_argument(
         "--test", metavar="FILE::NAME", help="The test, written from the project root as in a reference."
     )
+    verify_verb = commands.add_parser(
+        "verify",
+        parents=[common],
+        help="Run the unit tests of an athlos's scenarios through the project's runner and report each step.",
+        allow_abbrev=False,
+    )
+    verify_verb.add_argument("athlos", help="The athlos id, such as A89.6.")
     land_verb = commands.add_parser(
         "land",
         parents=[common],
@@ -2608,6 +2878,7 @@ def _build_parser() -> argparse.ArgumentParser:
 _COMMANDS: Mapping[str, Callable[[argparse.Namespace, Mapping], int]] = {
     "check": _run_check,
     "show": _run_show,
+    "verify": _run_verify,
     "land": _run_land,
     "pack": _run_pack,
     "rename": _run_rename,

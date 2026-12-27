@@ -144,14 +144,15 @@ class Spec:
 class SpecConfig:
     """What the record says the check needs.
 
-    The specification globs, the ``[test] root``, the ground rule and the default branch (``[git] default_branch``,
-    ``""`` when the record names none).
+    The specification globs, the ``[test] root``, the ground rule, the default branch (``[git] default_branch``,
+    ``""`` when the record names none) and the test runner (``[test].runner``, ``""`` when the record names none).
     """
 
     paths: tuple[str, ...]
     test_root: str
     require_ground: bool = True
     default_branch: str = ""
+    runner: str = ""
 
 
 # --------------------------------------------------------------------------------------
@@ -431,14 +432,19 @@ def tagged_athloses(spec: Spec) -> dict[str, int]:
 # --------------------------------------------------------------------------------------
 
 
+def record_path(project_root: Path) -> Path:
+    """The project's record, ``<dev root>/.akmon.toml``, which ``read_config`` reads."""
+    return aitna_root(project_root) / _RECORD_FILE
+
+
 def read_config(project_root: Path, texts: Mapping) -> SpecConfig:
-    """``[spec] paths``, ``require_ground``, ``[test] root`` and ``[git] default_branch``, read strictly.
+    """``[spec] paths``, ``require_ground``, ``[test] root`` and ``[test].runner``, ``[git] default_branch``: strictly.
 
     Raises:
         RecordError: the record does not parse.
         SpecError: a value has the wrong type.
     """
-    record = read_akmon_toml_strict(aitna_root(project_root) / _RECORD_FILE)
+    record = read_akmon_toml_strict(record_path(project_root))
     spec_table = record.get("spec", {})
     paths = spec_table.get("paths", texts["default_paths"]) if isinstance(spec_table, dict) else None
     if not isinstance(paths, list) or not all(isinstance(path, str) for path in paths):
@@ -447,6 +453,9 @@ def read_config(project_root: Path, texts: Mapping) -> SpecConfig:
     test_root = test_table.get("root", "") if isinstance(test_table, dict) else ""
     if not isinstance(test_root, str):
         raise SpecError(jsondata.fill(texts["errors"]["test_root"], {"value": repr(test_root)}))
+    runner = test_table.get("runner", "") if isinstance(test_table, dict) else ""
+    if not isinstance(runner, str):
+        raise SpecError(jsondata.fill(texts["errors"]["runner"], {"value": repr(runner)}))
     require_ground = spec_table.get("require_ground", True)
     if not isinstance(require_ground, bool):
         raise SpecError(jsondata.fill(texts["errors"]["require_ground"], {"value": repr(require_ground)}))
@@ -454,7 +463,7 @@ def read_config(project_root: Path, texts: Mapping) -> SpecConfig:
     default_branch = git_table.get("default_branch", "") if isinstance(git_table, dict) else None
     if not isinstance(default_branch, str):
         raise SpecError(jsondata.fill(texts["errors"]["default_branch"], {"value": repr(default_branch)}))
-    return SpecConfig(tuple(paths), test_root.strip("/"), require_ground, default_branch.strip())
+    return SpecConfig(tuple(paths), test_root.strip("/"), require_ground, default_branch.strip(), runner)
 
 
 def _unusable_glob(pattern: str) -> str:

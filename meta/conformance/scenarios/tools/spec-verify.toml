@@ -1,0 +1,91 @@
+id = "tools/spec-verify"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:spec"]
+
+# R16.1–R16.3: `verify A9.1` runs the `unit` tests of the athlos's scenarios through the record's runner —
+# one run per scenario — and prints each step's state: `pass` (R1.1), `fail` with the runner's command and
+# the tail of its output under it (R1.2), `open` for an unchecked step whose test is not written (R1.3),
+# `missing` with the check's reason for a checked step whose test is not there (R1.4), `not run` for a
+# `live` reference whose row exists (R1.5), a `conf` reference (R1.6) and a free-text step. The exit is 1:
+# a checked step fails and one is missing. Both implementations print the same lines.
+
+[fixture]
+attach = "none"
+git = false
+
+[fixture.files]
+"_aitna/.akmon.toml" = """
+[test]
+runner = "/bin/sh runner.sh"
+"""
+"runner.sh" = """
+#!/bin/sh
+echo "running $1"
+case "$1" in
+  *test_a) exit 0 ;;
+  *) echo "failure detail"; exit 1 ;;
+esac
+"""
+"docs/specs/x.spec.md" = """
+# Specification — a fixture
+
+> **Stage: accepted.** Design: none.
+
+### R1-rule-1 — One · ADDED (ADR 0034/D17) · A9.1
+
+The check SHALL verify.
+
+- **R1.1 — pass.** Test: `unit tests/test_x.py::test_a`.
+- **R1.2 — fail.** Test: `unit tests/test_x.py::test_b`.
+- **R1.3 — unbuilt.** Test: `unit tests/test_x.py::test_gone`.
+- **R1.4 — missing.** Test: `unit tests/test_x.py::test_gone`.
+- **R1.5 — measured.** Test: `live M1`.
+- **R1.6 — corpus.** Test: `conf conformance/c.toml`.
+
+| Athlos | Requirements |
+|---|---|
+| A9.1 the demo | R1 |
+"""
+"tests/test_x.py" = "def test_a():\n    pass\n\n\ndef test_b():\n    pass\n"
+"_aitna/MEASUREMENTS.md" = "- M1 · a probe on a named version · 2026-09 · probe\n"
+"conformance/c.toml" = "id = 1\n"
+"_aitna/.ergon/A9-demo/PLAN.md" = """
+---
+id: A9
+name: demo
+title: demo
+tasks: A9
+---
+# Plan
+
+## Athlos
+
+- A9.1 · the demo · tasks A9 · result: done
+"""
+"_aitna/.ergon/A9-demo/1/ATHLOS.md" = """
+---
+id: A9
+name: demo
+next: x
+---
+
+## Steps
+
+- [x] R1.1
+- [x] R1.2
+- [ ] R1.3
+- [x] R1.4
+- [ ] R1.5
+- [ ] R1.6
+- [ ] register the tool
+"""
+
+[run]
+tool = "spec"
+argv = ["verify", "A9.1", "--root", "."]
+
+[expected]
+exit = 1
+stderr = ""
+stdout = "A9.1-demo — the demo\nR1-rule-1 — One\nR1.1: pass\nR1.2: fail\n    /bin/sh runner.sh tests/test_x.py::test_b\n    running tests/test_x.py::test_b\n    failure detail\nR1.3: open — scenario R1.3 needs its test and unit tests/test_x.py::test_gone is missing: test_x.py does not define test_gone\nR1.4: missing — scenario R1.4 needs its test and unit tests/test_x.py::test_gone is missing: test_x.py does not define test_gone\nR1.5: not run — measured M1\nR1.6: not run — the conformance corpus runs it\nregister the tool: not run — the step names no scenario\nA9.1: 1 pass, 1 fail, 1 missing, 1 open, 3 not run\n"

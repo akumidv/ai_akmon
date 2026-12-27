@@ -287,7 +287,7 @@ behaviour it added that no scenario names — an out-of-scope finding for the or
 
 The specification holds no "green" state; neither does the plan (ADR 0029/D08). A scenario is **green** when its
 step is checked, its test exists and the project's test run passes it. The check verifies the first two; the
-runner owns the third. A scenario whose step is not checked is **exempt** from the existence check — that is how
+runner owns the third, and `spec verify <athlos>` hands it each scenario's `unit` tests (R16). A scenario whose step is not checked is **exempt** from the existence check — that is how
 an unbuilt requirement is allowed, without a marker to forget. The file-wide "specified, not green" header is
 replaced by the stage.
 
@@ -509,6 +509,8 @@ contract is the grammar and its check, which §4 and §7 give here.
 | **D-TASK-KEY-REF** | (a) the primary tracker's keys bare, another tracker's behind `<resource>:`; `:` becomes `_` in a name | ADR 0036/D01, §4.3 rule 7 |
 | **D-A89-REQ-ID-ADJUST** | (a) one token `<number>[.<sub>]-<name>`, the number first and whole, in the definition, steps, citations, branches and folders; the name checked in citations and steps, resolved by the longest known name; code, examples and archives out of scope; `spec rename`; branches matched by number | ADR 0023/D08, ADR 0028/D04, §4.3, §5.1 |
 | **D-A89-LAND-GROUND** | (a) landing keeps an `ADDED` requirement's ground as `· ground <decision>`; it is not a marker | ADR 0023/D08, §4, §6 |
+| **D-C254-SHAPE** | (a) `spec verify <athlos>` as built: only `unit` references run, through `[test].runner` with the test ids appended, one run per scenario, the run's whole process group stopped when it ends; `twin`, `conf` and `live` are `not run` with the reason (`live`: whether its row exists); an unwritten test is `open` on an unchecked step and `missing` on a checked one; a failing unchecked step is reported and does not change the exit; a limit of 900 s and a tail of 20 lines (data); a start failure names its errno code, a signal its number; exit 1 for a checked `fail` or `missing`, 2 for no runner or one that cannot be read | spec-notation.spec.md R16, §5.2 |
+| **D-C254-RUNNERS** | (a) one runner, `[test].runner`; a `unit` reference to a test it cannot run shows as `fail`; reopened when such references become more than the odd one (1 of 343 at the decision) | spec-notation.spec.md R16 |
 
 ## 11. Open
 
@@ -517,7 +519,7 @@ None.
 ## 12. Resume point
 
 **Written:** this design; the [specification](../../specs/work-orchestration/spec-notation.spec.md), with R10–R13 for §6.1–§6.4 and §7's
-additions; ADR 0023/D08 amended. **Built:** A89.1, the check, landed (R1–R5, grounds kept); A89.2, the carriers, landed (R6, R8.7); A89.3, the home, the delta file and the trace, landed (R7, R8.1–R8.7, R9); A89.4, the change between branches, landed (R8, R10–R14: `spec pack`, drift, the ground's stage, the ground kept at landing, the delta named by its athlos); A89.5, the short name, landed (R15: every heading `### R<n>-<name>`, the name unique in its specification and its delta files and checked in steps and citations, `spec rename`, `show` printing the token and then the title; akmon's 91 requirements named); every specification moved to `docs/specs/` (R7.2).
+additions; ADR 0023/D08 amended. **Built:** A89.1, the check, landed (R1–R5, grounds kept); A89.2, the carriers, landed (R6, R8.7); A89.3, the home, the delta file and the trace, landed (R7, R8.1–R8.7, R9); A89.4, the change between branches, landed (R8, R10–R14: `spec pack`, drift, the ground's stage, the ground kept at landing, the delta named by its athlos); A89.5, the short name, landed (R15: every heading `### R<n>-<name>`, the name unique in its specification and its delta files and checked in steps and citations, `spec rename`, `show` printing the token and then the title; akmon's 91 requirements named); A89.6, `spec verify`, landed (R16: each `unit` test of an athlos's scenarios run through `[test].runner`, one run per scenario, each step reported, the run's process group stopped when it ends); every specification moved to `docs/specs/` (R7.2).
 **Next:** none of A89; the branch and folder form `_aitna/<id>.<n>-<name>` is C233, another tracker's key is C237.
 
 **Exception, D-A89-LAND-BEFORE-R14 (a):** A89.2 and A89.3 are carried without `land`, because `land` keeps

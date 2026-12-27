@@ -328,6 +328,37 @@ an athlos alike, the token and then the title, and SHALL match by the number onl
 - **R15.7 — every requirement of akmon's specifications has its name.** GIVEN `docs/specs/**` · WHEN the check
   runs · THEN no requirement lacks a name. Test: `unit meta/tests/test_spec_check.py::test_akmon_requirements_named`.
 
+### R16-verify-runs-tests — `spec verify` runs the tests of an athlos's scenarios and reports each · ground D-A89-STATE (a), D-A89-CARRIER (a), D-C254-SHAPE (a) · A89.6
+
+`akmon tool spec verify <athlos>` SHALL run each `unit` test of the scenarios the athlos's steps name through the
+project's runner, `[test].runner` of the record, with the test's id appended, one run for each scenario, and SHALL
+print one line for each step with its state: `pass` or `fail` for a scenario it ran, the runner's command and the
+tail of its output under a failing one; `open` for an unchecked step whose test is not written; `missing` for a
+checked step whose test is not there; `not run` with the reason for a `twin`, `conf` or `live` reference and for a
+step that names no scenario, a `live` one naming whether its measurement row exists. It SHALL exit 1 when a checked
+step's scenario fails, is missing or its runner cannot start, and 0 otherwise; when a run ends, by itself or by its
+time limit, every process it started in its process group SHALL be stopped before the next run (design §5.2).
+
+- **R16.1 — each scenario is run and reported.** GIVEN an athlos `A9.1` with the checked steps `R2.1` and `R2.2`,
+  R2.1's `unit` test passing and R2.2's failing, and the record's runner · WHEN `spec verify A9.1` runs · THEN
+  R2.1's line says `pass`, R2.2's says `fail` with the runner's command and its output's tail under it, the
+  summary counts one of each, and the exit is 1. Test: `unit meta/tests/test_spec_verify.py::test_verify_runs_each_scenario`.
+- **R16.2 — what the runner does not run is named, not counted as failing.** GIVEN the steps `R2.3` unchecked with
+  its test not written, `R2.4` with a `live M1` reference whose row exists, `R2.5` with a `conf` reference and a
+  free-text step · WHEN `spec verify A9.1` runs · THEN R2.3 is `open`, R2.4 `not run` naming `M1` as measured, R2.5
+  `not run` naming the conformance corpus, the free-text step `not run`, nothing is handed to the runner for them,
+  and the exit is 0. Test: `unit meta/tests/test_spec_verify.py::test_verify_names_what_is_not_run`.
+- **R16.3 — a checked step without its test, or a runner that cannot start, fails.** GIVEN a checked step whose
+  test is missing, or a record whose runner names a program that is not there · WHEN `spec verify A9.1` runs ·
+  THEN the step is `missing` with the check's reason, or `fail` naming the runner, and the exit is 1; a record with
+  no `[test].runner` exits 2, its fix naming the key. Test: `unit meta/tests/test_spec_verify.py::test_verify_fails_without_test_or_runner`.
+- **R16.4 — the two implementations answer alike.** Test: `conf meta/conformance/scenarios/tools/spec-verify.toml`.
+- **R16.5 — a run leaves no process behind.** GIVEN a runner that starts a background child, then either hangs
+  past the time limit, exits at once or is interrupted (Ctrl-C) · WHEN the run ends · THEN the child is gone too, on
+  POSIX (Windows stops the runner only). Test: `unit meta/tests/test_spec_verify.py::test_verify_timeout_stops_the_whole_run`, `unit
+  meta/tests/test_spec_verify.py::test_verify_run_leaves_no_child`, `unit
+  meta/tests/test_spec_verify.py::test_verify_interrupt_stops_the_whole_run`.
+
 | Athlos | Requirements |
 |---|---|
 | A89.1 the check, shipped, with its twin and its registration | R1–R5 |
@@ -335,3 +366,4 @@ an athlos alike, the token and then the title, and SHALL match by the number onl
 | A89.3 the home, the delta file and the trace: the move to `docs/specs/`, the delta rules, the ground, `show --test` (after A89.1) | R7, R8.1–R8.6, R9 |
 | A89.4 the change between branches: `pack`, the landing order, the drift of landed tests, the ground's stage, the ground kept at landing, the delta named by its athlos (after A89.2) | R8.8, R10–R14 |
 | A89.5 the short name: in every heading, checked at every reference, printed by the tools; akmon's requirements named (after A89.2, A89.3) | R15 |
+| A89.6 `spec verify`: the tests of an athlos's scenarios run through the project's runner (after A89.5) | R16 |

@@ -40,6 +40,11 @@ they bump the pin. Convention ([ADR 0001](https://github.com/akumidv/ai_akmon/bl
   your ignore list.
 
 ### Added
+- **`akmon tool spec verify <athlos>` runs the tests of an athlos's scenarios (C254, A89.6).** Each `unit` test a
+  step's scenario names is run through the project's runner, `[test].runner` of the record, one run per scenario;
+  each step is reported `pass`, `fail` (the command and the tail of its output under it), `missing`, `open` or
+  `not run` (a `twin`, `conf` or `live` reference, with the reason; a free-text step). Exit 1 when a checked step
+  fails or misses its test, 2 when the record names no runner or one that cannot be read. Both CLIs answer alike.
 - **A brief can be handed to another live session (A85.3, [ADR-0034/D22](https://github.com/akumidv/ai_akmon/blob/main/docs/adr/0034-work-orchestration.md)).**
   `akmon tool model_routing/route` (both CLIs) sends one line naming the brief to a peer the developer enrolled
   (`enroll`, or `open`, which starts the session first) and takes its answer as a report file: `send`, `status`,

@@ -6,7 +6,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -2082,3 +2082,375 @@ test("rename_refuses", () => {
     );
   }
 });
+
+// verify (A89.6, R16.1–R16.3) ----------------------------------------------------------------
+
+const PASS_BODY = `### R1-rule-1 — One · ADDED (D-X (a)) · A9.1
+
+The tool SHALL run.
+
+- **R1.1 — pass.** Test: \`unit tests/test_x.py::test_a\`.
+`;
+const BOTH_BODY = `### R1-rule-1 — One · ADDED (D-X (a)) · A9.1
+
+The tool SHALL run.
+
+- **R1.1 — pass.** Test: \`unit tests/test_x.py::test_a\`.
+- **R1.2 — fail.** Test: \`unit tests/test_x.py::test_b\`.
+`;
+const TWO_TESTS = "def test_a():\n    pass\n\n\ndef test_b():\n    pass\n";
+// the runner: a `node` script that exits 0 for a target ending `test_a`, 1 for any other, printing a few lines
+const RUNNER_MJS = `const target = process.argv[2] ?? "";
+console.log("running", target);
+console.log("a detail line");
+process.exit(target.endsWith("test_a") ? 0 : 1);
+`;
+
+/**
+ * A project with the ergon `A9-demo` and a record whose `[test].runner` is the real runner script.
+ * @param {{body: string, steps: string[], runner?: string | null, files?: Record<string, string>, specs?: Record<string, string>}} options
+ * @returns {string}
+ */
+function verifyProject({ body, steps, runner = "default", files = {}, specs }) {
+  const root = tempDir("akmon-spec-verify-");
+  write(root, RECORD, "");
+  for (const [name, text] of Object.entries(specs ?? { "a.spec.md": specText(body) })) {
+    write(root, `docs/specs/${name}`, text);
+  }
+  const ergon = "_aitna/.ergon/A9-demo";
+  write(root, `${ergon}/PLAN.md`, planText(["A9.1"]));
+  write(root, `${ergon}/1/ATHLOS.md`, athlosText(steps));
+  let record = "[test]\n";
+  if (runner === "default") {
+    write(root, "runner.mjs", RUNNER_MJS);
+    record += `runner = "node ${path.join(root, "runner.mjs")}"\n`;
+  } else if (runner !== null) {
+    record += `runner = ${runner}\n`;
+  }
+  write(root, RECORD, record);
+  for (const [name, text] of Object.entries(files)) {
+    write(root, name, text);
+  }
+  return root;
+}
+
+/**
+ * A runner that counts what was handed to it and answers alike; nothing of the project runs.
+ * @param {number} [returncode]
+ */
+function fakeRunner(returncode = 0) {
+  /** @type {string[][]} */
+  const calls = [];
+  /** @type {(argv: readonly string[]) => import("./spec.mjs").RunResult} */
+  const run = (argv) => {
+    calls.push([...argv]);
+    return { status: returncode, signal: null, errorCode: null, output: "out line" };
+  };
+  return { calls, run };
+}
+
+test("verify_runs_each_scenario", () => {
+  const root = verifyProject({
+    body: BOTH_BODY,
+    steps: ["- [x] R1.1", "- [x] R1.2"],
+    files: { [TEST_FILE]: TWO_TESTS },
+  });
+  const states = tool.verify(root, TEXTS, "A9.1");
+  assert.deepEqual(
+    states.map((item) => item.state),
+    ["pass", "fail"],
+  );
+  const lines = tool.verifyLines(states, "A9.1", TEXTS, "A9.1-demo — the demo");
+  assert.equal(lines[0], "A9.1-demo — the demo");
+  assert.ok(lines.includes("R1-rule-1 — One"));
+  assert.equal(lines.at(-1), "A9.1: 1 pass, 1 fail, 0 missing, 0 open, 0 not run");
+  const failed = lines.find((line) => line.startsWith("R1.2:")) ?? "";
+  assert.ok(failed.endsWith("fail"));
+  const after = lines.slice(lines.indexOf(failed) + 1);
+  assert.ok(after[0].startsWith("    node "));
+  assert.ok(after[0].includes("tests/test_x.py::test_b"));
+  assert.ok(after.some((line) => line.includes("running tests/test_x.py::test_b")));
+  assert.equal(run(["verify", "A9.1", "--root", root]).code, 1);
+});
+
+test("verify_names_what_is_not_run", () => {
+  const body = `### R1-rule-1 — One · ADDED (D-X (a)) · A9.1
+
+The tool SHALL run.
+
+- **R1.3 — unbuilt.** Test: \`unit tests/test_x.py::test_gone\`.
+- **R1.4 — measured.** Test: \`live M1\`.
+- **R1.5 — corpus.** Test: \`conf conformance/c.toml\`.
+`;
+  const root = verifyProject({
+    body,
+    steps: ["- [ ] R1.3", "- [ ] R1.4", "- [ ] R1.5", "- [ ] write the README"],
+    files: {
+      [TEST_FILE]: "def test_a():\n    pass\n",
+      [MEASUREMENTS]: "- M1 · a probe on a named version · 2026-09 · probe\n",
+      "conformance/c.toml": "id = 1\n",
+    },
+  });
+  const fake = fakeRunner();
+  const states = tool.verify(root, TEXTS, "A9.1", { run: fake.run });
+  assert.deepEqual(
+    states.map((item) => item.state),
+    ["open", "not run", "not run", "not run"],
+  );
+  assert.equal(states[1].reason, "measured M1");
+  assert.equal(states[2].reason, "the conformance corpus runs it");
+  assert.equal(states[3].reason, "the step names no scenario");
+  assert.deepEqual(fake.calls, []); // nothing is handed to the runner for them
+  assert.equal(run(["verify", "A9.1", "--root", root]).code, 0);
+});
+
+test("verify_fails_without_test_or_runner", () => {
+  const body = `### R1-rule-1 — One · ADDED (D-X (a)) · A9.1
+
+The tool SHALL run.
+
+- **R1.1 — gone.** Test: \`unit tests/test_x.py::test_gone\`.
+`;
+  // a checked step whose test is missing: missing with the check's reason, exit 1
+  const missing = verifyProject({ body, steps: ["- [x] R1.1"], runner: null, files: { [TEST_FILE]: TWO_TESTS } });
+  const [gone] = tool.verify(missing, TEXTS, "A9.1");
+  assert.equal(gone.state, "missing");
+  assert.ok(gone.reason.includes("test_gone"));
+  assert.equal(run(["verify", "A9.1", "--root", missing]).code, 1);
+  // a runner that cannot start: fail naming the program, exit 1
+  const nowhere = verifyProject({
+    body: PASS_BODY,
+    steps: ["- [x] R1.1"],
+    runner: '"no-such-program-xyz"',
+    files: { [TEST_FILE]: TWO_TESTS },
+  });
+  const [unstarted] = tool.verify(nowhere, TEXTS, "A9.1");
+  assert.equal(unstarted.state, "fail");
+  assert.ok(unstarted.reason.includes("no-such-program-xyz"));
+  assert.equal(run(["verify", "A9.1", "--root", nowhere]).code, 1);
+  // no runner at all: exit 2, the fix naming the key and the record
+  const empty = verifyProject({
+    body: PASS_BODY,
+    steps: ["- [x] R1.1"],
+    runner: null,
+    files: { [TEST_FILE]: TWO_TESTS },
+  });
+  const said = run(["verify", "A9.1", "--root", empty]);
+  assert.equal(said.code, 2);
+  assert.ok(said.stdout.includes("[test].runner"));
+  assert.ok(said.stdout.includes(RECORD));
+});
+
+test("verify_timeout", () => {
+  const root = verifyProject({ body: PASS_BODY, steps: ["- [x] R1.1"], files: { [TEST_FILE]: TWO_TESTS } });
+  const hangs = () => ({ status: null, signal: "SIGKILL", errorCode: "ETIMEDOUT", output: "" });
+  const [state] = tool.verify(root, TEXTS, "A9.1", { run: hangs });
+  assert.equal(state.state, "fail");
+  assert.ok(state.reason.includes("timed out"));
+});
+
+test("verify_program_not_found", () => {
+  const root = verifyProject({ body: PASS_BODY, steps: ["- [x] R1.1"], files: { [TEST_FILE]: TWO_TESTS } });
+  const missing = () => ({ status: null, signal: null, errorCode: "ENOENT", output: "" });
+  const [state] = tool.verify(root, TEXTS, "A9.1", { run: missing });
+  assert.equal(state.state, "fail");
+  assert.ok(state.reason.includes("node")); // the program, argv[0], is named
+  assert.ok(state.reason.includes("ENOENT")); // the symbolic errno, not the message
+});
+
+test("verify_unchecked_failure_reported_not_fatal", () => {
+  const root = verifyProject({ body: BOTH_BODY, steps: ["- [ ] R1.2"], files: { [TEST_FILE]: TWO_TESTS } });
+  const [state] = tool.verify(root, TEXTS, "A9.1");
+  assert.equal(state.state, "fail"); // an unbuilt scenario may fail: test first
+  assert.equal(run(["verify", "A9.1", "--root", root]).code, 0);
+});
+
+test("verify_argv_order", () => {
+  const body = `### R1-rule-1 — One · ADDED (D-X (a)) · A9.1
+
+The tool SHALL run.
+
+- **R1.1 — two.** Test: \`unit tests/test_x.py::test_b\`; \`unit tests/test_y.py::test_a\`.
+`;
+  const root = verifyProject({
+    body,
+    steps: ["- [x] R1.1"],
+    files: { [TEST_FILE]: TWO_TESTS, "tests/test_y.py": TWO_TESTS },
+  });
+  const fake = fakeRunner();
+  tool.verify(root, TEXTS, "A9.1", { run: fake.run });
+  assert.deepEqual(fake.calls[0].slice(-2), ["tests/test_x.py::test_b", "tests/test_y.py::test_a"]);
+});
+
+test("verify_bare_reference_joined_with_test_root", () => {
+  const body = `### R1-rule-1 — One · ADDED (D-X (a)) · A9.1
+
+The tool SHALL run.
+
+- **R1.1 — bare.** Test: \`unit test_x.py::test_a\`.
+`;
+  const root = verifyProject({
+    body,
+    steps: ["- [x] R1.1"],
+    runner: null,
+    files: {
+      [RECORD]: '[test]\nroot = "tests"\nrunner = "node fake-runner"\n',
+      [TEST_FILE]: TWO_TESTS,
+    },
+  });
+  const fake = fakeRunner();
+  tool.verify(root, TEXTS, "A9.1", { run: fake.run });
+  assert.equal(fake.calls[0].at(-1), "tests/test_x.py::test_a");
+});
+
+test("verify_step_naming_two_specifications", () => {
+  const root = verifyProject({
+    body: PASS_BODY,
+    steps: ["- [x] R1.1"],
+    files: { [TEST_FILE]: TWO_TESTS, "docs/specs/b.spec.md": specText(PASS_BODY) },
+  });
+  const fake = fakeRunner();
+  const [state] = tool.verify(root, TEXTS, "A9.1", { run: fake.run });
+  assert.equal(state.state, "not run");
+  assert.ok(state.reason.includes("several specifications"));
+  assert.deepEqual(fake.calls, []);
+});
+
+test("verify_runner_value_checked", () => {
+  // an empty runner names the key; a value that is not a string is the record error, as [test] root is
+  const empty = verifyProject({
+    body: PASS_BODY,
+    steps: ["- [x] R1.1"],
+    runner: '""',
+    files: { [TEST_FILE]: TWO_TESTS },
+  });
+  assert.equal(run(["verify", "A9.1", "--root", empty]).code, 2);
+  const wrong = verifyProject({
+    body: PASS_BODY,
+    steps: ["- [x] R1.1"],
+    runner: "5",
+    files: { [TEST_FILE]: TWO_TESTS },
+  });
+  assert.equal(run(["verify", "A9.1", "--root", wrong]).code, 2);
+});
+
+test("verify_runner_unparsable", () => {
+  // a runner shlexSplit refuses: the error names the key, the record's path, the value and the reason
+  const root = verifyProject({
+    body: PASS_BODY,
+    steps: ["- [x] R1.1"],
+    runner: '"python3 \'x"',
+    files: { [TEST_FILE]: TWO_TESTS },
+  });
+  const said = run(["verify", "A9.1", "--root", root]);
+  assert.equal(said.code, 2);
+  assert.ok(said.stdout.includes("[test].runner"));
+  assert.ok(said.stdout.includes(RECORD));
+  assert.ok(said.stdout.includes("python3 'x")); // the value as written
+  assert.ok(said.stdout.includes("quotation")); // the reason
+});
+
+test("verify_spaces_only_runner", () => {
+  // a runner that splits to no words is no runner: the same error as no runner at all
+  const root = verifyProject({
+    body: PASS_BODY,
+    steps: ["- [x] R1.1"],
+    runner: '"   "',
+    files: { [TEST_FILE]: TWO_TESTS },
+  });
+  const said = run(["verify", "A9.1", "--root", root]);
+  assert.equal(said.code, 2);
+  assert.ok(said.stdout.includes("[test].runner"));
+});
+
+test("verify_killed_by_signal", () => {
+  // a runner killed by a signal: fail with a reason naming the signal, not a bare fail
+  const root = verifyProject({
+    body: PASS_BODY,
+    steps: ["- [x] R1.1"],
+    runner: "\"sh -c 'kill -9 $$'\"",
+    files: { [TEST_FILE]: TWO_TESTS },
+  });
+  const [state] = tool.verify(root, TEXTS, "A9.1");
+  assert.equal(state.state, "fail");
+  assert.equal(state.reason, "killed by signal 9");
+  assert.equal(run(["verify", "A9.1", "--root", root]).code, 1);
+});
+
+// a run stops everything it started (remark 1 on call-63d207755a) ----------------------------
+
+/**
+ * Whether `pid` is gone (or a zombie no one reaps) within `withinMs`.
+ * @param {number} pid
+ * @param {number} [withinMs]
+ * @returns {boolean}
+ */
+function gone(pid, withinMs = 5000) {
+  const deadline = Date.now() + withinMs;
+  while (Date.now() < deadline) {
+    try {
+      process.kill(pid, 0);
+    } catch (error) {
+      if (/** @type {{code?: string}} */ (error).code === "ESRCH") {
+        return true;
+      }
+      throw error;
+    }
+    const stat = `/proc/${pid}/stat`;
+    if (fs.existsSync(stat) && fs.readFileSync(stat, "utf8").split(")").at(-1)?.trim().split(/ /)[0] === "Z") {
+      return true;
+    }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+  }
+  return false;
+}
+
+/**
+ * A project whose runner starts a background child of 61.5 s, writes its pid, then does `then`.
+ * @param {string} then
+ * @returns {{root: string, pidFile: string}}
+ */
+function childRunnerProject(then) {
+  const root = verifyProject({
+    body: PASS_BODY,
+    steps: ["- [x] R1.1"],
+    runner: null,
+    files: { [TEST_FILE]: TWO_TESTS },
+  });
+  const pidFile = path.join(root, "child.pid");
+  write(root, RECORD, `[test]\nrunner = "sh -c 'sleep 61.5 & echo $! > ${pidFile}; ${then}'"\n`);
+  return { root, pidFile };
+}
+
+test("verify_timeout_stops_the_whole_run", { skip: process.platform === "win32" && "a process group is POSIX" }, () => {
+  const { root, pidFile } = childRunnerProject("sleep 61.5");
+  const texts = { ...TEXTS, verify: { ...TEXTS.verify, timeout_s: 1 } };
+  const [state] = tool.verify(root, texts, "A9.1");
+  assert.equal(state.state, "fail");
+  assert.match(state.reason, /timed out/);
+  assert.ok(gone(Number(fs.readFileSync(pidFile, "utf8").trim())), "the child of a timed-out run lives on");
+});
+
+test("verify_run_leaves_no_child", { skip: process.platform === "win32" && "a process group is POSIX" }, () => {
+  const { root, pidFile } = childRunnerProject("echo done");
+  const [state] = tool.verify(root, TEXTS, "A9.1");
+  assert.equal(state.state, "pass");
+  assert.ok(gone(Number(fs.readFileSync(pidFile, "utf8").trim())), "a background child outlives the run");
+});
+
+test(
+  "verify_interrupt_stops_the_whole_run",
+  { skip: process.platform === "win32" && "a process group is POSIX" },
+  () => {
+    const { root, pidFile } = childRunnerProject("sleep 61.5");
+    const cli = fileURLToPath(new URL("./spec.mjs", import.meta.url));
+    const child = spawn(process.execPath, [cli, "verify", "A9.1", "--root", root], { detached: true, stdio: "ignore" });
+    const written = () => fs.existsSync(pidFile) && fs.readFileSync(pidFile, "utf8").trim() !== "";
+    const deadline = Date.now() + 30000;
+    while (!written() && Date.now() < deadline) {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }
+    process.kill(-(/** @type {number} */ (child.pid)), "SIGINT");
+    assert.ok(gone(Number(fs.readFileSync(pidFile, "utf8").trim())), "the child of an interrupted run lives on");
+  },
+);

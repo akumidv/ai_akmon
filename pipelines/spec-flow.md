@@ -47,8 +47,9 @@ change skips the specification, a large one takes every stage.
 
 ## Stage 4: verify
 
-- **Carrier:** [review-flow](review-flow.md) against the specification: the named tests pass, `akmon tool spec
-  check` is clean, a `live` scenario has its measurement row.
+- **Carrier:** [review-flow](review-flow.md) against the specification: the named tests pass — `akmon tool spec
+  verify <athlos>` runs them through the project's runner and reports each step — `akmon tool spec check` is
+  clean, a `live` scenario has its measurement row.
 - **Role:** review
 - **Exit:** the report, each scenario id with its status and its test's output.
 

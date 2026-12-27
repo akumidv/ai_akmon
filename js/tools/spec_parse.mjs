@@ -29,6 +29,7 @@ import { codePointCompare } from "../common/sort.mjs";
  * @property {string} step_checked
  * @property {Record<string, any>} errors
  * @property {Record<string, any>} show
+ * @property {Record<string, any>} verify
  * @property {Record<string, any>} land
  * @property {Record<string, any>} ready
  * @property {Record<string, any>} pack
@@ -138,8 +139,9 @@ export function specTexts() {
  */
 
 /**
- * What the record says the check needs: the specification globs, the `[test] root` and the ground rule.
- * @typedef {{readonly paths: readonly string[], readonly testRoot: string, readonly requireGround: boolean, readonly defaultBranch?: string}} SpecConfig
+ * What the record says the check needs: the specification globs, the `[test] root`, the ground rule, the test
+ * runner (`[test].runner`, `""` when the record names none) and the default branch.
+ * @typedef {{readonly paths: readonly string[], readonly testRoot: string, readonly requireGround: boolean, readonly defaultBranch?: string, readonly runner: string}} SpecConfig
  */
 
 /**
@@ -679,7 +681,22 @@ function _get(table, key, fallback) {
 }
 
 /**
- * `[spec] paths`, `require_ground`, `[test] root` and `[git] default_branch` of the record, read strictly.
+ * `[test].runner` of the record's `[test]` table: the command `verify` runs, `""` when the record names none.
+ * @param {Record<string, unknown>} table
+ * @param {SpecTexts} texts
+ * @returns {string}
+ * @throws {SpecError} the value is not a string
+ */
+function _readRunner(table, texts) {
+  const runner = isDict(table) ? _get(/** @type {Record<string, unknown>} */ (table), "runner", "") : "";
+  if (typeof runner !== "string") {
+    throw new SpecError(fill(texts.errors.runner, { value: pyRepr(runner) }));
+  }
+  return runner;
+}
+
+/**
+ * `[spec] paths`, `require_ground`, `[test] root` and `[test].runner`, `[git] default_branch`: strictly.
  * @param {string} projectRoot
  * @param {SpecTexts} texts
  * @returns {SpecConfig}
@@ -687,7 +704,7 @@ function _get(table, key, fallback) {
  * @throws {SpecError} a value has the wrong type
  */
 export function readConfig(projectRoot, texts) {
-  const record = readAkmonTomlStrict(pyPath(aitnaRoot(projectRoot), RECORD_FILE));
+  const record = readAkmonTomlStrict(recordPath(projectRoot));
   const specTable = _get(record, "spec", {});
   const paths = isDict(specTable)
     ? _get(/** @type {Record<string, unknown>} */ (specTable), "paths", texts.default_paths)
@@ -700,6 +717,7 @@ export function readConfig(projectRoot, texts) {
   if (typeof testRoot !== "string") {
     throw new SpecError(fill(texts.errors.test_root, { value: pyRepr(testRoot) }));
   }
+  const runner = _readRunner(/** @type {Record<string, unknown>} */ (testTable), texts);
   const requireGround = _get(/** @type {Record<string, unknown>} */ (specTable), "require_ground", true);
   if (typeof requireGround !== "boolean") {
     throw new SpecError(fill(texts.errors.require_ground, { value: pyRepr(requireGround) }));
@@ -716,7 +734,17 @@ export function readConfig(projectRoot, texts) {
     testRoot: testRoot.replace(/^\/+|\/+$/gu, ""),
     requireGround,
     defaultBranch: pyStrip(defaultBranch),
+    runner,
   };
+}
+
+/**
+ * The project's record, `<dev root>/.akmon.toml`, which `readConfig` reads.
+ * @param {string} projectRoot
+ * @returns {string}
+ */
+export function recordPath(projectRoot) {
+  return pyPath(aitnaRoot(projectRoot), RECORD_FILE);
 }
 
 /**

@@ -1559,7 +1559,7 @@ function _recordChecks(lines, record, specPaths = []) {
 function _specPathsIn(root) {
   const texts = specTexts();
   const paths = [...texts.default_paths];
-  return specFiles(root, { paths, testRoot: "", requireGround: true }, texts).length > 0 ? paths : [];
+  return specFiles(root, { paths, testRoot: "", requireGround: true, runner: "" }, texts).length > 0 ? paths : [];
 }
 
 /**

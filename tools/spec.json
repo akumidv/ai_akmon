@@ -20,6 +20,9 @@
     "record": "error: {{exc}}",
     "paths": "error: [spec] paths in the record must be a list of glob strings, got {{value}}",
     "test_root": "error: [test] root in the record must be a string, got {{value}}",
+    "runner": "error: [test] runner in the record must be a string, got {{value}}",
+    "runner_unparsable": "error: [test].runner in {{record}} is not a command that can be read: {{runner}} — {{why}}; write a command with quoted arguments, such as \"uv run pytest\"",
+    "verify_no_runner": "error: the athlos has scenarios to run and the record names no [test].runner: name the project's test runner in {{record}}, such as \"uv run pytest\"",
     "glob": "error: [spec] paths holds an unusable glob {{pattern}}: {{why}}",
     "land_nothing": "error: nothing to land for {{athlos}}: no requirement tagged {{athlos}} keeps a marker and no {{delta}} exists beside a specification: it is landed already, or the id is wrong",
     "land_orphan": "error: {{delta}} is the delta of {{specification}}, which the record's [spec] paths do not find: land it beside its specification or correct the delta's name",
@@ -66,6 +69,30 @@
     "specification": "  specification: {{path}}:{{line}}",
     "none": "none",
     "not_found": "no scenario names {{test}} in {{paths}}"
+  },
+  "verify": {
+    "timeout_s": 900,
+    "tail_lines": 20,
+    "state": {
+      "pass": "pass",
+      "fail": "fail",
+      "missing": "missing",
+      "open": "open",
+      "not_run": "not run"
+    },
+    "line": "{{step}}: {{state}}",
+    "line_reason": "{{step}}: {{state}} — {{reason}}",
+    "summary": "{{athlos}}: {{pass}} pass, {{fail}} fail, {{missing}} missing, {{open}} open, {{not_run}} not run",
+    "reasons": {
+      "free_text": "the step names no scenario",
+      "live_measured": "measured {{id}}",
+      "live_missing": "{{id}} has no row in {{measurements}}",
+      "conf": "the conformance corpus runs it",
+      "twin": "the twin's own runner runs it",
+      "timed_out": "the run timed out after {{timeout}} s",
+      "killed": "killed by signal {{signal}}",
+      "no_program": "{{program}} could not start: {{code}}"
+    }
   },
   "ready": {
     "unaccepted": "{{spec}} is {{stage}}, not accepted: accept it before the athlos is held"
