@@ -223,3 +223,9 @@ Conventions ([design-flow](../../pipelines/design-flow.md) · [tasks](../../pipe
   skills follow the package-skills design; `akmon sync` applies the prefix; a share of the measured listing limit; the
   check before publish a verb of A56's check that `release` calls; a decision record names the artifact applying it.
   Extends 0017.
+- [0038 — Questions to the owner: decide and list what is settled, ask only what is the owner's](0038-questions-to-the-owner.md)
+  — D01–D13 (task A97): one decision and one skill own how a point is routed and asked; a
+  framing check; gate 0 settled → decided and listed; gate 1 authority → asked; gate 2 taste, then risk; external
+  sources for a model, math, pattern or architecture point; a decision ledger in place of cards; what reaches the owner
+  opens with its context; delegates filtered through the head; a blind check for high stakes; the routing a veta point,
+  `question.route`; packages, with architecture and security one by one; a shadow cycle before binding. Once they bind, amends the collaboration rules, the common guardrail, the unattended rules and knowledge-lookup.

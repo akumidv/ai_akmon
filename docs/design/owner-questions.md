@@ -1,6 +1,7 @@
 # Questions to the owner — decide what the record settles, ask only what is the owner's
 
-> **Stage: concept.** Task: A97. Decisions: its own ADR, not yet written. Evidence:
+> **Stage: accepted.** Task: A97. Decisions: [ADR 0038](../adr/0038-questions-to-the-owner.md) (accepted).
+> Specification: [owner-questions](../specs/owner-questions.spec.md). Evidence:
 > [a97-question-load](../../meta/experiments/a97-question-load.md). It is separate from the staged task run (A96,
 > [staged-task-run](staged-task-run.md)); the two are built in parallel.
 
@@ -36,7 +37,7 @@ holds across them:
   so every share is an upper reading until a blind re-rating (§7).
 - **Settled and single-viable items** — an accepted record or an earlier answer decides them, or the agent's own
   weak-spot line disqualifies every other option — are the clearest class to decide and list.
-- **Taste is its own class.** Names, public formats, scope and priority were overturned in 14 of 28 answered items, 11
+- **Taste is its own class.** Names, public formats, scope and priority were overturned in 14 of 28 answered items, 9
   by choosing another option — and they are mostly low risk, so a risk grid would send them to the agent.
 - **Framing misses** — the question asked about the wrong thing — are most of the overturns among the items an agent
   would decide alone (20 of 25), though not in the taste or high-risk groups.
@@ -84,6 +85,7 @@ same way several times is a missing policy: it goes to the learning cycle as a r
 - outward-facing: a publication, a push, a message to a person, a payment;
 - privacy, security, credentials;
 - a change to an accepted decision block;
+- a point of a class asked one by one — architecture and security to start, extended by a project (ADR 0038/D12);
 - every action (the `G-` items) — the collaboration rules' "each action needs its own code" stands.
 
 An autonomous run that meets a gate-1 point stops with the task marked for supervision; it never decides it.
@@ -91,8 +93,7 @@ An autonomous run that meets a gate-1 point stops with the task marked for super
 **Gate 2 — taste, then risk.** What remains is sorted:
 
 - **Taste** — a name, a public format, the scope of the work, a priority: the owner's, however low the risk, offered
-  with a proposed default. Whether the work may proceed on that default while the question is open is the owner's
-  call (§7).
+  with a proposed default; while it is open, only the work that rests on it waits (ADR 0038/D05).
 - **High risk** — costly to get wrong and not caught cheaply later: the owner, with the alternatives laid out and the
   lookup done.
 - **The rest** — the agent decides after laying out the alternatives and the sources, and lists it. A high-stakes
@@ -147,15 +148,14 @@ place of a card:
 - **Alternatives laid out before the decision.** The ledger's `rejected` field is required; a line with no real
   alternative is a gate-0 fact, not a decision.
 - **An independent check for the high-stakes ones.** A high-stakes practice decision is checked blind — by a delegate that sees the
-  question and the sources but not the producer's conclusion — of another model family where one is configured; where
-  none is, the next rung of the routing ladder, never silently the same model, and the reply says the check was
-  weaker. When several checks disagree, one reconciler with a clean context gives the verdict.
+  question and the sources but not the producer's conclusion — its reader chosen as ADR 0024 chooses a second opinion;
+  where it can only be of the producer's own family, the reply says the check was weaker. When several checks disagree, one reconciler with a clean context gives the verdict.
 - **A decider measured before it decides.** Where a model, rather than the agent's own judgement, scores a class of
   points (the decision module's points), it runs in shadow first — its answer recorded beside the owner's — and binds
   only after its record on the owner's own past answers passes a bar. The owner's answers are the labelled cases it
   learns from.
 - **Measured, then tuned.** Every veto of a ledger line is a miss; the rate per class and per project says where the
-  gates are too loose. The decision module (veta) is the natural place for this to be learned later; the concept does
+  gates are too loose. The decision module (veta) learns it from the start, through the point `question.route` (§6); the concept does
   not wait for it.
 
 ## 6. One rule, one skill — consolidating what exists
@@ -167,11 +167,11 @@ skill** that carries it, while the other carriers keep a one-line pointer.
 | Today's owner | What it says now | What it becomes |
 |---|---|---|
 | `rules/collaboration.md` § Writing a request | write for the owner; spell out a term on first use; one concrete example per option; a request called unclear is asked again with an example; another agent's proposal is an option; a question needing the owner's own knowledge may stay open | merged: the context (where the problem shows, what it is about) comes first; the rest kept |
-| `rules/collaboration.md` § Codes, § The closing block, § The owner's answers | a code per request; `Needed from you` with `Decide` and `Act`; each item decides alone; no default; "all as recommended" accepts decisions only | kept as the *form* of what reaches the owner; the block narrowed to gate-1, taste and high-risk items; the ledger (§4) added above it; "no default" and "each action its own code" are the open conflicts of §7 |
+| `rules/collaboration.md` § Codes, § The closing block, § The owner's answers | a code per request; `Needed from you` with `Decide` and `Act`; each item decides alone; no default; "all as recommended" accepts decisions only | kept as the *form* of what reaches the owner; the block narrowed to gate-1, taste and high-risk items; the ledger (§4) added above it; an unvetoed settled or practice line stands, and writing an accepted decision into its record follows from the acceptance (ADR 0038/D07, D04) |
 | `rules/templates.md` § Owner request item | the item shape: Σ, options with cost and weak spot, recommendation | gains the context line first and the sources read; the ledger line's shape is added beside it |
-| `guardrails/_common.md` § Verify against reality | consequential choices in math, data shape or architecture are the owner's; a math question first gathers how the industry does it | the floor stays a pointer to the one decision; how "consequential" is read — per question or per accepted package — is the open amendment of §7 |
+| `guardrails/_common.md` § Verify against reality | consequential choices in math, data shape or architecture are the owner's; a math question first gathers how the industry does it | the floor stays a pointer to the one decision; math and data shape are accepted by package, architecture and security one by one (ADR 0038/D12) |
 | `pipelines/knowledge-lookup.md` | where knowledge comes from: the project's records, then the documentation, then the web; record what was found | gains: memory is a search lead only; for a model, math, pattern or architecture point, several external sources, the competing concepts, standards and leading players among them |
-| `rules/unattended.md` | a delegate reports a consequential choice instead of making it | points to the one decision: gates 0 and 2 decided and listed, gate 1 stops the run |
+| `rules/unattended.md` | a delegate reports a consequential choice instead of making it | points to the one decision: settled and lower-risk practice points decided and listed, taste, high risk and gate 1 reported; an autonomous run goes on only with work that does not rest on them (ADR 0038/D09) |
 | (none) | the gates, the framing check, taste, the ledger | the new part of the one decision |
 
 **The skill** carries the procedure an agent runs before it writes any question: the framing check, gate 0's
@@ -179,41 +179,49 @@ sources in order (the external lookup included), gates 1 and 2, then either a le
 template's shape. It loads where a question is about to be written — any role, any style — so the rules' text stays
 short and the procedure lives in one place.
 
-**Backed by a veta point.** The routing itself is a decision point of the module: `question.route` (proposed name),
+**Backed by a veta point.** The routing itself is a decision point of the module: `question.route`, from the start (ADR 0038/D13),
 whose answer is *decide and list* / *ask* / *taste: propose and ask*, with the class and the settling source as its
 explanation. It answers by its rule first — the gates written as a rule, which always holds (ADR 0001/D05 in veta) —
 and learns from the owner's answers: a veto of a ledger line or an overturned recommendation is the label, recorded at
 its artifact (the task, the review) as every veta case is. A learned decider replaces the rule's answer only after the
-holdout test (veta ADR 0001/D07), and never for a gate-1 point.
+holdout test (veta ADR 0001/D07) and a promotion the owner approves, never for a gate-1 point or a class asked one by
+one; elsewhere it may move the answer either way, and a promotion toward deciding shows its evidence by class (ADR
+0038/D13). Until veta's review cycle is built — at veta's commit 797e1eb it is specified, not built — the rule answers
+and only labels are collected.
 
 | Carrier | Change |
 |---|---|
 | the one ADR block | owns the gates, the framing check, taste, the ledger, the context and the source rule |
-| a new skill (name the owner's: proposed `decide`) | the procedure above, with its references: the template, the ledger line, the source checklist |
+| the skill `decide` | the procedure above, with its references: the template, the ledger line, the source checklist |
 | a veta point `question.route` with its rule | the routing as a decision; labels from vetoes and overturns |
 | `rules/collaboration.md`, `rules/templates.md`, `guardrails/_common.md`, `rules/unattended.md`, `pipelines/knowledge-lookup.md`, `pipelines/design-flow.md`, `pipelines/spec-flow.md` | each keeps its form and a pointer; the merged text leaves them |
 | the learning skill | a repeated answer becomes a rule candidate |
 | a check | the ledger line's fields and the request item's context line, as the collaboration checks count headings today |
 
-## 7. Open — for the ADR
+## 7. Answered — the owner's calls
 
-The owner's calls (each high-authority or a change to an accepted rule):
+The owner answered the seven calls, then the two the routing raised; ADR 0038 carries each in its block:
 
-- **Silence and the ledger** — whether a ledger line stands without an answer, and for which classes (the evidence
-  supports it for settled and practice lines only); today's collaboration rule says an unanswered request stays
-  pending.
-- **Taste and provisional progress** — where the taste boundary lies, and whether work may go on with the proposed
-  default while the question is open.
-- **"Record it"** — whether writing text the owner has just accepted follows from the acceptance, or keeps its own
-  action code as the collaboration rules require today.
-- **Acceptance of practice decisions as a package** — the common guardrail makes consequential choices in math, data
-  shape or architecture the owner's before they are built; reading that per specification or ADR package, rather than
-  per question, amends the guardrail and the unattended rule.
-- **What a delegate and an autonomous run may decide** under the gates.
-- **The skill's name** (proposed `decide`) and whether the routing point lives in veta from the start or after the
-  rule has run for a measured cycle.
+- **Silence and the ledger** — a settled or practice line the owner does not veto stands; taste and high-risk points
+  are never lines (D07).
+- **Taste and provisional progress** — only the work that rests on an open taste point waits (D05).
+- **"Record it"** — writing an accepted decision into the record the item named follows from the acceptance; every
+  other action keeps its code (D04).
+- **Acceptance as a package** — math and data shape by package; architecture and security, and the classes a project
+  adds, one by one (D12).
+- **What a delegate and an autonomous run may decide** — settled and lower-risk practice points, listed; the rest
+  reported (D09).
+- **The skill's name** — `decide` (D01).
+- **veta from the start** — the routing is the veta point `question.route` from its first athlos, so a change in veta
+  shows in akmon at once (D13).
+- **The host adapter** — the smallest, for `question.route` alone; the record store over the trackers, harvest, the
+  launcher, the session-start line, the store paths beyond `local` and the other points stay with the host design
+  (D13).
+- **What a learned answer may do** — outside gate 1 and the classes asked one by one, a promoted learned answer may
+  move the rule's answer both ways; each promotion is the owner's, and one toward deciding shows its evidence by
+  class, since taste was overturned in half the measured cases (D13).
 
-Before the rules bind — the measurement that settles the largest doubt: a blind re-rating of a stratified sample
-(about 150 items, rare authority cases included) from the text and records available before the answer, by two
-model families under a written rubric, with the owner adjudicating a subset; then a prospective shadow ledger that
-counts vetoes, late catches and rework per class.
+Before the rules bind (ADR 0038/D11, decided and listed, vetoable) — the measurement that settles the largest doubt:
+a blind re-rating of a stratified sample (about 150 items, rare authority cases included) from the text and records
+available before the answer, by two model families under a written rubric, with the owner adjudicating a subset;
+then a prospective shadow ledger that counts vetoes, late catches and rework per class.
