@@ -176,7 +176,8 @@ Conventions ([design-flow](../../pipelines/design-flow.md) · [tasks](../../pipe
   *ergon* names the piece of work (kit retires), *athlos* the unit (job retires), no *argos*; the key is
   id + `zone:`; only a session holds a lease, the head holds the ergon and one athlos at a time; the
   record in the folder, the harness the transport; worktrees follow the harness; only an explicit export
-  moves an ergon; work stays inside the project and a tree has one writer. Supersedes parts of 0028 D02/D08/D10 and 0021 D04; amends 0028 D11.
+  moves an ergon; work stays inside the project and a tree has one writer; a
+  task has a work branch and agents gather beside it. Supersedes parts of 0028 D02/D08/D10 and 0021 D04; amends 0028 D11.
 - [0030 — Models are measured by one method and ranked per role, apart from the harness](0030-models-are-measured-by-one-method-and-ranked-per-role.md)
   — a graded probe suite (hidden tests, gold-sanity gate, no model-written oracle), a score keyed by
   model, case set, envelope and scaffold, three bands against a hand-measured reference with a 5-point

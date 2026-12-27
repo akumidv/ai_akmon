@@ -96,7 +96,7 @@ checkpoint in the work layer, the plan view, the adoption of the development-eff
 specification's carriers and scale, peira, the delivery ladder, the dependent session), [ADR 0035](../../adr/0035-lemnos-the-general-repository.md) (lemnos, where a
 new project starts) and
 [ADR 0023/D08](../../adr/0023-project-documents-layout.md) (a specification beside its design, checked; it covers the stage, the step ids, derived state and landing) and
-[ADR 0029/D13](../../adr/0029-ergon-athlos-step-one-method-of-work.md) (places of work, one writer to a tree). Open: listed in each block's design under *Open*, and gathered in the track's ergon.
+[ADR 0029/D13](../../adr/0029-ergon-athlos-step-one-method-of-work.md) (places of work, one writer to a tree) and D14 (the work branch and the integration branch). Open: listed in each block's design under *Open*, and gathered in the track's ergon.
 
 ## 6. Development efficiency — what akmon adopts from the other project's concept
 

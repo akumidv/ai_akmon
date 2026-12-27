@@ -1,6 +1,6 @@
 # 0029 — Ergon, athlos, step: one method of work
 
-- **Status:** Accepted for **D01–D13**. The owner answered each code of the
+- **Status:** Accepted for **D01–D14**. The owner answered each code of the
   [merge record](../design/ergon-athlos-merge.md) in session: the levels and promotion (**D01**,
   D-A59-DEPTH); the words — *ergon* for the piece of work, *athlos* for the unit, no *argos* (**D02**,
   D-A59-PIECE, D-A59-ATHLOS, D-A59-ARGOS); the key (**D03**, D-A59-KEY); who holds what (**D04**,
@@ -12,7 +12,8 @@
 the owner accepted the gloss in the entry file with the words a user may say instead (**D10**,
 D-C194-GLOSS), names on the ergon's folder only (**D11**, D-C189-NAMES) and the translation of the
 old layout on read (**D12**, D-C189-COMPAT). Later: where a writer works, and how writers are kept apart
-(**D13**, D-PLACE-RULE (a), D-PLACE-PORTIONS (b), D-PLACE-GUARD (b)).
+(**D13**, D-PLACE-RULE (a), D-PLACE-PORTIONS (b), D-PLACE-GUARD (b)); then the work branch, the branch where
+agents gather and who removes a worktree (**D14**, D-PAR-INTEGRATION (a), D-PAR-CLEAN (a)).
 - **Owner:** akuminov@gmail.com
 - **Supersedes, in part:** [0028/D02](0028-park-and-resume-the-kit-and-the-dotted-layer.md#d02--the-kit-one-folder-per-piece-of-work)
   for the word *kit*; [0028/D08](0028-park-and-resume-the-kit-and-the-dotted-layer.md#d08--task-plan-job-and-step)
@@ -310,3 +311,25 @@ the developer answers (M275).
 Rejected: a worktree for every write, a carry for nothing when one writer works; the text alone, since the rule of
 0028/D07 stood in a record and was still broken; the guard for delegates only, since it cannot tell a dependent
 session from the developer's own. Reopened by a harness that keeps the changes of two writers in one tree apart.
+
+### D14 — A task has a work branch, and agents gather beside it
+
+`Decision-ID: ADR-0029/D14` · amends [D09](#d09--an-agent-commits-only-inside-a-worktree)
+
+Work on a task, or on a group of tasks, has a **work branch**, made off the project's default branch when the work
+starts. Only the developer brings commits into it. A merge request takes it into the default branch. A push, and the
+request itself, stay as [0031/D07](0031-work-styles-delegating-and-controlling.md#d07--access-is-a-matrix-of-actor-action-and-place)
+says.
+
+Where several job branches serve one work branch, an agent gathers them on an **integration branch**,
+`_aitna/<id>-wave.<n>`, in its own worktree. Each reviewed task enters it as one commit, after its gates pass on the
+gathered tree. The next task starts from it and does not wait for the developer. The developer reviews it and takes it
+whole with `git merge --ff-only <integration branch>`, so the commits of the tasks stay apart. A single job branch is
+still carried by a squash. The work branch's own new commits are first merged into the integration branch.
+
+After a carry the agent removes a worktree by itself when an agent made it for this work, the carry is confirmed by
+content, nothing in it is uncommitted and no lease is live. Files git ignores there are lost. The branch stays as a
+backup, as D09 says.
+
+Rejected: an agent that commits to the work branch after its own review, since that entry is the developer's control;
+a carry for each task, since dependent tasks wait for it. Reopened by a wave whose review proves too large to read.

@@ -53,7 +53,7 @@ A scheme says who does the work. The work style says who may start it, so a sche
 3. Otherwise the agent takes the cheapest that fits and says nothing.
 
 The facts come from code: free peers, overlapping paths, slots. The judgement is the agent's. A session is started or
-enrolled only as the style permits. How the rule is triggered is open (§7).
+enrolled only as the style permits. The rule is carried by the delegation text (§7).
 
 ## 4. Dividing the work
 
@@ -87,8 +87,12 @@ Each line keeps a journal of where the mechanism stopped or misled it. The journ
 (C262); limits are kept by the briefs alone (C263); a stop at a question is not seen by `route wait` (C260); there is no
 view of all sessions (C225).
 
-## 7. Open
+## 7. Decided and open
 
-- **D-PAR-TRIGGER** — what makes the agent propose a scheme: the text of the delegation rule, or a hook on the
-  developer's prompt. The task is C264.
-- **D-PAR-INTEGRATION** — whether reviewed lines meet on one integration branch before the default branch.
+- **D-PAR-INTEGRATION** (a), **D-PAR-CLEAN** (a) — [ADR 0029/D14](../../adr/0029-ergon-athlos-step-one-method-of-work.md#d14--a-task-has-a-work-branch-and-agents-gather-beside-it):
+  a work branch that only the developer brings commits into, an integration branch where reviewed tasks gather, and a
+  carried worktree that the agent removes. The guardrail and code-flow still state D09 alone; they change after C257.
+- **D-PAR-TRIGGER** (a) — the text of the delegation rule makes the agent propose a scheme, and a command gives the
+  facts. A hook on the prompt is added only if the rule is measured to miss. The task is C264.
+
+Open: the model itself goes to ADR 0034 after the first wave.
