@@ -184,7 +184,7 @@ bound.
 ### 3.6 The dependent session
 
 **Accepted:** [ADR 0034/D23](../../adr/0034-work-orchestration.md#d23--a-dependent-session-keeps-its-context-runs-its-own-subagents-and-stays-the-developers-to-steer).
-**Not built yet** (task C256).
+**Built** (task C256), and run live on Claude Code and Qwen Code (M276).
 
 | | Subagent | Dependent session |
 |---|---|---|
@@ -229,6 +229,11 @@ asks for it.
 **First use, C251.** A Qwen Code session took the task in three portions. Every first delivery had green tests and a
 defect that the head's own run found, so each portion was returned once. Its context grew to 445,811 of 1,046,528
 tokens with no compaction (M272).
+
+**Limits known from the live run.** Right after a clear the kept turn count can be one behind, since the wrapper counts
+the clear's own turn a moment later; a `compact` then asks for the developer's word and names the count, not the clear.
+It asks either way, because the fill is unknown, and the next acceptance keeps the right count. The count also rises by
+more than the head's own sends, so only a comparison between an acceptance and the next act means anything.
 
 ## 4. Grounds for the load-bearing choices
 

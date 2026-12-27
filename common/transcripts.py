@@ -7,7 +7,8 @@ moment. ``stats.py`` imports the first three from here; there is no second copy.
 
 Claude Code writes ``~/.claude/projects/<munged-root>/<session-id>.jsonl``; Codex writes
 ``~/.codex/sessions/<yyyy>/<mm>/<dd>/rollout-*.jsonl`` whose first line is a ``session_meta`` record
-carrying the session's ``id`` and ``cwd``. A learning run reads this project's sessions only
+carrying the session's ``id`` and ``cwd``; Qwen Code writes ``~/.qwen/projects/<folder>/chats/<session-id>.jsonl``,
+the folder named as Claude Code's is (M272). A learning run reads this project's sessions only
 (ADR 0026/D07): a Claude directory is the one named by the project root, or one named by a path
 inside it (the munged name followed by ``-``) whose transcripts record a ``cwd`` inside the root;
 a Codex file counts only when its recorded ``cwd`` is the root or inside it.
@@ -22,9 +23,10 @@ from pathlib import Path
 
 from common.project_root import resolve_path
 
-#: The kinds a session file can be: ``claude`` and ``codex`` name the harness that wrote it.
+#: The kinds a session file can be: ``claude``, ``codex`` and ``qwen`` name the harness that wrote it.
 CLAUDE = "claude"
 CODEX = "codex"
+QWEN = "qwen"
 
 _ASTRAL = 0xFFFF
 _CWD_SCAN_BYTES = 1 << 20
@@ -72,7 +74,7 @@ def newest_jsonl(directory: Path) -> Path | None:
     return max(candidates, key=lambda path: path.stat().st_mtime)
 
 
-def _modified_after(path: Path, since: datetime | None) -> SessionFile | None:
+def _modified_after(path: Path, since: datetime | None, kind: str = CLAUDE) -> SessionFile | None:
     """``path`` as a session file stamped with its mtime (UTC), or ``None``.
 
     ``None`` when it is not newer than ``since`` and when the file is gone — a session file can
@@ -85,7 +87,7 @@ def _modified_after(path: Path, since: datetime | None) -> SessionFile | None:
     modified = datetime.fromtimestamp(info.st_mtime, tz=UTC)
     if since is not None and modified <= since:
         return None
-    return SessionFile(CLAUDE, path.stem, modified, info.st_size, path)
+    return SessionFile(kind, path.stem, modified, info.st_size, path)
 
 
 def _is_inside(path: Path, root: Path) -> bool:
@@ -119,20 +121,19 @@ def _recorded_cwd(path: Path) -> Path | None:
     return None
 
 
-def claude_sessions(
-    project_root: Path, claude_home: Path | None = None, since: datetime | None = None
+def _own_sessions(
+    base: Path, project_root: Path, kind: str, *, chats: bool, since: datetime | None
 ) -> list[SessionFile]:
-    """This project's Claude transcripts modified after ``since`` (all when ``None``), oldest first.
+    """The session files of this project under ``<base>/``, oldest first.
 
-    Two kinds of directory under ``<claude_home>/projects/`` count. The one named by the project
-    root (:func:`munged_project_dir`) is the project's own. One whose name is that name followed by
+    Two kinds of directory under ``base`` count. The one named by the project root
+    (:func:`munged_project_dir`) is the project's own. One whose name is that name followed by
     ``-`` is a session started in a path *inside* the root (``<root>/sub`` → ``<munged>-sub``) — but
     ``<root>-x`` munges the same way, so each of its transcripts must record a ``cwd`` that is the
-    root or inside it; a sibling's, or a transcript recording none, is left out. Only top-level
-    ``*.jsonl`` files are read — the subagent transcripts under ``<session-id>/subagents/`` belong to
-    the session that spawned them. A file that vanishes during the listing is skipped.
+    root or inside it; a sibling's, or a transcript recording none, is left out. ``chats`` says the
+    session files sit in each directory's ``chats`` folder (Qwen Code) rather than in the directory
+    itself (Claude Code). A file that vanishes during the listing is skipped.
     """
-    base = (claude_home or (Path.home() / ".claude")) / "projects"
     if not base.is_dir():
         return []
     name = munged_project_dir(project_root)
@@ -142,16 +143,45 @@ def claude_sessions(
         own = directory.name == name
         if not (own or directory.name.startswith(f"{name}-")) or not directory.is_dir():
             continue
-        for path in directory.iterdir():
+        folder = directory / "chats" if chats else directory
+        if not folder.is_dir():
+            continue
+        for path in folder.iterdir():
             if path.suffix != ".jsonl" or not path.is_file():
                 continue
-            item = _modified_after(path, since)
+            item = _modified_after(path, since, kind)
             if item is None:
                 continue
             recorded = None if own else _recorded_cwd(path)
             if own or (recorded is not None and _is_inside(recorded, root)):
                 found.append(item)
     return sorted(found, key=lambda item: (item.modified, item.path.name))
+
+
+def claude_sessions(
+    project_root: Path, claude_home: Path | None = None, since: datetime | None = None
+) -> list[SessionFile]:
+    """This project's Claude transcripts modified after ``since`` (all when ``None``), oldest first.
+
+    Only top-level ``*.jsonl`` files of each directory are read — the subagent transcripts under
+    ``<session-id>/subagents/`` belong to the session that spawned them.
+    """
+    return _own_sessions(
+        (claude_home or (Path.home() / ".claude")) / "projects", project_root, CLAUDE, chats=False, since=since
+    )
+
+
+def qwen_sessions(
+    project_root: Path, qwen_home: Path | None = None, since: datetime | None = None
+) -> list[SessionFile]:
+    """This project's Qwen Code chat files modified after ``since``, oldest first; ``[]`` when none.
+
+    Qwen Code writes ``~/.qwen/projects/<folder>/chats/<session-id>.jsonl``; the folder is named as
+    Claude Code's is, and the same rule for a folder of a path inside the root applies (M272).
+    """
+    return _own_sessions(
+        (qwen_home or (Path.home() / ".qwen")) / "projects", project_root, QWEN, chats=True, since=since
+    )
 
 
 def _codex_meta(path: Path) -> dict | None:

@@ -111,6 +111,22 @@ def test_every_measured_row_names_a_measurement():
                 assert f"- {row} ·" in text
 
 
+def test_the_turn_count_is_read_from_the_terminal(tmp_path: Path):
+    hc = FakeHc(tmp_path / "bin")
+    wrapper = delivery.Wrapper({"PATH": f"{hc.folder}:/usr/bin:/bin"}, DATA)
+    hc.set({"t1": {**terminal(app="claude-code", state="idle"), "turn": 7}})
+    assert wrapper.turns("t1") == 7
+    hc.set({"t1": {**terminal(app="claude-code", state="idle"), "turn": 7.0}})
+    assert wrapper.turns("t1") == 7
+    hc.set({"t1": {**terminal(app="claude-code", state="idle"), "turn": 7.5}})
+    assert wrapper.turns("t1") is None
+    hc.set({"t1": terminal(app="claude-code", state="idle")})
+    assert wrapper.turns("t1") is None
+    hc.set({"t1": {**terminal(app="claude-code", state="idle"), "turn": "7"}})
+    assert wrapper.turns("t1") is None
+    assert wrapper.turns("t7") is None
+
+
 def test_identity_differs_only_on_fields_both_know():
     stored = delivery.Identity(address="t1", pid=10, program="codex", program_pid=5)
     assert not stored.differs(delivery.Identity(address="t1", pid=10, app="codex", program="codex", program_pid=5))

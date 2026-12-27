@@ -32,7 +32,13 @@ import { parseArgs } from "node:util";
 import { embeddedTreeRoot } from "../../akmon/_tree.mjs";
 import { ACTORS, actorFromEnvironment } from "../../common/access_matrix.mjs";
 import { DataFileError, fill, read } from "../../common/jsondata.mjs";
-import { gitCommonRoot, localRoot, resolvePath, resolveProjectRoot } from "../../common/project_root.mjs";
+import {
+  ERGON_DIR_NAME,
+  gitCommonRoot,
+  localRoot,
+  resolvePath,
+  resolveProjectRoot,
+} from "../../common/project_root.mjs";
 import {
   isDict,
   isDir,
@@ -40,7 +46,9 @@ import {
   isOSError,
   isPrintable,
   pyFloat,
+  pyLstrip,
   pyPath,
+  pySplitlines,
   pyStr,
   pyStrip,
   readText,
@@ -75,6 +83,7 @@ import {
   readModelAliases,
   resolveOpinionModel,
 } from "./routing.mjs";
+import * as sessionFill from "./session_fill.mjs";
 
 const PROG = "route.mjs";
 const _PEER_NAME = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,31}$/u;
@@ -120,6 +129,9 @@ verbs:
   accept ID
   return ID --remarks FILE
   release ID
+  care PEER [--next BRIEF] [--json]
+  compact PEER [--confirmed] [--json]
+  clear PEER [--confirmed] [--json]
 `;
 
 /**
@@ -149,7 +161,11 @@ verbs:
  * @typedef {object} RouteData
  * @property {string} invocation
  * @property {string} line
+ * @property {string} line_card
  * @property {string} line_remarks
+ * @property {string} cards_folder
+ * @property {number} card_max_lines
+ * @property {string} developer_prefix
  * @property {string} ack
  * @property {string} ready
  * @property {string} report_name
@@ -159,6 +175,12 @@ verbs:
  * @property {number} wait_max_s
  * @property {number} wait_poll_s
  * @property {number} lock_stale_s
+ * @property {number} threshold_tokens
+ * @property {number} threshold_percent
+ * @property {Record<string, string>} record_layouts
+ * @property {string} care_folder
+ * @property {number} compact_wait_s
+ * @property {Record<string, {compact: string, clear: string, measured?: string}>} care_commands
  * @property {{harness: string, marker: string, session_id: string}[]} sessions
  * @property {{done: number, refused: number, usage: number, handed: number, deferred: number}} exit
  * @property {string} operation
@@ -194,7 +216,8 @@ export class Context {
    * @param {{root: string, mainRoot: string, cwd: string, env: Record<string, string | undefined>,
    *   actor: string, style: string, sender: string, data: RouteData, agents: any,
    *   channels: delivery.DeliveryData, wrapper: delivery.Wrapper,
-   *   adapters: Record<string, delivery.Adapter>, clock: () => number, sleep: (seconds: number) => void}} fields
+   *   adapters: Record<string, delivery.Adapter>, clock: () => number, sleep: (seconds: number) => void,
+   *   sessionId?: string}} fields
    */
   constructor(fields) {
     this.root = fields.root;
@@ -211,6 +234,7 @@ export class Context {
     this.adapters = fields.adapters;
     this.clock = fields.clock;
     this.sleep = fields.sleep;
+    this.sessionId = fields.sessionId ?? "";
     Object.freeze(this);
   }
 
@@ -538,6 +562,82 @@ export function readReport(assignment, context) {
 }
 
 /**
+ * The (character, length) of an opening code fence in a left-stripped line, CommonMark's rule:
+ * three or more of one character, and a backtick fence's info string holds no backtick.
+ * @param {string} line
+ * @returns {[string, number] | null}
+ */
+function _fenceOpen(line) {
+  if (line === "" || (line[0] !== "`" && line[0] !== "~")) {
+    return null;
+  }
+  const char = line[0];
+  let size = 0;
+  while (size < line.length && line[size] === char) {
+    size += 1;
+  }
+  if (size < 3) {
+    return null;
+  }
+  if (char === "`" && line.slice(size).includes("`")) {
+    return null;
+  }
+  return [char, size];
+}
+
+/**
+ * Whether a left-and-right-stripped line closes a fence: the same character, at least its length,
+ * and nothing after it but white space.
+ * @param {string} line
+ * @param {[string, number]} fence
+ * @returns {boolean}
+ */
+function _fenceClose(line, fence) {
+  const [char, size] = fence;
+  return line.length >= size && [...line].every((ch) => ch === char);
+}
+
+/**
+ * The values of the report's developer lines, outside fenced code blocks; the prefix is data.
+ * An unclosed fence runs to the end of the report.
+ * @param {Report} report
+ * @param {Context} context
+ * @returns {string[]}
+ */
+function _developerValues(report, context) {
+  const prefix = context.data.developer_prefix;
+  /** @type {string[]} */
+  const values = [];
+  /** @type {[string, number] | null} */
+  let fence = null;
+  for (const line of report.body.split("\n")) {
+    const stripped = pyLstrip(line);
+    if (fence !== null) {
+      if (_fenceClose(pyStrip(stripped), fence)) {
+        fence = null;
+      }
+      continue;
+    }
+    const opened = _fenceOpen(stripped);
+    if (opened !== null) {
+      fence = opened;
+      continue;
+    }
+    let candidate = stripped;
+    for (const marker of ["- ", "* "]) {
+      if (candidate.startsWith(marker)) {
+        candidate = candidate.slice(marker.length);
+        break;
+      }
+    }
+    if (candidate.startsWith(prefix)) {
+      values.push(pyStrip(candidate.slice(prefix.length)));
+    }
+  }
+  return values;
+}
+
+/**
  * The last attempt of this incarnation that sent the line, if any.
  * @param {Assignment} assignment
  * @returns {AttemptRow | null}
@@ -685,6 +785,14 @@ export function enroll(peer, context, { replaceExisting = false } = {}) {
     }
     const known = peer.terminal ? { ...peer, identity: _identity(peer.terminal, context) } : peer;
     writePeers(new Map([...peers, [known.name, known]]), context);
+    // Enrolling again removes the kept state: it is another session.
+    try {
+      fs.unlinkSync(_carePath(known.name, context));
+    } catch (exc) {
+      if (!isOSError(exc)) {
+        throw exc;
+      }
+    }
     return known;
   });
   return [context.text("enrolled", { name: enrolled.name, channels: _channelNames(enrolled) })];
@@ -793,20 +901,83 @@ function _outcome(lines, document = null, code = 0) {
 }
 
 /**
+ * Whether the path can be stat-ed: a missing path, or a file where a directory belongs, answers
+ * "no", as Python's `Path.exists` reads them; any other failure raises.
+ * @param {string} path
+ * @returns {boolean}
+ */
+function _exists(path) {
+  try {
+    fs.statSync(path);
+    return true;
+  } catch (error) {
+    const code = /** @type {{code?: string}} */ (error).code;
+    if (code !== "ENOENT" && code !== "ENOTDIR") {
+      throw error;
+    }
+    return false;
+  }
+}
+
+/**
+ * The peer's standing card as its absolute path, or null when it holds none.
+ * @param {string} peer
+ * @param {Context} context
+ * @returns {string | null}
+ * @throws {RouteRefusedError} the card cannot be read, is not a regular file, or holds more than the bound
+ */
+function _card(peer, context) {
+  const path = pyPath(context.stateDir, context.data.cards_folder, `${peer}.md`);
+  try {
+    if (!_exists(path)) {
+      return null;
+    }
+    if (!isFile(path)) {
+      throw context.refusal("card_unreadable", { path });
+    }
+    const text = readText(path);
+    if (!pyStrip(text)) {
+      return null;
+    }
+    const lines = pySplitlines(text);
+    if (lines.length > context.data.card_max_lines) {
+      throw context.refusal("card_long", { path, count: lines.length, max: context.data.card_max_lines });
+    }
+    return path;
+  } catch (error) {
+    if (error instanceof RouteRefusedError) {
+      throw error;
+    }
+    if (isOSError(error) || /** @type {Error} */ (error).name === "UnicodeDecodeError") {
+      throw context.refusal("card_unreadable", { path });
+    }
+    throw error;
+  }
+}
+
+/**
+ * The sent line, from the card read once before the send; it never re-reads the card.
  * @param {Assignment} assignment
  * @param {Context} context
+ * @param {string | null} card
  * @returns {string}
  */
-function _line(assignment, context) {
+function _line(assignment, context, card) {
   const { data } = context;
-  const line = fill(data.line, {
+  let line = fill(data.line, {
     brief: assignment.brief,
     report: assignment.report,
     ack: _ack(assignment, context),
     ready: fill(data.ready, { id: assignment.id }),
   });
+  if (card !== null) {
+    line += fill(data.line_card, { card });
+  }
   const remarks = assignment.returns.at(-1);
-  return remarks === undefined ? line : line + fill(data.line_remarks, { remarks });
+  if (remarks !== undefined) {
+    line += fill(data.line_remarks, { remarks });
+  }
+  return line;
 }
 
 /**
@@ -1092,6 +1263,9 @@ export function send(request, context) {
 function _sendLocked(request, peer, brief, context) {
   const assignment = _prepare(request, peer, brief, context);
   _checkAssignment(assignment, context);
+  // The card is read once here, before the record is written and before the controlling print;
+  // the line is built from it and the delivery, the print and the document all carry that line.
+  const card = _card(request.peer, context);
   const endpoint = _endpoint(peer, context);
   const gone = _wrapperGone(peer, endpoint, context);
   const offered = delivery.ladder(endpoint, context.channels);
@@ -1100,35 +1274,39 @@ function _sendLocked(request, peer, brief, context) {
     const usable = channels.filter((channel) => !Object.hasOwn(gone, channel));
     throw context.refusal("controlling", { peer: peer.name, brief, channel: usable[0] });
   }
-  // The record is on disk before anything leaves, so a crash after a send cannot lose the assignment.
-  writeAssignment(assignment, context);
-  const line = _line(assignment, context);
-  const out = Object.fromEntries(
-    Object.entries(gone).map(([name, reason]) => [name, delivery.unavailable(name, reason)]),
-  );
-  const adapters = { ...context.adapters, ...out };
-  const attempts = delivery.deliver(endpoint, line, { channels, adapters, data: context.channels });
-  const at = _stamp(context.clock());
-  const rows = attempts.map(({ channel, result, reason }) => ({
-    incarnation: assignment.incarnation,
-    channel,
-    result,
-    reason,
-    at,
-  }));
-  writeAssignment({ ...assignment, attempts: [...assignment.attempts, ...rows] }, context);
-  return _sentOutcome(assignment, { peer, attempts, gaps: offered.gaps }, context);
+  // The record is on disk before anything leaves, so a crash after a send cannot lose the
+  // assignment; the peer's lock is held from before the record is written until the attempts are
+  // written, so an act on the same peer cannot type between them.
+  return _locked(context, peer.name, () => {
+    writeAssignment(assignment, context);
+    const line = _line(assignment, context, card);
+    const out = Object.fromEntries(
+      Object.entries(gone).map(([name, reason]) => [name, delivery.unavailable(name, reason)]),
+    );
+    const adapters = { ...context.adapters, ...out };
+    const attempts = delivery.deliver(endpoint, line, { channels, adapters, data: context.channels });
+    const at = _stamp(context.clock());
+    const rows = attempts.map(({ channel, result, reason }) => ({
+      incarnation: assignment.incarnation,
+      channel,
+      result,
+      reason,
+      at,
+    }));
+    writeAssignment({ ...assignment, attempts: [...assignment.attempts, ...rows] }, context);
+    return _sentOutcome(assignment, { peer, attempts, gaps: offered.gaps }, line, context);
+  });
 }
 
 /**
  * @param {Assignment} assignment
  * @param {{peer: Peer, attempts: delivery.Attempt[], gaps: readonly string[]}} delivered
+ * @param {string} line the line the send built, carried through to the print and the document
  * @param {Context} context
  * @returns {Outcome}
  */
-function _sentOutcome(assignment, { peer, attempts, gaps }, context) {
+function _sentOutcome(assignment, { peer, attempts, gaps }, line, context) {
   const last = /** @type {delivery.Attempt} */ (attempts.at(-1));
-  const line = _line(assignment, context);
   const values = { id: assignment.id, peer: peer.name, channel: last.channel, native: peer.native, line };
   let following;
   /** @type {"done" | "handed" | "deferred"} */
@@ -1303,13 +1481,44 @@ function _evaluationRow(assignment, context) {
 export function accept(assignmentId, context) {
   _refuseAutonomous(context);
   const { brief } = readAssignment(assignmentId, context);
-  _locked(context, brief, () => {
+  let notKept = "";
+  const instructions = _locked(context, brief, () => {
     const assignment = readAssignment(assignmentId, context);
-    _checkReport(assignment, _reported(assignment, context), context);
-    appendEvaluation(_evaluationRow(assignment, context), evaluationsPath(context.mainRoot));
-    writeAssignment({ ...assignment, closed: "accepted" }, context);
+    const report = _reported(assignment, context);
+    _checkReport(assignment, report, context);
+    const values = _developerValues(report, context);
+    if (!values.some(Boolean)) {
+      throw context.refusal("no_developer_line", { id: assignmentId });
+    }
+    // The peer's lock is taken before the row is appended, so a refused acceptance leaves no row;
+    // the count is kept after the assignment is closed — the wrapper that does not answer, or a
+    // peer with no terminal, keeps null, and an acceptance whose count cannot be kept succeeds all
+    // the same and says so in one line of its own.
+    const peer = readPeers(context).get(assignment.peer);
+    notKept = "";
+    _locked(context, assignment.peer, () => {
+      appendEvaluation(_evaluationRow(assignment, context), evaluationsPath(context.mainRoot));
+      writeAssignment({ ...assignment, closed: "accepted" }, context);
+      const turn = peer !== undefined && peer.terminal !== "" ? context.wrapper.turns(peer.terminal) : null;
+      try {
+        _writeCare({ turn, cleared_at: "" }, assignment.peer, context);
+      } catch (exc) {
+        if (!isOSError(exc)) {
+          throw exc;
+        }
+        notKept = context.text("care_keep_failed", { path: _carePath(assignment.peer, context) });
+      }
+    });
+    return values.filter((value) => value !== "" && value !== "none");
   });
-  return [context.text("accepted", { id: assignmentId })];
+  const lines = [
+    context.text("accepted", { id: assignmentId }),
+    ...instructions.map((instruction) => context.text("developer_word", { instruction })),
+  ];
+  if (notKept !== "") {
+    lines.push(notKept);
+  }
+  return lines;
 }
 
 /**
@@ -1322,26 +1531,32 @@ export function accept(assignmentId, context) {
 function _openRound(assignmentId, text, context) {
   const assignment = readAssignment(assignmentId, context);
   _reported(assignment, context);
+  // The card is read before the remarks file is written, so a refused return leaves nothing changed.
+  _card(assignment.peer, context);
   const count = assignment.returns.length;
   if (count >= context.data.max_returns) {
     throw context.refusal("too_many", { id: assignment.id, count });
   }
   const { dir, name } = posix.parse(assignment.brief);
   const path = pyPath(dir, `${name}-remarks-${assignment.id}-${count + 1}.md`);
-  try {
-    writeExclusive(path, text);
-  } catch (exc) {
-    if (/** @type {NodeJS.ErrnoException} */ (exc).code !== "EEXIST") {
-      throw exc;
-    }
-    throw context.refusal("remarks_taken", { path });
-  }
+  // The peer's lock is taken before the remarks file is written, so a refused return leaves no
+  // file and no record, and the retry is not refused because of one.
   const returned = {
     ...assignment,
     incarnation: assignment.incarnation + 1,
     returns: [...assignment.returns, path],
   };
-  writeAssignment(returned, context);
+  _locked(context, assignment.peer, () => {
+    try {
+      writeExclusive(path, text);
+    } catch (exc) {
+      if (/** @type {NodeJS.ErrnoException} */ (exc).code !== "EEXIST") {
+        throw exc;
+      }
+      throw context.refusal("remarks_taken", { path });
+    }
+    writeAssignment(returned, context);
+  });
   return { returned, path };
 }
 
@@ -1388,6 +1603,682 @@ export function release(assignmentId, context) {
     return assignment;
   });
   return [context.text("released", { id: released.id, peer: released.peer })];
+}
+
+// --------------------------------------------------------------------------------------
+// the fill and the advice, between assignments (R17)
+// --------------------------------------------------------------------------------------
+
+/**
+ * The ergon a brief belongs to: the path part right after `.ergon`; null when the path holds none.
+ * @param {string} brief
+ * @returns {string | null}
+ */
+function _ergon(brief) {
+  const parts = brief.split("/");
+  for (let index = 0; index < parts.length - 1; index += 1) {
+    if (parts[index] === ERGON_DIR_NAME) {
+      return parts[index + 1];
+    }
+  }
+  return null;
+}
+
+/**
+ * The peer's last delivered assignment: the newest `at` among the `sent` attempts, over all of them.
+ * @param {Assignment[]} assignments
+ * @returns {Assignment | null}
+ */
+function _lastDelivered(assignments) {
+  /** @type {[number, Assignment] | null} */
+  let best = null;
+  for (const assignment of assignments) {
+    const sent = assignment.attempts.filter((attempt) => attempt.result === delivery.Result.SENT);
+    if (sent.length === 0) {
+      continue;
+    }
+    const newest = Math.max(...sent.map((attempt) => _epoch(attempt.at)));
+    if (best === null || newest > best[0]) {
+      best = [newest, assignment];
+    }
+  }
+  return best === null ? null : best[1];
+}
+
+/** The fill's unknown reason for a session cleared since the last assignment; route's own, not session_fill's. */
+const CLEARED = "cleared";
+
+/** The unknown-fill codes and the text each reads with. */
+const UNKNOWN_TEXTS = /** @type {Record<string, string>} */ (
+  Object.freeze({
+    [sessionFill.NO_READER]: "care_unknown_no_reader",
+    [sessionFill.NO_ASSIGNMENT]: "care_unknown_no_assignment",
+    [sessionFill.NO_RECORD]: "care_unknown_no_record",
+    [sessionFill.MANY_RECORDS]: "care_unknown_many_records",
+    [sessionFill.NO_FILL]: "care_unknown_no_fill",
+    [CLEARED]: "care_unknown_cleared",
+  })
+);
+
+/**
+ * What `<state dir>/care/<peer>.json` keeps: the terminal's turn count and when the session was cleared.
+ * @typedef {{turn: number | null, cleared_at: string}} Care
+ */
+
+/**
+ * @param {string} peer
+ * @param {Context} context
+ * @returns {string}
+ */
+function _carePath(peer, context) {
+  return pyPath(context.stateDir, context.data.care_folder, `${peer}.json`);
+}
+
+/**
+ * The kept state of `peer`; an absent file is no kept count and no clear, a broken one is refused.
+ * @param {string} peer
+ * @param {Context} context
+ * @returns {Care}
+ */
+function _readCare(peer, context) {
+  const path = _carePath(peer, context);
+  let stat;
+  try {
+    stat = fs.statSync(path);
+  } catch (exc) {
+    if (/** @type {NodeJS.ErrnoException} */ (exc).code === "ENOENT") {
+      return { turn: null, cleared_at: "" };
+    }
+    if (!isOSError(exc)) {
+      throw exc;
+    }
+    throw context.refusal("broken", { path });
+  }
+  if (!stat.isFile()) {
+    throw context.refusal("broken", { path });
+  }
+  const row = _readRecord(path);
+  if (!isDict(row)) {
+    throw context.refusal("broken", { path });
+  }
+  const fields = /** @type {Record<string, any>} */ (row);
+  if (!_careValid(fields)) {
+    throw context.refusal("broken", { path });
+  }
+  return { turn: fields.turn, cleared_at: fields.cleared_at };
+}
+
+/**
+ * Whether a read care record holds the two fields, each well-formed: a turn that is null or a
+ * number with no fractional part up to the last integer a double spells exactly, and a
+ * cleared_at that is empty or exactly the form `_stamp` writes at a real time.
+ * @param {Record<string, any>} row
+ * @returns {boolean}
+ */
+function _careValid(row) {
+  return (
+    Object.keys(row).length === 2 &&
+    Object.hasOwn(row, "turn") &&
+    Object.hasOwn(row, "cleared_at") &&
+    (row.turn === null ||
+      (typeof row.turn === "number" && Number.isInteger(row.turn) && row.turn <= Number.MAX_SAFE_INTEGER)) &&
+    typeof row.cleared_at === "string" &&
+    (row.cleared_at === "" || !_stampBroken(row.cleared_at))
+  );
+}
+
+/** The form `_stamp` writes and no other; a `cleared_at` outside it is a broken record. */
+const _STAMP = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})\+00:00$/u;
+
+/**
+ * Whether a stamp is not of the written form, or not a real time.
+ * @param {string} stamp
+ * @returns {boolean}
+ */
+function _stampBroken(stamp) {
+  const match = _STAMP.exec(stamp);
+  if (match === null) {
+    return true;
+  }
+  const [year, month, day, hour, minute, second] = match.slice(1).map(Number);
+  const moment = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+  return (
+    moment.getUTCFullYear() !== year ||
+    moment.getUTCMonth() + 1 !== month ||
+    moment.getUTCDate() !== day ||
+    moment.getUTCHours() !== hour ||
+    moment.getUTCMinutes() !== minute ||
+    moment.getUTCSeconds() !== second
+  );
+}
+
+/**
+ * Persist the kept state atomically.
+ * @param {Care} care
+ * @param {string} peer
+ * @param {Context} context
+ */
+function _writeCare(care, peer, context) {
+  _save({ turn: care.turn, cleared_at: care.cleared_at }, _carePath(peer, context));
+}
+
+/**
+ * Keep the terminal's count again when an act is done; the wrapper that does not answer keeps null.
+ * @param {Peer} peer
+ * @param {Context} context
+ * @param {Care} care
+ * @param {string} [clearedAt]
+ */
+function _keepCare(peer, context, care, clearedAt) {
+  const turn = peer.terminal ? context.wrapper.turns(peer.terminal) : null;
+  _writeCare({ turn, cleared_at: clearedAt === undefined ? care.cleared_at : clearedAt }, peer.name, context);
+}
+
+/**
+ * Whether the session was cleared at or after the peer's last delivered attempt.
+ * @param {Care} care
+ * @param {Assignment | null} delivered
+ * @returns {boolean}
+ */
+function _clearedSince(care, delivered) {
+  if (care.cleared_at === "" || delivered === null) {
+    return false;
+  }
+  const sent = delivered.attempts
+    .filter((attempt) => attempt.result === delivery.Result.SENT)
+    .map((attempt) => _epoch(attempt.at));
+  return _epoch(care.cleared_at) >= Math.max(...sent);
+}
+
+/**
+ * The fill of the peer's context, the clear counted in: a session cleared since the last delivered
+ * attempt has no readable record, and its fill is unknown with its own reason.
+ * @param {Care} care
+ * @param {Assignment | null} delivered
+ * @param {Peer} peer
+ * @param {Context} context
+ * @returns {sessionFill.Fill}
+ */
+function _contextFill(care, delivered, peer, context) {
+  if (_clearedSince(care, delivered)) {
+    return new sessionFill.Fill(null, null, false, CLEARED);
+  }
+  return _fill(delivered, peer, context);
+}
+
+/**
+ * A harness home named by the environment (`_learn._home`'s rule); null takes the reader's default.
+ * @param {Record<string, string | undefined>} env
+ * @param {string} variable
+ * @returns {string | null}
+ */
+function _home(env, variable) {
+  const named = env[variable];
+  return named === undefined || named === "" ? null : named;
+}
+
+/**
+ * The fill of the peer's context, read from the record of its last delivered assignment.
+ * @param {Assignment | null} delivered
+ * @param {Peer} peer
+ * @param {Context} context
+ * @returns {sessionFill.Fill}
+ */
+function _fill(delivered, peer, context) {
+  if (delivered === null) {
+    return new sessionFill.Fill(null, null, false, sessionFill.NO_ASSIGNMENT);
+  }
+  const sent = delivered.attempts.filter((attempt) => attempt.result === delivery.Result.SENT);
+  const since = new Date(Math.min(...sent.map((attempt) => _epoch(attempt.at))) * 1000);
+  /** @type {string[]} */
+  const acks = [];
+  for (let number = 1; number <= delivered.incarnation; number += 1) {
+    acks.push(fill(context.data.ack, { id: delivered.id, incarnation: pyStr(number) }));
+  }
+  return sessionFill.peerFill(
+    new sessionFill.FillRequest({
+      layout: Object.hasOwn(context.data.record_layouts, peer.harness) ? context.data.record_layouts[peer.harness] : "",
+      root: context.mainRoot,
+      since,
+      acks,
+      sessionId: context.sessionId,
+      claudeHome: _home(context.env, "CLAUDE_CONFIG_DIR"),
+      codexHome: _home(context.env, "CODEX_HOME"),
+    }),
+  );
+}
+
+/**
+ * The cap or the share of the window, whichever is less; without a window the cap. Integer math,
+ * no float.
+ * @param {sessionFill.Fill} fill
+ * @param {Context} context
+ * @returns {number}
+ */
+function _threshold(fill, context) {
+  const cap = context.data.threshold_tokens;
+  if (fill.window === null) {
+    return cap;
+  }
+  return Math.min(cap, Math.floor((fill.window * context.data.threshold_percent) / 100));
+}
+
+/**
+ * The text key naming why the ergons do not compare, or `""` when they do.
+ * @param {string | null} nextPath
+ * @param {string | null} nextErgon
+ * @param {string | null} lastErgon
+ * @returns {string}
+ */
+function _clauseKey(nextPath, nextErgon, lastErgon) {
+  if (nextPath === null) {
+    return "care_no_next";
+  }
+  if (nextErgon === null) {
+    return "care_next_not_ergon";
+  }
+  if (lastErgon === null) {
+    return "care_last_not_ergon";
+  }
+  return "";
+}
+
+/**
+ * `[word, reason key, clause key]`: the same ergon reads the fill, another clears, a clause sits
+ * before.
+ * @param {sessionFill.Fill} fill
+ * @param {string | null} nextPath
+ * @param {string | null} nextErgon
+ * @param {string | null} lastErgon
+ * @param {number} threshold
+ * @returns {[string, string, string]}
+ */
+function _advice(fill, nextPath, nextErgon, lastErgon, threshold) {
+  const comparable = nextPath !== null && nextErgon !== null && lastErgon !== null;
+  if (comparable && nextErgon !== lastErgon) {
+    return ["clear", "care_clear", ""];
+  }
+  const clause = comparable ? "" : _clauseKey(nextPath, nextErgon, lastErgon);
+  if (fill.tokens !== null && fill.tokens >= threshold) {
+    return ["compact", "care_compact", clause];
+  }
+  if (fill.tokens === null) {
+    return ["go on", "care_go_unknown", clause];
+  }
+  return ["go on", "care_go_on", clause];
+}
+
+/**
+ * The fill as the line shows it: the number, an estimate's mark, or `unknown` with its reason.
+ * @param {sessionFill.Fill} fill
+ * @param {Assignment | null} delivered
+ * @param {Peer} peer
+ * @param {Context} context
+ * @returns {string}
+ */
+function _fillText(fill, delivered, peer, context) {
+  if (fill.tokens !== null) {
+    return String(fill.tokens) + (fill.estimated ? context.text("care_estimate") : "");
+  }
+  /** @type {Record<string, unknown>} */
+  let values;
+  if (fill.unknown === sessionFill.NO_READER) {
+    values = { harness: peer.harness };
+  } else if (fill.unknown === sessionFill.NO_ASSIGNMENT || fill.unknown === sessionFill.NO_FILL) {
+    values = { peer: peer.name };
+  } else {
+    values = { peer: peer.name, id: delivered !== null ? delivered.id : "" };
+  }
+  return context.text("care_unknown_fill", { reason: context.text(UNKNOWN_TEXTS[fill.unknown], values) });
+}
+
+/**
+ * The share of the window, rounded down; absent without a fill or a window.
+ * @param {sessionFill.Fill} fill
+ * @param {Context} context
+ * @returns {string}
+ */
+function _percentText(fill, context) {
+  if (fill.tokens === null || fill.window === null) {
+    return context.text("care_absent");
+  }
+  return context.text("care_percent", { value: Math.floor((fill.tokens * 100) / fill.window) });
+}
+
+/**
+ * The `--next` path when given: refused when it is not a file.
+ * @param {string | null} nextBrief
+ * @param {Context} context
+ * @returns {string | null}
+ */
+function _nextPath(nextBrief, context) {
+  if (nextBrief === null) {
+    return null;
+  }
+  const path = _checkedPath(nextBrief, context);
+  if (!isFile(path)) {
+    throw context.refusal("no_file", { path });
+  }
+  return path;
+}
+
+/**
+ * The advice word and its reason: wait while an assignment is open, else the table's — unless the
+ * session was cleared since the last assignment, when every next brief goes on.
+ * @param {{mine: Assignment[], delivered: Assignment | null, fill: sessionFill.Fill, nextPath: string | null,
+ *   nextErgon: string | null, lastErgon: string | null, threshold: number, cleared: boolean}} counsel
+ * @param {Context} context
+ * @returns {[string, string]}
+ */
+function _word(counsel, context) {
+  const openBlock = counsel.mine.find((assignment) => !assignment.closed) ?? null;
+  const blocker = counsel.delivered !== null && !counsel.delivered.closed ? counsel.delivered : openBlock;
+  if (blocker !== null) {
+    return ["wait", context.text("care_wait", { id: blocker.id })];
+  }
+  if (counsel.cleared) {
+    return ["go on", context.text("care_cleared_advice")];
+  }
+  const [adviceWord, reasonKey, clauseKey] = _advice(
+    counsel.fill,
+    counsel.nextPath,
+    counsel.nextErgon,
+    counsel.lastErgon,
+    counsel.threshold,
+  );
+  const reason = context.text(reasonKey);
+  return [adviceWord, clauseKey === "" ? reason : `${context.text(clauseKey)}; ${reason}`];
+}
+
+/**
+ * How full the peer's context is and what to do with it before the next assignment; changes nothing.
+ * @param {string} peerName
+ * @param {string | null} nextBrief
+ * @param {Context} context
+ * @returns {Outcome}
+ */
+function care(peerName, nextBrief, context) {
+  _refuseAutonomous(context);
+  _checkPeerName(peerName, context);
+  const peer = readPeers(context).get(peerName);
+  if (peer === undefined) {
+    throw context.refusal("stranger", { name: peerName });
+  }
+  const nextPath = _nextPath(nextBrief, context);
+  const mine = readAssignments(context).filter((assignment) => assignment.peer === peerName);
+  const delivered = _lastDelivered(mine);
+  const kept = _readCare(peerName, context);
+  const cleared = _clearedSince(kept, delivered);
+  const fill = _contextFill(kept, delivered, peer, context);
+  const threshold = _threshold(fill, context);
+  const nextErgon = nextPath !== null ? _ergon(nextPath) : null;
+  const lastErgon = delivered !== null ? _ergon(delivered.brief) : null;
+  const [word, reason] = _word({ mine, delivered, fill, nextPath, nextErgon, lastErgon, threshold, cleared }, context);
+  const lines = [
+    context.text("care_line", {
+      peer: peerName,
+      fill: _fillText(fill, delivered, peer, context),
+      window: fill.window !== null ? fill.window : context.text("care_absent"),
+      percent: _percentText(fill, context),
+      threshold,
+    }),
+    context.text("care_advice", { word, reason }),
+  ];
+  const document = {
+    peer: peerName,
+    fill: fill.tokens,
+    window: fill.window,
+    estimated: fill.estimated,
+    threshold,
+    next_ergon: nextErgon,
+    last_ergon: lastErgon,
+    advice: word,
+    reason,
+  };
+  return _outcome(lines, document);
+}
+
+// --------------------------------------------------------------------------------------
+// the acts: compact and clear, typed between assignments (R17, R18)
+// --------------------------------------------------------------------------------------
+
+/**
+ * The checks every care act shares: the style, the name, the enrolment.
+ * @param {string} peerName
+ * @param {Context} context
+ * @returns {[Peer, Assignment[]]}
+ */
+function _carePeer(peerName, context) {
+  _refuseAutonomous(context);
+  _checkPeerName(peerName, context);
+  const peer = readPeers(context).get(peerName);
+  if (peer === undefined) {
+    throw context.refusal("stranger", { name: peerName });
+  }
+  return [peer, readAssignments(context).filter((assignment) => assignment.peer === peerName)];
+}
+
+/**
+ * The peer's open assignment: one not closed, reported or not accepted alike.
+ * @param {Assignment[]} mine
+ * @returns {Assignment | null}
+ */
+function _openBlock(mine) {
+  return mine.find((assignment) => !assignment.closed) ?? null;
+}
+
+/**
+ * Refuse when the terminal cannot be seen or runs another session.
+ * @param {Peer} peer
+ * @param {Context} context
+ */
+function _careTerminal(peer, context) {
+  const { identity, reason } = context.wrapper.identify(peer.terminal);
+  if (identity === null) {
+    throw context.refusal("no_terminal", { terminal: peer.terminal, reason });
+  }
+  if (delivery.Identity.fromRecord(peer.identity ?? {}).differs(identity)) {
+    throw context.refusal("changed", { name: peer.name, harness: peer.harness, terminal: peer.terminal });
+  }
+}
+
+/**
+ * The developer acts: one line naming the peer and, when the harness has a row, the command.
+ * @param {Peer} peer
+ * @param {string} command
+ * @param {Context} context
+ * @returns {Outcome}
+ */
+function _handed(peer, command, context) {
+  const line =
+    command !== ""
+      ? context.text("care_handed", { peer: peer.name, command })
+      : context.text("care_handed_blank", { peer: peer.name, harness: peer.harness });
+  return _outcome(
+    [line],
+    { peer: peer.name, harness: peer.harness, command, result: "handed" },
+    context.data.exit.handed,
+  );
+}
+
+/**
+ * Refuse the act that lacks the developer's word, naming what is missing.
+ * @param {string} verb
+ * @param {Peer} peer
+ * @param {string} command
+ * @param {{care: Care, fill: sessionFill.Fill}} kept the kept state and the fill read before typing
+ * @param {Context} context
+ */
+function _careConsent(verb, peer, command, { care, fill }, context) {
+  if (verb === "clear") {
+    throw context.refusal("care_ask_clear");
+  }
+  if (context.style === "controlling") {
+    throw context.refusal("care_controlling", { peer: peer.name, command });
+  }
+  const now = context.wrapper.turns(peer.terminal);
+  if (now === null || care.turn === null || now !== care.turn) {
+    const absent = context.text("care_absent");
+    throw context.refusal("care_ask_turns", {
+      peer: peer.name,
+      now: now === null ? absent : String(now),
+      kept: care.turn === null ? absent : String(care.turn),
+    });
+  }
+  if (fill.tokens === null) {
+    throw context.refusal("care_ask_fill", { peer: peer.name });
+  }
+}
+
+/**
+ * Poll the record until a compaction newer than `before` shows, or the bound passes.
+ * @param {sessionFill.Fill} before
+ * @param {Assignment | null} delivered
+ * @param {Peer} peer
+ * @param {Context} context
+ * @returns {sessionFill.Fill | null}
+ */
+function _watchCompaction(before, delivered, peer, context) {
+  const deadline = context.clock() + context.data.compact_wait_s;
+  for (;;) {
+    const after = _fill(delivered, peer, context);
+    if (after.estimated && after.tokens !== before.tokens) {
+      return after;
+    }
+    if (context.clock() >= deadline) {
+      return null;
+    }
+    context.sleep(context.data.wait_poll_s);
+  }
+}
+
+/**
+ * The harness's row for the act's verbs, or undefined when the harness has no row of its own —
+ * looked up by own property, so a harness named like an object's member finds none.
+ * @param {Peer} peer
+ * @param {Context} context
+ * @returns {{compact: string, clear: string, measured?: string} | undefined}
+ */
+function _careRow(peer, context) {
+  return Object.hasOwn(context.data.care_commands, peer.harness) ? context.data.care_commands[peer.harness] : undefined;
+}
+
+/**
+ * The act the wrapper's own answer deferred: its text, exit 4.
+ * @param {Peer} peer
+ * @param {string} command
+ * @param {delivery.Attempt} attempt
+ * @param {Context} context
+ * @returns {Outcome}
+ */
+function _careDeferred(peer, command, attempt, context) {
+  const document = { peer: peer.name, command, result: "deferred", reason: attempt.reason };
+  return _outcome([attempt.reason], document, context.data.exit.deferred);
+}
+
+/**
+ * After the clear was typed: keep the count and the stamp, and say the fill is known again after
+ * the next assignment.
+ * @param {Peer} peer
+ * @param {string} command
+ * @param {Care} care
+ * @param {Context} context
+ * @returns {Outcome}
+ */
+function _clearedAct(peer, command, care, context) {
+  _keepCare(peer, context, care, _stamp(context.clock()));
+  return _outcome([context.text("care_cleared", { command, peer: peer.name })], {
+    peer: peer.name,
+    command,
+    result: "cleared",
+  });
+}
+
+/**
+ * After the compact was typed: keep the count, and say whether the record shows a compaction.
+ * @param {Peer} peer
+ * @param {string} command
+ * @param {Care} care
+ * @param {{before: sessionFill.Fill, delivered: Assignment | null}} read the fill read before typing
+ * @param {Context} context
+ * @returns {Outcome}
+ */
+function _compacted(peer, command, care, { before, delivered }, context) {
+  // A session cleared since the last assignment is not watched: its old record cannot show the
+  // new compaction, and a record that already ended in one is never reported as the new one.
+  const after = before.unknown === CLEARED ? null : _watchCompaction(before, delivered, peer, context);
+  _keepCare(peer, context, care);
+  const document = {
+    peer: peer.name,
+    command,
+    result: after !== null ? "compacted" : "no_compaction",
+    fill_before: before.tokens,
+    fill_after: after !== null ? after.tokens : null,
+  };
+  if (after === null) {
+    return _outcome(
+      [context.text("care_no_compaction", { command, peer: peer.name })],
+      document,
+      context.data.exit.refused,
+    );
+  }
+  return _outcome(
+    [
+      context.text("care_typed", { command, peer: peer.name }),
+      context.text("care_compacted", {
+        before: _fillText(before, delivered, peer, context),
+        after: String(after.tokens),
+      }),
+    ],
+    document,
+  );
+}
+
+/**
+ * Type the harness's own command into the peer's session between assignments, and say what came of it.
+ * @param {string} verb
+ * @param {string} peerName
+ * @param {boolean} confirmed
+ * @param {Context} context
+ * @returns {Outcome}
+ */
+function _careAct(verb, peerName, confirmed, context) {
+  return _locked(context, peerName, () => {
+    const [peer, mine] = _carePeer(peerName, context);
+    const blocker = _openBlock(mine);
+    if (blocker !== null) {
+      throw context.refusal("care_wait", { id: blocker.id });
+    }
+    const row = _careRow(peer, context);
+    if (row === undefined || !Object.hasOwn(row, "measured") || peer.terminal === "") {
+      return _handed(peer, row === undefined ? "" : String(row[/** @type {"compact" | "clear"} */ (verb)]), context);
+    }
+    const command = String(row[/** @type {"compact" | "clear"} */ (verb)]);
+    _careTerminal(peer, context);
+    const kept = _readCare(peer.name, context);
+    const delivered = _lastDelivered(mine);
+    const before = _contextFill(kept, delivered, peer, context);
+    if (!confirmed) {
+      _careConsent(verb, peer, command, { care: kept, fill: before }, context);
+    }
+    const endpoint = _endpoint(peer, context);
+    const attempts = delivery.deliver(endpoint, command, {
+      channels: ["wrapper"],
+      adapters: context.adapters,
+      data: context.channels,
+    });
+    const attempt = /** @type {delivery.Attempt} */ (attempts.at(-1));
+    if (attempt.result === delivery.Result.DEFERRED) {
+      return _careDeferred(peer, command, attempt, context);
+    }
+    if (attempt.result !== delivery.Result.SENT) {
+      throw new RouteRefusedError([attempt.reason]);
+    }
+    if (verb === "clear") {
+      return _clearedAct(peer, command, kept, context);
+    }
+    return _compacted(peer, command, kept, { before, delivered }, context);
+  });
 }
 
 // --------------------------------------------------------------------------------------
@@ -1536,6 +2427,9 @@ const VERBS = {
   accept: { positional: "id" },
   return: { positional: "id", options: { remarks: { type: "string" } }, required: ["remarks"] },
   release: { positional: "id" },
+  care: { positional: "peer", options: { next: { type: "string" }, ...JSON_OPTION } },
+  compact: { positional: "peer", options: { confirmed: { type: "boolean" }, ...JSON_OPTION } },
+  clear: { positional: "peer", options: { confirmed: { type: "boolean" }, ...JSON_OPTION } },
 };
 
 /** A command line the parser refuses. */
@@ -1697,6 +2591,9 @@ const HANDLERS = {
   accept: ({ subject }, context) => _outcome(accept(subject, context)),
   return: ({ subject, values }, context) => returnReport(subject, values.remarks, context),
   release: ({ subject }, context) => _outcome(release(subject, context)),
+  care: ({ subject, values }, context) => care(subject, values.next ?? null, context),
+  compact: ({ subject, values }, context) => _careAct("compact", subject, values.confirmed ?? false, context),
+  clear: ({ subject, values }, context) => _careAct("clear", subject, values.confirmed ?? false, context),
 };
 
 /**
@@ -1775,6 +2672,7 @@ function _context(args, { root, cwd, data }, ports) {
     adapters: { ...delivery.defaultAdapters(wrapper, channels), ...ports.adapters },
     clock: ports.clock ?? (() => Date.now() / 1000),
     sleep: ports.sleep ?? _sleep,
+    sessionId,
   });
 }
 

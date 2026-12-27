@@ -539,6 +539,20 @@ export class Wrapper {
   }
 
   /**
+   * The session's turn count, or null when the terminal cannot be seen or names no count.
+   *
+   * The wrapper counts the turns, not their author: a count that moved says only that perhaps
+   * someone wrote there (design §3.6). A number with no fractional part counts, however it is
+   * written, up to the last integer a double spells exactly; past it there is no count.
+   * @param {string} terminal
+   * @returns {number | null}
+   */
+  turns(terminal) {
+    const turn = (this._look(terminal).document ?? {}).turn;
+    return typeof turn === "number" && Number.isInteger(turn) && turn <= Number.MAX_SAFE_INTEGER ? turn : null;
+  }
+
+  /**
    * Start `argv` in a new background terminal: its address, or an empty one with why.
    * @param {string} name
    * @param {string} cwd

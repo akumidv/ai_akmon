@@ -29,6 +29,9 @@ import park
 
 from common import jsondata
 
+#: The last integer a double spells exactly; a count past it is no count.
+_SAFE_INT_MAX = 9007199254740991
+
 
 class Result(enum.StrEnum):
     """What one attempt on one channel came to."""
@@ -290,6 +293,21 @@ class Wrapper:
         """The session's own status (``idle``, ``working``, ...), or an empty string when it has none."""
         document, _reason = self._look(terminal)
         return _session_state(document or {})
+
+    def turns(self, terminal: str) -> int | None:
+        """The session's turn count, or ``None`` when the terminal cannot be seen or names no count.
+
+        The wrapper counts the turns, not their author: a count that moved says only that perhaps
+        someone wrote there (design §3.6). A number with no fractional part counts, however it is
+        written, up to the last integer a double spells exactly; past it there is no count.
+        """
+        document, _reason = self._look(terminal)
+        turn = (document or {}).get("turn")
+        if isinstance(turn, bool) or not isinstance(turn, int | float):
+            return None
+        if isinstance(turn, float) and not turn.is_integer():
+            return None
+        return int(turn) if int(turn) <= _SAFE_INT_MAX else None
 
     def start(self, name: str, cwd: str, argv: Sequence[str]) -> tuple[str, str]:
         """Start ``argv`` in a new background terminal: its address, or an empty one with why."""

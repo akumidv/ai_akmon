@@ -1,0 +1,27 @@
+# Without --next the advice is the same ergon's, and the reason says which of the two it was (R17.1).
+id = "tools/route-care-no-next"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:model_routing/route"]
+
+[fixture]
+attach = "none"
+
+[fixture.files]
+"_aitna/.akmon.toml" = ""
+"_aitna/.local/route/peers.json" = "{\n  \"peers\": {\n    \"bob\": {\n      \"harness\": \"claude\",\n      \"native\": \"\",\n      \"terminal\": \"\",\n      \"inbox\": true,\n      \"worktree\": \"\",\n      \"identity\": null\n    }\n  }\n}\n"
+"_aitna/.local/route/assignments/call-0123456789.json" = "{\n  \"id\": \"call-0123456789\",\n  \"peer\": \"bob\",\n  \"brief\": \"meta/.ergon/E1-x/BRIEF.md\",\n  \"report\": \"meta/.ergon/E1-x/REPORT.md\",\n  \"worktree\": \"\",\n  \"writes\": false,\n  \"incarnation\": 1,\n  \"closed\": \"accepted\",\n  \"returns\": [],\n  \"attempts\": [\n    {\n      \"incarnation\": 1,\n      \"channel\": \"inbox\",\n      \"result\": \"sent\",\n      \"reason\": \"written\",\n      \"at\": \"2020-01-01T00:00:00+00:00\"\n    }\n  ]\n}\n"
+
+[env]
+AKMON_ACTOR = "developer"
+CLAUDECODE = ""
+HOME = "{{tmp}}"
+
+[run]
+tool = "model_routing/route"
+argv = ["care", "bob"]
+
+[expected]
+exit = 0
+stderr = ""
+stdout = "bob: fill unknown (no session record of bob holds the acknowledgement of {{call-id}}), window none, none, threshold 200000\nadvice: go on — no next was given; nothing is compacted without a known fill\n"

@@ -5,7 +5,9 @@
  *
  * Claude Code writes `~/.claude/projects/<munged-root>/<session-id>.jsonl`; Codex writes
  * `~/.codex/sessions/<yyyy>/<mm>/<dd>/rollout-*.jsonl` whose first line is a `session_meta` record
- * carrying the session's `id` and `cwd`. A learning run reads this project's sessions only: a
+ * carrying the session's `id` and `cwd`; Qwen Code writes
+ * `~/.qwen/projects/<folder>/chats/<session-id>.jsonl`, the folder named as Claude Code's is (M272).
+ * A learning run reads this project's sessions only: a
  * Claude directory is the one named by the project root, or one named by a path inside it (the
  * munged name followed by `-`) whose transcripts record a `cwd` inside the root; a Codex file
  * counts only when its recorded `cwd` is the root or inside it. `tools/model_routing/stats.mjs`
@@ -28,9 +30,10 @@ import { isRelativeTo, resolvePath } from "./project_root.mjs";
 import { decodeUtf8, dictGet, isDict, isDir, isFile, isOSError, pyError, pyPath } from "./pyvalue.mjs";
 import { codePointCompare } from "./sort.mjs";
 
-/** The kinds a session file can be: `claude` and `codex` name the harness that wrote it. */
+/** The kinds a session file can be: `claude`, `codex` and `qwen` name the harness that wrote it. */
 export const CLAUDE = "claude";
 export const CODEX = "codex";
+export const QWEN = "qwen";
 
 const _ASTRAL = 0xffff;
 const _ALNUM = /^[A-Za-z0-9]$/;
@@ -40,7 +43,7 @@ const _CWD_SCAN_BYTES = 1 << 20;
 /** One recorded session of a project: which harness wrote it, its id, when it last changed, its size. */
 export class SessionFile {
   /**
-   * @param {string} kind `claude` or `codex`
+   * @param {string} kind `claude`, `codex` or `qwen`
    * @param {string} sessionId
    * @param {number} size bytes
    * @param {string} path
@@ -322,7 +325,34 @@ export function claudeSessions(projectRoot, claudeHome = null, since = null) {
   for (const entry of fs.readdirSync(base)) {
     const directory = pyPath(base, entry);
     if ((entry === name || entry.startsWith(`${name}-`)) && isDir(directory)) {
-      found.push(..._directorySessions(directory, entry === name, root, since));
+      found.push(..._directorySessions({ directory, own: entry === name, root, since, kind: CLAUDE, chats: false }));
+    }
+  }
+  return found.sort(bySessionOrder);
+}
+
+/**
+ * This project's Qwen Code chat files modified after `since` (all when null), oldest first; `[]`
+ * when none. Qwen Code writes `~/.qwen/projects/<folder>/chats/<session-id>.jsonl`; the folder is
+ * named as Claude Code's is, and the same rule for a folder of a path inside the root applies (M272).
+ * @param {string} projectRoot
+ * @param {string | null} [qwenHome] default: `~/.qwen`
+ * @param {Date | null} [since]
+ * @returns {SessionFile[]}
+ */
+export function qwenSessions(projectRoot, qwenHome = null, since = null) {
+  const base = pyPath(qwenHome || pyPath(os.homedir(), ".qwen"), "projects");
+  if (!isDir(base)) {
+    return [];
+  }
+  const name = mungedProjectDir(projectRoot);
+  const root = resolvePath(projectRoot);
+  /** @type {SessionFile[]} */
+  const found = [];
+  for (const entry of fs.readdirSync(base)) {
+    const directory = pyPath(base, entry);
+    if ((entry === name || entry.startsWith(`${name}-`)) && isDir(directory)) {
+      found.push(..._directorySessions({ directory, own: entry === name, root, since, kind: QWEN, chats: true }));
     }
   }
   return found.sort(bySessionOrder);
@@ -330,28 +360,47 @@ export function claudeSessions(projectRoot, claudeHome = null, since = null) {
 
 /**
  * The sessions of one project directory: all of them when it is the project's `own`, else those
- * whose transcript records a `cwd` inside `root`.
- * @param {string} directory
- * @param {boolean} own
- * @param {string} root the resolved project root
- * @param {Date | null} since
+ * whose transcript records a `cwd` inside `root`. `chats` says the session files sit in the
+ * directory's `chats` folder (Qwen Code) rather than in the directory itself (Claude Code).
+ * @param {{directory: string, own: boolean, root: string, since: Date | null, kind: string, chats: boolean}} where
  * @returns {SessionFile[]}
  */
-function _directorySessions(directory, own, root, since) {
+function _directorySessions(where) {
+  const folder = where.chats ? pyPath(where.directory, "chats") : where.directory;
+  if (!isDir(folder)) {
+    return [];
+  }
   /** @type {SessionFile[]} */
   const found = [];
-  for (const file of fs.readdirSync(directory)) {
-    const path = pyPath(directory, file);
-    if (pySuffix(file) !== ".jsonl" || !isFile(path)) {
-      continue;
-    }
-    const item = _modifiedAfter(path, since, CLAUDE, pyStem(path));
-    const recorded = item === null || own ? null : _recordedCwd(path);
-    if (item !== null && (own || (recorded !== null && _isInside(recorded, root)))) {
+  for (const file of fs.readdirSync(folder)) {
+    const item = _sessionFile(pyPath(folder, file), where.own, where.root, where.since, where.kind);
+    if (item !== null) {
       found.push(item);
     }
   }
   return found;
+}
+
+/**
+ * One file of a project directory as a session of it, or null: not a `.jsonl`, not newer than
+ * `since`, or — in a directory not named by the root — recording no `cwd` inside it.
+ * @param {string} path
+ * @param {boolean} own
+ * @param {string} root the resolved project root
+ * @param {Date | null} since
+ * @param {string} kind
+ * @returns {SessionFile | null}
+ */
+function _sessionFile(path, own, root, since, kind) {
+  if (pySuffix(path) !== ".jsonl" || !isFile(path)) {
+    return null;
+  }
+  const item = _modifiedAfter(path, since, kind, pyStem(path));
+  if (item === null) {
+    return null;
+  }
+  const recorded = own ? null : _recordedCwd(path);
+  return own || (recorded !== null && _isInside(recorded, root)) ? item : null;
 }
 
 /**

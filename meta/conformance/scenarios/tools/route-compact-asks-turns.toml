@@ -1,0 +1,35 @@
+# With no kept turn count the compact asks first (R18.1); nothing is typed.
+id = "tools/route-compact-asks-turns"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:model_routing/route"]
+
+[fixture]
+attach = "none"
+on_path = ["bin/hc"]
+
+[fixture.files]
+"_aitna/.akmon.toml" = ""
+"bin/hc" = """#!/bin/sh
+echo "$*" >> "${0%/*}/calls.log"
+echo '{"address":"t1","state":"live","pid":10,"created_ms":1000,"cwd":"/work","foreground":{"argv":["claude"],"cwd":"/work","pid":100},"status":{"app":"claude-code","state":"idle"},"turn":5}'
+"""
+"_aitna/.local/route/peers.json" = "{\n  \"peers\": {\n    \"bob\": {\n      \"harness\": \"claude\",\n      \"native\": \"\",\n      \"terminal\": \"t1\",\n      \"inbox\": false,\n      \"worktree\": \"\",\n      \"identity\": null\n    }\n  }\n}\n"
+"_aitna/.local/route/assignments/call-0123456789.json" = "{\n  \"id\": \"call-0123456789\",\n  \"peer\": \"bob\",\n  \"brief\": \"meta/.ergon/E1-x/BRIEF.md\",\n  \"report\": \"meta/.ergon/E1-x/REPORT.md\",\n  \"worktree\": \"\",\n  \"writes\": false,\n  \"incarnation\": 1,\n  \"closed\": \"accepted\",\n  \"returns\": [],\n  \"attempts\": [\n    {\n      \"incarnation\": 1,\n      \"channel\": \"wrapper\",\n      \"result\": \"sent\",\n      \"reason\": \"typed\",\n      \"at\": \"2020-01-01T00:00:00+00:00\"\n    }\n  ]\n}\n"
+
+[env]
+AKMON_ACTOR = "developer"
+CLAUDECODE = ""
+HOME = "{{tmp}}"
+
+[run]
+tool = "model_routing/route"
+argv = ["compact", "bob"]
+
+[expected]
+exit = 1
+stderr = "route: the developer may have written into the session of bob: the turn count is 5, kept none; run it again with --confirmed on the developer's word\n"
+stdout = ""
+
+[expected.files]
+"bin/calls.log" = "get t1 --json\nget t1 --json\n"

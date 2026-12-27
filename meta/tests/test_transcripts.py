@@ -127,13 +127,55 @@ def test_a_session_file_that_vanishes_before_its_stat_is_skipped(tmp_path, monke
     assert transcripts._modified_after(tmp_path / "missing.jsonl", None) is None
     real_modified_after = transcripts._modified_after
 
-    def racing(path, since):
+    def racing(path, since, kind):
         if path == gone:
             gone.unlink()  # deleted after the directory listing and its is_file() check
-        return real_modified_after(path, since)
+        return real_modified_after(path, since, kind)
 
     monkeypatch.setattr(transcripts, "_modified_after", racing)
     assert [item.session_id for item in transcripts.claude_sessions(root, home)] == ["keep"]
+
+
+def _qwen_chats(root: Path, home: Path) -> Path:
+    return home / "projects" / transcripts.munged_project_dir(root) / "chats"
+
+
+def test_qwen_sessions_lists_this_projects_chat_files_modified_after_since(tmp_path):
+    root, other = tmp_path / "proj", tmp_path / "other"
+    home = tmp_path / "qwen"
+    mine = _qwen_chats(root, home)
+    _touch(mine / "old.jsonl", "{}\n", _at(1))
+    _touch(mine / "new.jsonl", "{}\n{}\n", _at(5))
+    _touch(mine / "notes.txt", "x", _at(6))
+    _touch(mine / "nested" / "agent-1.jsonl", "{}\n", _at(6))
+    _touch(_qwen_chats(other, home) / "foreign.jsonl", "{}\n", _at(6))
+
+    everything = transcripts.qwen_sessions(root, home)
+    assert [item.session_id for item in everything] == ["old", "new"]
+    assert {item.kind for item in everything} == {transcripts.QWEN}
+    recent = transcripts.qwen_sessions(root, home, since=_at(3))
+    assert [(item.session_id, item.size, item.modified) for item in recent] == [("new", 6, _at(5))]
+    assert transcripts.qwen_sessions(tmp_path / "unknown", home) == []
+
+
+def test_qwen_sessions_count_directories_named_by_a_path_inside_the_root(tmp_path):
+    root = tmp_path / "proj"
+    root.mkdir()
+    home = tmp_path / "qwen"
+    projects = home / "projects"
+    name = transcripts.munged_project_dir(root)
+    own = projects / name / "chats"
+    _touch(own / "own.jsonl", "{}\n", _at(5))
+    _touch(projects / f"{name}-sub" / "chats" / "inside.jsonl", _claude_line(root / "sub"), _at(5))
+    _touch(projects / f"{name}-x" / "chats" / "sibling.jsonl", _claude_line(f"{root}-x"), _at(5))
+    _touch(projects / f"{name}-nocwd" / "chats" / "silent.jsonl", "{}\n", _at(5))
+
+    found = transcripts.qwen_sessions(root, home)
+    assert sorted(item.session_id for item in found) == ["inside", "own"]
+
+
+def test_qwen_sessions_is_empty_without_a_qwen_home(tmp_path):
+    assert transcripts.qwen_sessions(tmp_path, tmp_path / "no-qwen") == []
 
 
 def test_codex_sessions_count_a_rollout_started_inside_the_root(tmp_path):

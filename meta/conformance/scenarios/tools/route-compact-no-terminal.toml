@@ -1,0 +1,33 @@
+# A peer with no terminal gets the command printed for the developer (R17.5).
+id = "tools/route-compact-no-terminal"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:model_routing/route"]
+
+[fixture]
+attach = "none"
+on_path = ["bin/hc"]
+
+[fixture.files]
+"_aitna/.akmon.toml" = ""
+"bin/hc" = """#!/bin/sh
+echo "$*" >> "${0%/*}/calls.log"
+echo '{"address":"t1","state":"live"}'
+"""
+"_aitna/.local/route/peers.json" = "{\n  \"peers\": {\n    \"bob\": {\n      \"harness\": \"claude\",\n      \"native\": \"\",\n      \"terminal\": \"\",\n      \"inbox\": true,\n      \"worktree\": \"\",\n      \"identity\": null\n    }\n  }\n}\n"
+"_aitna/.local/route/assignments/call-0123456789.json" = "{\n  \"id\": \"call-0123456789\",\n  \"peer\": \"bob\",\n  \"brief\": \"meta/.ergon/E1-x/BRIEF.md\",\n  \"report\": \"meta/.ergon/E1-x/REPORT.md\",\n  \"worktree\": \"\",\n  \"writes\": false,\n  \"incarnation\": 1,\n  \"closed\": \"accepted\",\n  \"returns\": [],\n  \"attempts\": [\n    {\n      \"incarnation\": 1,\n      \"channel\": \"inbox\",\n      \"result\": \"sent\",\n      \"reason\": \"written\",\n      \"at\": \"2020-01-01T00:00:00+00:00\"\n    }\n  ]\n}\n"
+
+[env]
+AKMON_ACTOR = "developer"
+CLAUDECODE = ""
+HOME = "{{tmp}}"
+
+[run]
+tool = "model_routing/route"
+argv = ["compact", "bob"]
+
+[expected]
+exit = 3
+stderr = ""
+stdout = "handed: the developer types /compact into the session of bob between assignments\n"
+file_absent = ["bin/calls.log"]

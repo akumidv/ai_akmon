@@ -1,0 +1,30 @@
+# No record holds the acknowledgement: the fill reads unknown and the same ergon is not compacted (R17.2).
+# The scenario gives the tool no home folder (the project folder is named by the run's own path),
+# so the record reading itself is covered by unit tests in both languages.
+id = "tools/route-care-unknown-same-ergon"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:model_routing/route"]
+
+[fixture]
+attach = "none"
+
+[fixture.files]
+"_aitna/.akmon.toml" = ""
+"_aitna/.local/route/peers.json" = "{\n  \"peers\": {\n    \"bob\": {\n      \"harness\": \"claude\",\n      \"native\": \"\",\n      \"terminal\": \"\",\n      \"inbox\": true,\n      \"worktree\": \"\",\n      \"identity\": null\n    }\n  }\n}\n"
+"_aitna/.local/route/assignments/call-0123456789.json" = "{\n  \"id\": \"call-0123456789\",\n  \"peer\": \"bob\",\n  \"brief\": \"meta/.ergon/E1-x/BRIEF.md\",\n  \"report\": \"meta/.ergon/E1-x/REPORT.md\",\n  \"worktree\": \"\",\n  \"writes\": false,\n  \"incarnation\": 1,\n  \"closed\": \"accepted\",\n  \"returns\": [],\n  \"attempts\": [\n    {\n      \"incarnation\": 1,\n      \"channel\": \"inbox\",\n      \"result\": \"sent\",\n      \"reason\": \"written\",\n      \"at\": \"2020-01-01T00:00:00+00:00\"\n    }\n  ]\n}\n"
+"meta/.ergon/E1-x/next.md" = "next\n"
+
+[env]
+AKMON_ACTOR = "developer"
+CLAUDECODE = ""
+HOME = "{{tmp}}"
+
+[run]
+tool = "model_routing/route"
+argv = ["care", "bob", "--next", "{{root}}/meta/.ergon/E1-x/next.md"]
+
+[expected]
+exit = 0
+stderr = ""
+stdout = "bob: fill unknown (no session record of bob holds the acknowledgement of {{call-id}}), window none, none, threshold 200000\nadvice: go on — nothing is compacted without a known fill\n"

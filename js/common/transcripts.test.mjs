@@ -13,12 +13,14 @@ import path from "node:path";
 import {
   CLAUDE,
   CODEX,
+  QWEN,
   claudeSessions,
   codexSessions,
   mungedProjectDir,
   newestJsonl,
   pyStem,
   pySuffix,
+  qwenSessions,
   transcriptsDir,
 } from "./transcripts.mjs";
 import { tempDir } from "./temp_dir.test.mjs";
@@ -234,6 +236,55 @@ test("claudeSessions counts directories named by a path inside the root, confirm
       .sort(),
     ["deep", "inside", "own"],
   );
+});
+
+test("qwenSessions lists this project's chat files modified after since, oldest first", () => {
+  const dir = scratch();
+  const root = path.join(dir, "proj");
+  const home = path.join(dir, "qwen");
+  const chats = path.join(home, "projects", mungedProjectDir(root), "chats");
+  stamped(path.join(chats, "old.jsonl"), "{}\n", 1000);
+  stamped(path.join(chats, "new.jsonl"), "{}\n{}\n", 5000);
+  stamped(path.join(chats, "notes.txt"), "x", 6000);
+  stamped(path.join(chats, "nested", "agent-1.jsonl"), "{}\n", 6000);
+  stamped(path.join(home, "projects", "-other", "chats", "foreign.jsonl"), "{}\n", 6000);
+  const everything = qwenSessions(root, home);
+  assert.deepEqual(
+    everything.map((item) => [item.kind, item.sessionId]),
+    [
+      [QWEN, "old"],
+      [QWEN, "new"],
+    ],
+  );
+  assert.deepEqual(
+    qwenSessions(root, home, new Date(3000 * 1000)).map((item) => [item.sessionId, item.size]),
+    [["new", 6]],
+  );
+  assert.deepEqual(qwenSessions(path.join(dir, "unknown"), home), []);
+});
+
+test("qwenSessions counts directories named by a path inside the root", () => {
+  const dir = scratch();
+  const root = path.join(dir, "proj");
+  fs.mkdirSync(root);
+  const home = path.join(dir, "qwen");
+  const projects = path.join(home, "projects");
+  const name = mungedProjectDir(root);
+  stamped(path.join(projects, name, "chats", "own.jsonl"), "{}\n", 100);
+  stamped(path.join(projects, `${name}-sub`, "chats", "inside.jsonl"), cwdLine(path.join(root, "sub")), 100);
+  stamped(path.join(projects, `${name}-x`, "chats", "sibling.jsonl"), cwdLine(`${root}-x`), 100);
+  stamped(path.join(projects, `${name}-nocwd`, "chats", "silent.jsonl"), "{}\n", 100);
+  assert.deepEqual(
+    qwenSessions(root, home)
+      .map((item) => item.sessionId)
+      .sort(),
+    ["inside", "own"],
+  );
+});
+
+test("qwenSessions is empty without a qwen home", () => {
+  const dir = scratch();
+  assert.deepEqual(qwenSessions(path.join(dir, "proj"), path.join(dir, "no-qwen")), []);
 });
 
 test("codexSessions counts a rollout started inside the root, not a sibling's", () => {

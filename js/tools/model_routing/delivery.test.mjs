@@ -141,6 +141,22 @@ test("every measured row names a measurement", () => {
   }
 });
 
+test("the turn count is read from the terminal", () => {
+  const { hc } = scratch();
+  const wrapper = new Wrapper({ PATH: `${hc.folder}:/usr/bin:/bin` }, DATA);
+  hc.set({ t1: { ...terminal("t1", { app: "claude-code", state: "idle" }), turn: 7 } });
+  assert.equal(wrapper.turns("t1"), 7);
+  hc.set({ t1: { ...terminal("t1", { app: "claude-code", state: "idle" }), turn: 7.0 } });
+  assert.equal(wrapper.turns("t1"), 7);
+  hc.set({ t1: { ...terminal("t1", { app: "claude-code", state: "idle" }), turn: 7.5 } });
+  assert.equal(wrapper.turns("t1"), null);
+  hc.set({ t1: terminal("t1", { app: "claude-code", state: "idle" }) });
+  assert.equal(wrapper.turns("t1"), null);
+  hc.set({ t1: { ...terminal("t1", { app: "claude-code", state: "idle" }), turn: "7" } });
+  assert.equal(wrapper.turns("t1"), null);
+  assert.equal(wrapper.turns("t7"), null);
+});
+
 test("identity differs only on fields both know", () => {
   const stored = new Identity({ address: "t1", pid: 10, program: "codex", programPid: 5 });
   const same = new Identity({ address: "t1", pid: 10, app: "codex", program: "codex", programPid: 5 });

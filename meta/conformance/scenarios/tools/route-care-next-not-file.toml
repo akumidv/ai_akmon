@@ -1,0 +1,26 @@
+# A --next that is not a file is refused (R17, the existing refusal text).
+id = "tools/route-care-next-not-file"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:model_routing/route"]
+
+[fixture]
+attach = "none"
+
+[fixture.files]
+"_aitna/.akmon.toml" = ""
+"_aitna/.local/route/peers.json" = "{\n  \"peers\": {\n    \"bob\": {\n      \"harness\": \"claude\",\n      \"native\": \"\",\n      \"terminal\": \"\",\n      \"inbox\": true,\n      \"worktree\": \"\",\n      \"identity\": null\n    }\n  }\n}\n"
+
+[env]
+AKMON_ACTOR = "developer"
+CLAUDECODE = ""
+HOME = "{{tmp}}"
+
+[run]
+tool = "model_routing/route"
+argv = ["care", "bob", "--next", "missing.md"]
+
+[expected]
+exit = 1
+stderr = "route: {{root}}/missing.md is not a file\n"
+stdout = ""

@@ -14,6 +14,8 @@ import path from "node:path";
 import { embeddedTreeRoot } from "../../akmon/_tree.mjs";
 import { read } from "../../common/jsondata.mjs";
 import { tempDir } from "../../common/temp_dir.test.mjs";
+import { mungedProjectDir } from "../../common/transcripts.mjs";
+import { sha256Hex } from "../../common/sha256.mjs";
 import { acquireLease, parkTexts, readLease } from "../park/park.mjs";
 import { Attempt, Result } from "./delivery.mjs";
 import { CallRequest, CallResult, Site, evaluationsPath, leaseContext, readEvaluations } from "./launch.mjs";
@@ -121,11 +123,11 @@ function status(at) {
 
 /**
  * @param {Project} at
- * @param {{ack?: string, body?: string, ready?: boolean}} [report]
+ * @param {{ack?: string, body?: string, ready?: boolean, row?: any}} [report]
  * @returns {string}
  */
-function writeReport(at, { ack, body = REPORT_BODY, ready = true } = {}) {
-  const found = record(at);
+function writeReport(at, { ack, body = `${REPORT_BODY}\nFrom the developer: none\n`, ready = true, row } = {}) {
+  const found = row ?? record(at);
   const first = ack ?? `ACK ${found.id} ${found.incarnation}`;
   const closing = ready ? `=== REPORT READY ${found.id} ===\n` : "";
   fs.writeFileSync(found.report, `${first}\n${body}\n${closing}`);
@@ -651,4 +653,829 @@ test("a brief that breaks its contract is not sent", () => {
   assert.equal(done.code, 1);
   assert.match(done.err, /section Goal is missing/);
   assert.deepEqual(at.hc.calls("send"), []);
+});
+
+// R16: a peer's card reaches it with every assignment
+
+test("R16.1 the line names the card", () => {
+  const at = project();
+  enroll(at);
+  assert.equal(send(at).code, 0);
+  const first = at.hc.calls("send").at(-1)?.[2] ?? "";
+  assert.ok(!first.includes("cards/bob.md"));
+  const card = path.join(stateDir(at), "cards", "bob.md");
+  fs.mkdirSync(path.dirname(card), { recursive: true });
+  fs.writeFileSync(card, "show the whole output\n");
+  writeReport(at);
+  const remarks = path.join(at.root, "remarks.txt");
+  fs.writeFileSync(remarks, "again\n");
+  const id = record(at).id;
+  assert.equal(run(at, ["return", id, "--remarks", remarks]).code, 0);
+  const line = at.hc.calls("send").at(-1)?.[2] ?? "";
+  const written = path.join(path.dirname(at.brief), `BRIEF-remarks-${id}-1.md`);
+  assert.ok(line.includes(card) && line.indexOf(card) < line.indexOf(written));
+});
+
+test("R16.2 a long card is refused", () => {
+  const at = project();
+  enroll(at);
+  const card = path.join(stateDir(at), "cards", "bob.md");
+  fs.mkdirSync(path.dirname(card), { recursive: true });
+  fs.writeFileSync(card, Array.from({ length: 41 }, (_, n) => `line ${n}`).join("\n"));
+  const done = send(at);
+  assert.equal(done.code, 1);
+  assert.ok(done.err.includes(`the card ${card} holds 41 lines; the bound is 40`));
+  assert.deepEqual(at.hc.calls("send"), []);
+  assert.deepEqual(records(at), []);
+});
+
+// R18: the developer's word in the session reaches the head
+
+/**
+ * A new brief sent to the enrolled peer, its report written with `body`; the assignment's id.
+ * @param {Project} at
+ * @param {string} folder
+ * @param {string} body
+ */
+function freshReport(at, folder, body) {
+  const brief = Project.addBrief(at.root, folder);
+  assert.equal(send(at, [], { brief }).code, 0);
+  const found = records(at).filter((item) => item.brief === brief);
+  assert.equal(found.length, 1);
+  const { id, incarnation, report } = found[0];
+  fs.writeFileSync(report, `ACK ${id} ${incarnation}\n${body}\n=== REPORT READY ${id} ===\n`);
+  return id;
+}
+
+test("R18.2 the report says what the developer said", () => {
+  const at = project();
+  enroll(at);
+  const rows = evaluationsPath(at.root);
+
+  let id = freshReport(at, "job1", REPORT_BODY);
+  let done = run(at, ["accept", id]);
+  assert.equal(done.code, 1);
+  assert.match(done.err, /names no "From the developer:" line/);
+  assert.equal(json(at, ["status", id]).document.state, "reported");
+  assert.equal(fs.existsSync(rows), false);
+
+  id = freshReport(at, "job2", `${REPORT_BODY}\nFrom the developer:\n`);
+  done = run(at, ["accept", id]);
+  assert.equal(done.code, 1);
+  assert.match(done.err, /names no "From the developer:" line/);
+
+  id = freshReport(at, "job3", `${REPORT_BODY}\n\`\`\`\nFrom the developer: none\n\`\`\`\n`);
+  done = run(at, ["accept", id]);
+  assert.equal(done.code, 1);
+  assert.match(done.err, /names no "From the developer:" line/);
+
+  const broken = REPORT_BODY.replace("## Gates\n\n- pytest → exit 0\n", "");
+  id = freshReport(at, "job4", broken);
+  done = run(at, ["accept", id]);
+  assert.equal(done.code, 1);
+  assert.match(done.err, /section Gates is missing/);
+  assert.ok(!done.err.includes("From the developer:"));
+
+  id = freshReport(at, "job5", `${REPORT_BODY}\nFrom the developer: none\n`);
+  done = run(at, ["accept", id]);
+  assert.equal(done.code, 0);
+  assert.equal(done.out, `accepted ${id}; nothing is committed\n`);
+
+  const listed = `${REPORT_BODY}\n- From the developer: keep the card\n* From the developer: show the output\n`;
+  id = freshReport(at, "job6", listed);
+  done = run(at, ["accept", id]);
+  assert.equal(done.code, 0);
+  assert.equal(
+    done.out,
+    `accepted ${id}; nothing is committed\nthe developer said: keep the card\nthe developer said: show the output\n`,
+  );
+
+  id = freshReport(at, "job7", `${REPORT_BODY}\nFrom the developer: none\nFrom the developer: do it\n`);
+  done = run(at, ["accept", id]);
+  assert.equal(done.code, 0);
+  assert.equal(done.out, `accepted ${id}; nothing is committed\nthe developer said: do it\n`);
+
+  assert.equal(readEvaluations(rows).length, 3);
+});
+
+test("R18.2 the fence follows CommonMark", () => {
+  const at = project();
+  enroll(at);
+  const rows = evaluationsPath(at.root);
+
+  // A line of inline code opens no fence, so the good line below it counts.
+  const inline = `${REPORT_BODY}\n\`\`\` \`code\` \`\`\` more text\nFrom the developer: none\n`;
+  const id = freshReport(at, "job8", inline);
+  const done = run(at, ["accept", id]);
+  assert.equal(done.code, 0);
+  assert.equal(done.out, `accepted ${id}; nothing is committed\n`);
+
+  // A tilde fence hides its lines, as a backtick fence does.
+  const tilded = freshReport(at, "job9", `${REPORT_BODY}\n~~~\nFrom the developer: none\n~~~\n`);
+  const tilde = run(at, ["accept", tilded]);
+  assert.equal(tilde.code, 1);
+  assert.match(tilde.err, /names no "From the developer:" line/);
+
+  // A closing fence is the same character and at least the opening's length.
+  const short = freshReport(at, "job10", `${REPORT_BODY}\n\`\`\`\`\n\`\`\`\nFrom the developer: none\n\`\`\`\`\n`);
+  const shorter = run(at, ["accept", short]);
+  assert.equal(shorter.code, 1);
+  assert.match(shorter.err, /names no "From the developer:" line/);
+
+  // An unclosed fence runs to the end of the report.
+  const open = freshReport(at, "job11", `${REPORT_BODY}\n\`\`\`\nFrom the developer: none\n`);
+  const unclosed = run(at, ["accept", open]);
+  assert.equal(unclosed.code, 1);
+  assert.match(unclosed.err, /names no "From the developer:" line/);
+
+  // White space before a fence counts, at any depth, and trailing white space closes it.
+  const padded = freshReport(at, "job12", `${REPORT_BODY}\n   \`\`\`\nFrom the developer: none\n      \`\`\`   \n`);
+  const spaced = run(at, ["accept", padded]);
+  assert.equal(spaced.code, 1);
+  assert.match(spaced.err, /names no "From the developer:" line/);
+
+  assert.equal(readEvaluations(rows).length, 1);
+});
+
+test("the card is read once in a send", () => {
+  const at = project();
+  enroll(at);
+  const card = path.join(stateDir(at), "cards", "bob.md");
+  fs.mkdirSync(path.dirname(card), { recursive: true });
+  fs.writeFileSync(card, "one line\n");
+  /** @type {string[]} */
+  const sent = [];
+  /** Deliver, and change the card while delivering: the sent line was built before this. */
+  const adapter = /** @type {import("./delivery.mjs").Adapter} */ (
+    (_endpoint, line, _bound) => {
+      sent.push(line);
+      fs.writeFileSync(card, Array.from({ length: 50 }, (_, n) => `line ${n}`).join("\n"));
+      return new Attempt("wrapper", Result.SENT, "typed");
+    }
+  );
+  const done = run(at, ["send", at.brief, "--to", "bob", "--json"], { adapters: { wrapper: adapter } });
+  assert.equal(done.code, 0);
+  assert.equal(/** @type {any} */ (JSON.parse(done.out)).line, sent[0]);
+});
+
+// R17: the fill and the advice, between assignments
+
+/**
+ * A contract brief under `meta/.ergon/<ergon>/<step>/`.
+ * @param {Project} at
+ * @param {string} ergon
+ * @param {string} step
+ */
+function ergonBrief(at, ergon, step) {
+  return Project.addBrief(at.root, path.join("meta", ".ergon", ergon, step));
+}
+
+/**
+ * One Claude record of the peer's session: the assignment's ack in its own tool call, then the fill.
+ * @param {Project} at
+ * @param {number} tokens
+ * @param {string} [name]
+ */
+function peerCall(at, tokens, name = "s1") {
+  const found = record(at);
+  const home = path.join(at.root, "claude-home");
+  const directory = path.join(home, "projects", mungedProjectDir(at.root));
+  fs.mkdirSync(directory, { recursive: true });
+  const ack = `ACK ${found.id} ${found.incarnation}`;
+  const lines = [
+    {
+      type: "assistant",
+      message: { model: "claude-x", content: [{ type: "tool_use", name: "Write", input: { content: ack } }] },
+    },
+    {
+      type: "assistant",
+      message: {
+        model: "claude-x",
+        content: [{ type: "text", text: "done" }],
+        usage: { input_tokens: tokens, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+      },
+    },
+  ];
+  fs.writeFileSync(path.join(directory, `${name}.jsonl`), lines.map((line) => JSON.stringify(line)).join("\n") + "\n");
+  at.env.CLAUDE_CONFIG_DIR = home;
+}
+
+/**
+ * Send, report, accept one assignment of `brief`; it stands accepted.
+ * @param {Project} at
+ * @param {string} brief
+ * @returns {string} the assignment's id
+ */
+function cared(at, brief) {
+  enroll(at, "bob", "claude", ["--inbox"]);
+  assert.equal(send(at, [], { brief }).code, 0);
+  writeReport(at);
+  const identifier = record(at).id;
+  assert.equal(run(at, ["accept", identifier]).code, 0);
+  return identifier;
+}
+
+test("R17.1 care follows the table", () => {
+  const at = project();
+  const brief = ergonBrief(at, "E1-x", "1");
+  cared(at, brief);
+  const same = ergonBrief(at, "E1-x", "2");
+  const other = ergonBrief(at, "E2-y", "1");
+
+  peerCall(at, 199_999);
+  let done = json(at, ["care", "bob", "--next", same]);
+  assert.equal(done.code, 0);
+  assert.deepEqual(
+    [done.document.advice, done.document.fill, done.document.window, done.document.threshold],
+    ["go on", 199_999, null, 200_000],
+  );
+  assert.equal(done.document.reason, "the fill is under the threshold");
+
+  peerCall(at, 200_000);
+  done = json(at, ["care", "bob", "--next", same]);
+  assert.equal(done.document.advice, "compact");
+  assert.equal(done.document.reason, "the head does it and asks the developer first when they may have written there");
+
+  peerCall(at, 199_999);
+  done = json(at, ["care", "bob", "--next", other]);
+  assert.deepEqual([done.document.advice, done.document.reason], ["clear", "the developer decides, each time"]);
+
+  peerCall(at, 200_000);
+  done = json(at, ["care", "bob", "--next", other]);
+  assert.equal(done.document.advice, "clear");
+
+  // The advice changes nothing: the assignment still stands accepted.
+  assert.equal(status(at).state, "accepted");
+});
+
+test("R17.2 an unknown fill advises nothing", () => {
+  const at = project();
+  const brief = ergonBrief(at, "E1-x", "1");
+  const identifier = cared(at, brief);
+  at.env.CLAUDE_CONFIG_DIR = path.join(at.root, "empty-home");
+  const same = ergonBrief(at, "E1-x", "2");
+
+  let done = json(at, ["care", "bob", "--next", same]);
+  assert.equal(done.code, 0);
+  assert.deepEqual(
+    [done.document.fill, done.document.window, done.document.estimated, done.document.threshold],
+    [null, null, false, 200_000],
+  );
+  assert.equal(done.document.advice, "go on");
+  assert.equal(done.document.reason, "nothing is compacted without a known fill");
+
+  const text = run(at, ["care", "bob", "--next", same]);
+  assert.equal(text.code, 0);
+  assert.ok(
+    text.out.startsWith(`bob: fill unknown (no session record of bob holds the acknowledgement of ${identifier})`),
+  );
+  assert.equal(text.out.split("\n")[1], "advice: go on — nothing is compacted without a known fill");
+
+  done = json(at, ["care", "bob"]);
+  assert.equal(done.document.advice, "go on");
+  assert.equal(done.document.reason, "no next was given; nothing is compacted without a known fill");
+});
+
+test("care waits while an assignment is open", () => {
+  const at = project();
+  const brief = ergonBrief(at, "E1-x", "1");
+  enroll(at, "bob", "claude", ["--inbox"]);
+  assert.equal(send(at, [], { brief }).code, 0);
+  const identifier = record(at).id;
+  at.env.CLAUDE_CONFIG_DIR = path.join(at.root, "empty-home");
+
+  let done = json(at, ["care", "bob"]);
+  assert.equal(done.code, 0);
+  assert.equal(done.document.advice, "wait");
+  assert.ok(done.document.reason.includes(identifier));
+
+  writeReport(at);
+  assert.equal(run(at, ["accept", identifier]).code, 0);
+  done = json(at, ["care", "bob"]);
+  assert.equal(done.document.advice, "go on");
+});
+
+// R17.3 to R17.5, R18.1: the compact and clear acts, between assignments
+
+/**
+ * @param {Project} at
+ * @param {string} [peer]
+ */
+function careFile(at, peer = "bob") {
+  return path.join(stateDir(at), "care", `${peer}.json`);
+}
+
+/**
+ * @param {Project} at
+ */
+function peerCallPath(at) {
+  const home = path.join(at.root, "claude-home");
+  return path.join(home, "projects", mungedProjectDir(at.root), "s1.jsonl");
+}
+
+/**
+ * @param {Project} at
+ * @param {number} tokens
+ */
+function compactRecord(at, tokens) {
+  fs.appendFileSync(
+    peerCallPath(at),
+    JSON.stringify({ type: "system", subtype: "compact_boundary", compactMetadata: { postTokens: tokens } }) + "\n",
+  );
+}
+
+/**
+ * @param {Project} at
+ * @param {number} [tokens]
+ * @param {{turn?: number, name?: string, harness?: string}} [how]
+ */
+function terminalPeer(at, tokens = 250_000, { turn = 5, name = "bob", harness = "claude" } = {}) {
+  at.hc.set({ t1: { ...terminal("t1", { app: "claude-code", state: "idle" }), turn } });
+  enroll(at, name, harness, ["--terminal", "t1"]);
+  const brief = ergonBrief(at, "E1-x", "1");
+  assert.equal(send(at, [], { peer: name, brief }).code, 0);
+  if (tokens !== null) {
+    peerCall(at, tokens);
+  }
+  writeReport(at);
+  assert.equal(run(at, ["accept", record(at).id]).code, 0);
+  return brief;
+}
+
+/**
+ * Drops the fake hc's call log, so the act under test stands alone.
+ * @param {Project} at
+ */
+function settled(at) {
+  fs.rmSync(path.join(at.hc.folder, "calls.jsonl"), { force: true });
+}
+
+test("no care during an assignment", () => {
+  const at = project();
+  const brief = ergonBrief(at, "E1-x", "1");
+  enroll(at, "bob", "claude", ["--inbox"]);
+  assert.equal(send(at, [], { brief }).code, 0);
+  const identifier = record(at).id;
+  for (const verb of ["compact", "clear"]) {
+    const done = run(at, [verb, "bob"]);
+    assert.equal(done.code, 1);
+    assert.ok(done.err.includes(`assignment ${identifier} is open`));
+  }
+  writeReport(at);
+  for (const verb of ["compact", "clear"]) {
+    assert.equal(run(at, [verb, "bob"]).code, 1);
+  }
+  assert.deepEqual(at.hc.calls("send"), []);
+});
+
+test("clear needs consent", () => {
+  const at = project();
+  terminalPeer(at);
+  settled(at);
+  for (const style of ["delegating", "controlling"]) {
+    at.setStyle(style);
+    const done = run(at, ["clear", "bob"]);
+    assert.equal(done.code, 1);
+    assert.ok(done.err.includes("clear always needs the developer's word"));
+  }
+  assert.deepEqual(at.hc.calls("send"), []);
+});
+
+test("an unprobed harness is handed", () => {
+  const at = project();
+  enroll(at, "cx", "codex", ["--terminal", "t1"]);
+  let done = run(at, ["compact", "cx"]);
+  assert.equal(done.code, 3);
+  assert.equal(done.out, "handed: the developer types /compact into the session of cx between assignments\n");
+  enroll(at, "other", "opencode", ["--terminal", "t1"]);
+  done = run(at, ["clear", "other"]);
+  assert.equal(done.code, 3);
+  assert.ok(done.out.includes("no probed command"));
+  enroll(at, "plain", "claude", ["--inbox"]);
+  done = run(at, ["compact", "plain"]);
+  assert.equal(done.code, 3);
+  assert.equal(done.out, "handed: the developer types /compact into the session of plain between assignments\n");
+  assert.deepEqual(at.hc.calls("send"), []);
+});
+
+test("a foreign turn asks first", () => {
+  const at = project();
+  terminalPeer(at);
+  settled(at);
+  const idle = (/** @type {number | undefined} */ turn) => ({
+    ...terminal("t1", { app: "claude-code", state: "idle" }),
+    ...(turn === undefined ? {} : { turn }),
+  });
+  at.hc.set({ t1: idle(6) });
+  const done = run(at, ["compact", "bob"]);
+  assert.equal(done.code, 1);
+  assert.ok(done.err.includes("turn count is 6, kept 5"));
+  at.hc.set({ t1: idle(4) });
+  assert.ok(run(at, ["compact", "bob"]).err.includes("turn count is 4, kept 5"));
+  at.hc.set({ t1: idle(undefined) });
+  assert.ok(run(at, ["compact", "bob"]).err.includes("turn count is none, kept 5"));
+  fs.unlinkSync(careFile(at));
+  at.hc.set({ t1: idle(5) });
+  assert.ok(run(at, ["compact", "bob"]).err.includes("turn count is 5, kept none"));
+  assert.deepEqual(at.hc.calls("send"), []);
+});
+
+test("the care acts refuse what the rest refuses", () => {
+  const at = project();
+  at.env.AKMON_ACTOR = "autonomous";
+  for (const verb of ["compact", "clear"]) {
+    const done = run(at, [verb, "bob"]);
+    assert.equal(done.code, 1);
+    assert.ok(done.err.includes("autonomous"));
+  }
+  delete at.env.AKMON_ACTOR;
+  for (const verb of ["compact", "clear"]) {
+    assert.equal(run(at, [verb, "no such name!"]).code, 2);
+    const stranger = run(at, [verb, "nobody"]);
+    assert.equal(stranger.code, 1);
+    assert.ok(stranger.err.includes("nobody is not enrolled"));
+  }
+});
+
+test("a terminal that changed refuses the act", () => {
+  const at = project();
+  terminalPeer(at);
+  settled(at);
+  at.hc.set({ t1: { ...terminal("t1", { app: "claude-code", state: "idle", pid: 999 }), turn: 5 } });
+  for (const verb of ["compact", "clear"]) {
+    const done = run(at, [verb, "bob"]);
+    assert.equal(done.code, 1);
+    assert.ok(done.err.includes("now runs another session"));
+  }
+  at.hc.set({});
+  assert.ok(run(at, ["compact", "bob"]).err.includes("cannot be identified"));
+  assert.deepEqual(at.hc.calls("send"), []);
+});
+
+test("compact asks under controlling and unknown fill", () => {
+  const at = project();
+  terminalPeer(at);
+  settled(at);
+  at.setStyle("controlling");
+  const controlling = run(at, ["compact", "bob"]);
+  assert.equal(controlling.code, 1);
+  assert.ok(controlling.err.includes("controlling style: nothing is typed"));
+  assert.ok(controlling.err.includes("Would type /compact into the session of bob"));
+  at.setStyle("delegating");
+  at.env.CLAUDE_CONFIG_DIR = path.join(at.root, "empty-home");
+  const unknown = run(at, ["compact", "bob"]);
+  assert.equal(unknown.code, 1);
+  assert.ok(unknown.err.includes("the fill of bob is unknown"));
+  assert.deepEqual(at.hc.calls("send"), []);
+});
+
+test("a busy session defers the act", () => {
+  const at = project();
+  terminalPeer(at);
+  settled(at);
+  at.hc.set({ t1: { ...terminal("t1", { app: "claude-code", state: "working" }), turn: 5 } });
+  const done = run(at, ["compact", "bob"]);
+  assert.equal(done.code, 4);
+  assert.equal(done.out, "the session is busy or waits for an answer; nothing was typed\n");
+  assert.deepEqual(at.hc.calls("send"), []);
+});
+
+test("compact types and watches the record", () => {
+  const at = project();
+  // The clock stands in 2026, so the old clear below is earlier than the delivery and is not a clear.
+  at.now = 1_767_225_600;
+  terminalPeer(at);
+  settled(at);
+  fs.writeFileSync(careFile(at), '{"turn": 5, "cleared_at": "2020-01-01T00:00:00+00:00"}\n');
+  const done = run(at, ["compact", "bob"], {
+    adapters: {
+      wrapper: () => {
+        compactRecord(at, 12_000);
+        return new Attempt("wrapper", Result.SENT, "typed");
+      },
+    },
+  });
+  assert.equal(done.code, 0);
+  assert.equal(done.out, "typed /compact into the session of bob between two turns\nfill 250000 → 12000 (estimate)\n");
+  assert.equal(at.now, 1_767_225_600);
+  assert.deepEqual(JSON.parse(fs.readFileSync(careFile(at), "utf8")), {
+    turn: 5,
+    cleared_at: "2020-01-01T00:00:00+00:00",
+  });
+});
+
+test("compact that sees no compaction", () => {
+  const at = project();
+  terminalPeer(at);
+  settled(at);
+  const done = run(at, ["compact", "bob"], {
+    adapters: { wrapper: () => new Attempt("wrapper", Result.SENT, "typed") },
+  });
+  assert.equal(done.code, 1);
+  assert.equal(done.out, "typed /compact into the session of bob; the record shows no compaction yet\n");
+  assert.equal(at.now, 1_000_000 + 120);
+  assert.equal(JSON.parse(fs.readFileSync(careFile(at), "utf8")).turn, 5);
+});
+
+test("clear types and care reads the stamp", () => {
+  const at = project();
+  terminalPeer(at);
+  settled(at);
+  const done = run(at, ["clear", "bob", "--confirmed"]);
+  assert.equal(done.code, 0);
+  assert.equal(done.out, "typed /clear into the session of bob; the fill is known again after the next assignment\n");
+  const care = JSON.parse(fs.readFileSync(careFile(at), "utf8"));
+  assert.equal(care.turn, 5);
+  assert.ok(care.cleared_at !== "");
+
+  const same = ergonBrief(at, "E1-x", "2");
+  const other = ergonBrief(at, "E2-y", "1");
+  const identifier = record(at).id;
+  let counsel = json(at, ["care", "bob", "--next", other]);
+  assert.deepEqual(
+    [counsel.code, counsel.document.advice, counsel.document.fill, counsel.document.estimated],
+    [0, "go on", null, false],
+  );
+  assert.equal(
+    counsel.document.reason,
+    "the session was cleared since the last assignment; every next brief starts with a known fill",
+  );
+  const text = run(at, ["care", "bob"]);
+  assert.ok(text.out.startsWith(`bob: fill unknown (cleared since the assignment ${identifier})`));
+  counsel = json(at, ["care", "bob", "--next", same]);
+  assert.equal(counsel.document.advice, "go on");
+
+  // The wait rule still comes first: a new open assignment makes the advice wait.
+  const brief3 = ergonBrief(at, "E1-x", "3");
+  assert.equal(send(at, [], { brief: brief3 }).code, 0);
+  assert.equal(json(at, ["care", "bob"]).document.advice, "wait");
+});
+
+test("accept keeps the count", () => {
+  const at = project();
+  at.hc.set({ t1: { ...terminal("t1", { app: "claude-code", state: "idle" }), turn: 5 } });
+  enroll(at, "bob", "claude", ["--terminal", "t1"]);
+  assert.equal(send(at).code, 0);
+  writeReport(at);
+  assert.equal(run(at, ["accept", record(at).id]).code, 0);
+  assert.deepEqual(JSON.parse(fs.readFileSync(careFile(at), "utf8")), { turn: 5, cleared_at: "" });
+
+  // A peer with no terminal keeps null.
+  enroll(at, "carol", "claude", ["--inbox"]);
+  const brief2 = ergonBrief(at, "E1-x", "2");
+  assert.equal(send(at, [], { peer: "carol", brief: brief2 }).code, 0);
+  const carol = records(at).find((row) => row.peer === "carol");
+  writeReport(at, { row: carol });
+  assert.equal(run(at, ["accept", carol.id]).code, 0);
+  assert.deepEqual(JSON.parse(fs.readFileSync(careFile(at, "carol"), "utf8")), { turn: null, cleared_at: "" });
+
+  // The wrapper does not answer: null is kept and the acceptance succeeds all the same.
+  at.env.PATH = "/nowhere";
+  const brief3 = ergonBrief(at, "E1-x", "3");
+  assert.equal(send(at, [], { brief: brief3 }).code, 3);
+  const bob = records(at).find((row) => row.peer === "bob" && row.brief === brief3);
+  writeReport(at, { row: bob });
+  assert.equal(run(at, ["accept", bob.id]).code, 0);
+  assert.deepEqual(JSON.parse(fs.readFileSync(careFile(at), "utf8")), { turn: null, cleared_at: "" });
+});
+
+test("a broken care file is refused", () => {
+  const at = project();
+  terminalPeer(at);
+  settled(at);
+  fs.writeFileSync(careFile(at), "{broken");
+  for (const args of [
+    ["care", "bob"],
+    ["compact", "bob"],
+    ["clear", "bob", "--confirmed"],
+  ]) {
+    const done = run(at, args);
+    assert.equal(done.code, 1);
+    assert.ok(done.err.includes("not a usable record"));
+  }
+  assert.deepEqual(at.hc.calls("send"), []);
+});
+
+test("enrolling again removes the care file", () => {
+  const at = project();
+  terminalPeer(at);
+  assert.ok(fs.existsSync(careFile(at)));
+  assert.equal(run(at, ["enroll", "bob", "--harness", "claude", "--terminal", "t1", "--replace"]).code, 0);
+  assert.equal(fs.existsSync(careFile(at)), false);
+});
+
+// Round 2: the seven defects of the remarks
+
+test("compact after a clear asks and never watches", () => {
+  const at = project();
+  terminalPeer(at);
+  assert.equal(run(at, ["clear", "bob", "--confirmed"]).code, 0);
+  settled(at);
+  // Without the word the fill reads unknown — cleared since — so the compact asks.
+  let done = run(at, ["compact", "bob"]);
+  assert.equal(done.code, 1);
+  assert.ok(done.err.includes("the fill of bob is unknown"));
+  // With the word it types, does not watch, keeps the count, and shows no compaction at once.
+  done = run(at, ["compact", "bob", "--confirmed"]);
+  assert.equal(done.code, 1);
+  assert.equal(done.out, "typed /compact into the session of bob; the record shows no compaction yet\n");
+  assert.equal(at.now, 1_000_000);
+  assert.equal(JSON.parse(fs.readFileSync(careFile(at), "utf8")).turn, 5);
+});
+
+test("a cleared old compaction is never the new one", () => {
+  const at = project();
+  terminalPeer(at);
+  compactRecord(at, 9000);
+  assert.equal(run(at, ["clear", "bob", "--confirmed"]).code, 0);
+  settled(at);
+  const done = run(at, ["compact", "bob", "--confirmed"]);
+  assert.equal(done.code, 1);
+  assert.ok(done.out.includes("shows no compaction yet"));
+  assert.ok(!done.out.includes("9000"));
+  assert.equal(at.now, 1_000_000); // the old record is never watched
+});
+
+test("an act and a send exclude each other", () => {
+  const at = project();
+  terminalPeer(at);
+  settled(at);
+  /** @type {number[]} */
+  const refused = [];
+  const done = run(at, ["send", at.brief, "--to", "bob"], {
+    adapters: {
+      wrapper: () => {
+        // While the send delivers, an act must be refused.
+        refused.push(run(at, ["compact", "bob"]).code);
+        return new Attempt("wrapper", Result.SENT, "typed");
+      },
+    },
+  });
+  assert.equal(done.code, 0);
+  assert.deepEqual(refused, [1]);
+  // A send while an act holds the peer's lock is refused and writes no assignment.
+  const locks = path.join(stateDir(at), "locks");
+  fs.mkdirSync(locks, { recursive: true });
+  fs.writeFileSync(path.join(locks, `${sha256Hex("bob").slice(0, 16)}.lock`), "1\n");
+  const brief2 = ergonBrief(at, "E1-x", "2");
+  const before = records(at).length;
+  const send = run(at, ["send", brief2, "--to", "bob"]);
+  assert.equal(send.code, 1);
+  assert.ok(send.err.includes("another route command holds"));
+  assert.equal(records(at).length, before);
+});
+
+test("accept succeeds when the count cannot be kept", () => {
+  const at = project();
+  at.hc.set({ t1: { ...terminal("t1", { app: "claude-code", state: "idle" }), turn: 5 } });
+  enroll(at, "bob", "claude", ["--terminal", "t1"]);
+  assert.equal(send(at).code, 0);
+  writeReport(at);
+  const identifier = record(at).id;
+  fs.writeFileSync(path.join(stateDir(at), "care"), "");
+  const done = run(at, ["accept", identifier]);
+  assert.equal(done.code, 0);
+  assert.ok(done.out.startsWith(`accepted ${identifier}; nothing is committed\n`));
+  assert.ok(
+    done.out.includes(`the terminal's turn count was not kept: ${path.join(stateDir(at), "care", "bob.json")}`),
+  );
+});
+
+test("a harness named like a member is handed blank", () => {
+  const at = project();
+  enroll(at, "ctor", "constructor", ["--inbox"]);
+  const done = run(at, ["compact", "ctor"]);
+  assert.equal(done.code, 3);
+  assert.ok(done.out.includes("no probed command"));
+});
+
+test("a kept turn spelled as a float counts", () => {
+  const at = project();
+  terminalPeer(at);
+  fs.writeFileSync(careFile(at), '{"turn": 5.0, "cleared_at": ""}\n');
+  settled(at);
+  const done = run(at, ["compact", "bob"], {
+    adapters: {
+      wrapper: () => {
+        compactRecord(at, 12_000);
+        return new Attempt("wrapper", Result.SENT, "typed");
+      },
+    },
+  });
+  assert.equal(done.code, 0);
+});
+
+test("a cleared_at outside the stamp form is broken", () => {
+  for (const cleared of [
+    "2026-02-01",
+    "2026-02-01T00:00:00",
+    "Sun, 01 Feb 2026 00:00:00 GMT",
+    "x 1",
+    "2026",
+    "2026-02-30T00:00:00+00:00",
+  ]) {
+    const at = project();
+    terminalPeer(at);
+    fs.writeFileSync(careFile(at), JSON.stringify({ turn: 5, cleared_at: cleared }));
+    const done = run(at, ["care", "bob"]);
+    assert.equal(done.code, 1, cleared);
+    assert.ok(done.err.includes("not a usable record"), cleared);
+  }
+});
+
+test("a deep care file is broken", () => {
+  const at = project();
+  terminalPeer(at);
+  fs.writeFileSync(careFile(at), "[".repeat(20000));
+  const done = run(at, ["care", "bob"]);
+  assert.equal(done.code, 1);
+  assert.ok(done.err.includes("not a usable record"));
+});
+
+test("a count past the double bound is no count", () => {
+  const at = project();
+  terminalPeer(at);
+  at.hc.set({ t1: { ...terminal("t1", { app: "claude-code", state: "idle" }), turn: 9007199254740992 } });
+  settled(at);
+  const done = run(at, ["compact", "bob"]);
+  assert.equal(done.code, 1);
+  assert.ok(done.err.includes("turn count is none, kept 5"));
+});
+
+// Round 3: the three lock-order defects of the second remarks
+
+test("an assignment written while the act takes the lock is seen", () => {
+  const at = project();
+  terminalPeer(at);
+  settled(at);
+  const realMkdir = fs.mkdirSync;
+  let fired = false;
+  fs.mkdirSync = (/** @type {any} */ target, /** @type {any} */ options) => {
+    if (!fired && String(target).endsWith("locks")) {
+      fired = true;
+      const row = { ...record(at), id: "call-aaaaaaaaaa", closed: "" };
+      fs.writeFileSync(path.join(stateDir(at), "assignments", "call-aaaaaaaaaa.json"), JSON.stringify(row));
+    }
+    return realMkdir(target, options);
+  };
+  try {
+    const done = run(at, ["compact", "bob"]);
+    assert.equal(done.code, 1);
+    assert.ok(done.err.includes("is open"));
+    assert.deepEqual(at.hc.calls("send"), []);
+  } finally {
+    fs.mkdirSync = realMkdir;
+  }
+});
+
+test("accept under a held lock leaves no row", () => {
+  const at = project();
+  at.hc.set({ t1: { ...terminal("t1", { app: "claude-code", state: "idle" }), turn: 5 } });
+  enroll(at, "bob", "claude", ["--terminal", "t1"]);
+  assert.equal(send(at).code, 0);
+  writeReport(at);
+  const identifier = record(at).id;
+  const locks = path.join(stateDir(at), "locks");
+  fs.mkdirSync(locks, { recursive: true });
+  const lock = path.join(locks, `${sha256Hex("bob").slice(0, 16)}.lock`);
+  fs.writeFileSync(lock, "1\n");
+  const first = run(at, ["accept", identifier]);
+  assert.equal(first.code, 1);
+  assert.ok(first.err.includes("another route command holds"));
+  const evaluations = path.join(at.root, "_aitna", ".local", "dispatch-evaluations.jsonl");
+  assert.equal(fs.existsSync(evaluations), false);
+  assert.equal(record(at).closed, "");
+  assert.equal(fs.existsSync(careFile(at)), false);
+  fs.unlinkSync(lock);
+  assert.equal(run(at, ["accept", identifier]).code, 0);
+  assert.equal(fs.readFileSync(evaluations, "utf8").trim().split("\n").length, 1);
+  assert.equal(record(at).closed, "accepted");
+  assert.equal(JSON.parse(fs.readFileSync(careFile(at), "utf8")).turn, 5);
+});
+
+test("return under a held lock leaves no remarks", () => {
+  const at = project();
+  enroll(at, "bob", "claude", ["--terminal", "t1"]);
+  assert.equal(send(at).code, 0);
+  writeReport(at);
+  const identifier = record(at).id;
+  const remarks = path.join(at.root, "m.md");
+  fs.writeFileSync(remarks, "1. fix");
+  const locks = path.join(stateDir(at), "locks");
+  fs.mkdirSync(locks, { recursive: true });
+  const lock = path.join(locks, `${sha256Hex("bob").slice(0, 16)}.lock`);
+  fs.writeFileSync(lock, "1\n");
+  const first = run(at, ["return", identifier, "--remarks", remarks]);
+  assert.equal(first.code, 1);
+  assert.ok(first.err.includes("another route command holds"));
+  assert.deepEqual(
+    fs.readdirSync(path.join(at.root, "job")).filter((name) => name.includes("-remarks-")),
+    [],
+  );
+  assert.equal(record(at).incarnation, 1);
+  assert.equal(record(at).closed, "");
+  fs.unlinkSync(lock);
+  assert.equal(run(at, ["return", identifier, "--remarks", remarks]).code, 0);
+  assert.equal(fs.readdirSync(path.join(at.root, "job")).filter((name) => name.includes("-remarks-")).length, 1);
+  assert.equal(record(at).incarnation, 2);
 });

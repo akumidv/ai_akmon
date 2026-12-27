@@ -5,6 +5,8 @@ The wrapper is a fake ``hc`` script on PATH and the clock is the test's: no test
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import json
 import subprocess
 import sys
@@ -77,8 +79,18 @@ def _status(project: Project, capsys: pytest.CaptureFixture[str]) -> dict:
     return _json(project, capsys, "status", _record(project)["id"])[1]
 
 
-def _report(project: Project, *, ack: str | None = None, body: str = REPORT_BODY, ready: bool = True) -> Path:
-    record = _record(project)
+_DEFAULT_REPORT_BODY = REPORT_BODY + "\nFrom the developer: none\n"
+
+
+def _report(
+    project: Project,
+    *,
+    ack: str | None = None,
+    body: str = _DEFAULT_REPORT_BODY,
+    ready: bool = True,
+    record: dict | None = None,
+) -> Path:
+    record = record if record is not None else _record(project)
     path = Path(record["report"])
     first = ack or f"ACK {record['id']} {record['incarnation']}"
     closing = f"=== REPORT READY {record['id']} ===\n" if ready else ""
@@ -578,3 +590,734 @@ def test_a_brief_that_breaks_its_contract_is_not_sent(project: Project, capsys: 
     assert _send(project) == 1
     assert "section Goal is missing" in capsys.readouterr().err
     assert project.hc.calls("send") == []
+
+
+# R16: a peer's card reaches it with every assignment
+
+
+def test_the_line_names_the_card(project: Project, capsys: pytest.CaptureFixture[str]):
+    _enroll(project)
+    assert _send(project) == 0
+    assert "cards/bob.md" not in project.hc.calls("send")[-1][2]
+    card = _state_dir(project) / "cards" / "bob.md"
+    card.parent.mkdir(parents=True, exist_ok=True)
+    card.write_text("show the whole output\n", encoding="utf-8")
+    _report(project)
+    remarks = project.root / "remarks.txt"
+    remarks.write_text("again\n", encoding="utf-8")
+    identifier = _record(project)["id"]
+    assert _run(project, "return", identifier, "--remarks", str(remarks)) == 0
+    line = project.hc.calls("send")[-1][2]
+    written = project.brief.with_name(f"BRIEF-remarks-{identifier}-1.md")
+    assert str(card) in line
+    assert line.index(str(card)) < line.index(str(written))
+
+
+def test_a_long_card_is_refused(project: Project, capsys: pytest.CaptureFixture[str]):
+    _enroll(project)
+    card = _state_dir(project) / "cards" / "bob.md"
+    card.parent.mkdir(parents=True, exist_ok=True)
+    card.write_text("\n".join(f"line {n}" for n in range(41)), encoding="utf-8")
+    capsys.readouterr()
+    assert _send(project) == 1
+    assert f"the card {card} holds 41 lines; the bound is 40" in capsys.readouterr().err
+    assert project.hc.calls("send") == []
+    assert _records(project) == []
+
+
+# R18: the developer's word in the session reaches the head
+
+
+def _fresh_report(project: Project, folder: str, body: str) -> str:
+    """A new brief sent to the enrolled peer, its report written with ``body``; the assignment's id."""
+    brief = project.add_brief(project.root, folder)
+    assert _send(project, brief=brief) == 0
+    (record,) = [item for item in _records(project) if item["brief"] == str(brief)]
+    report = Path(record["report"])
+    report.write_text(
+        f"ACK {record['id']} {record['incarnation']}\n{body}\n=== REPORT READY {record['id']} ===\n",
+        encoding="utf-8",
+    )
+    return record["id"]
+
+
+def test_the_report_says_what_the_developer_said(project: Project, capsys: pytest.CaptureFixture[str]):
+    _enroll(project)
+    rows = launch.evaluations_path(project.root)
+
+    identifier = _fresh_report(project, "job1", REPORT_BODY)
+    capsys.readouterr()
+    assert _run(project, "accept", identifier) == 1
+    assert 'names no "From the developer:" line' in capsys.readouterr().err
+    assert _json(project, capsys, "status", identifier)[1]["state"] == "reported"
+    assert not rows.exists()
+
+    identifier = _fresh_report(project, "job2", REPORT_BODY + "\nFrom the developer:\n")
+    capsys.readouterr()
+    assert _run(project, "accept", identifier) == 1
+    assert 'names no "From the developer:" line' in capsys.readouterr().err
+
+    identifier = _fresh_report(project, "job3", REPORT_BODY + "\n```\nFrom the developer: none\n```\n")
+    capsys.readouterr()
+    assert _run(project, "accept", identifier) == 1
+    assert 'names no "From the developer:" line' in capsys.readouterr().err
+
+    broken = REPORT_BODY.replace("## Gates\n\n- pytest → exit 0\n", "")
+    identifier = _fresh_report(project, "job4", broken)
+    capsys.readouterr()
+    assert _run(project, "accept", identifier) == 1
+    err = capsys.readouterr().err
+    assert "section Gates is missing" in err
+    assert "From the developer:" not in err
+
+    identifier = _fresh_report(project, "job5", REPORT_BODY + "\nFrom the developer: none\n")
+    capsys.readouterr()
+    assert _run(project, "accept", identifier) == 0
+    assert capsys.readouterr().out == f"accepted {identifier}; nothing is committed\n"
+
+    listed = REPORT_BODY + "\n- From the developer: keep the card\n* From the developer: show the output\n"
+    identifier = _fresh_report(project, "job6", listed)
+    capsys.readouterr()
+    assert _run(project, "accept", identifier) == 0
+    assert capsys.readouterr().out == (
+        f"accepted {identifier}; nothing is committed\n"
+        "the developer said: keep the card\n"
+        "the developer said: show the output\n"
+    )
+
+    mixed = REPORT_BODY + "\nFrom the developer: none\nFrom the developer: do it\n"
+    identifier = _fresh_report(project, "job7", mixed)
+    capsys.readouterr()
+    assert _run(project, "accept", identifier) == 0
+    assert capsys.readouterr().out == f"accepted {identifier}; nothing is committed\nthe developer said: do it\n"
+
+    assert len(launch.read_evaluations(rows)) == 3
+
+
+def test_the_developer_line_reads_fences_by_the_commonmark_rule(project: Project, capsys: pytest.CaptureFixture[str]):
+    _enroll(project)
+    rows = launch.evaluations_path(project.root)
+
+    # A line of inline code opens no fence, so the good line below it counts.
+    inline = REPORT_BODY + "\n``` `code` ``` more text\nFrom the developer: none\n"
+    identifier = _fresh_report(project, "job8", inline)
+    capsys.readouterr()
+    assert _run(project, "accept", identifier) == 0
+    assert capsys.readouterr().out == f"accepted {identifier}; nothing is committed\n"
+
+    # A tilde fence hides its lines, as a backtick fence does.
+    identifier = _fresh_report(project, "job9", REPORT_BODY + "\n~~~\nFrom the developer: none\n~~~\n")
+    capsys.readouterr()
+    assert _run(project, "accept", identifier) == 1
+    assert 'names no "From the developer:" line' in capsys.readouterr().err
+
+    # A closing fence is the same character and at least the opening's length.
+    identifier = _fresh_report(project, "job10", REPORT_BODY + "\n````\n```\nFrom the developer: none\n````\n")
+    capsys.readouterr()
+    assert _run(project, "accept", identifier) == 1
+    assert 'names no "From the developer:" line' in capsys.readouterr().err
+
+    # An unclosed fence runs to the end of the report.
+    identifier = _fresh_report(project, "job11", REPORT_BODY + "\n```\nFrom the developer: none\n")
+    capsys.readouterr()
+    assert _run(project, "accept", identifier) == 1
+    assert 'names no "From the developer:" line' in capsys.readouterr().err
+
+    # White space before a fence counts, at any depth, and trailing white space closes it.
+    identifier = _fresh_report(project, "job12", REPORT_BODY + "\n   ```\nFrom the developer: none\n      ```   \n")
+    capsys.readouterr()
+    assert _run(project, "accept", identifier) == 1
+    assert 'names no "From the developer:" line' in capsys.readouterr().err
+
+    assert len(launch.read_evaluations(rows)) == 1
+
+
+# R17: the fill and the advice, between assignments
+
+
+def _ergon_brief(project: Project, ergon: str, step: str) -> Path:
+    """A contract brief under ``meta/.ergon/<ergon>/<step>/``."""
+    return project.add_brief(project.root, f"meta/.ergon/{ergon}/{step}")
+
+
+def _peer_call(project: Project, tokens: int, *, name: str = "s1") -> None:
+    """One Claude record of the peer's session: the assignment's ack in its own tool call, then the fill."""
+    from common import transcripts
+
+    record = _record(project)
+    home = project.root / "claude-home"
+    directory = home / "projects" / transcripts.munged_project_dir(project.root)
+    directory.mkdir(parents=True, exist_ok=True)
+    ack = f"ACK {record['id']} {record['incarnation']}"
+    lines = [
+        json.dumps(
+            {
+                "type": "assistant",
+                "message": {
+                    "model": "claude-x",
+                    "content": [{"type": "tool_use", "name": "Write", "input": {"content": ack}}],
+                },
+            }
+        ),
+        json.dumps(
+            {
+                "type": "assistant",
+                "message": {
+                    "model": "claude-x",
+                    "content": [{"type": "text", "text": "done"}],
+                    "usage": {"input_tokens": tokens, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0},
+                },
+            }
+        ),
+    ]
+    (directory / f"{name}.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    project.env["CLAUDE_CONFIG_DIR"] = str(home)
+
+
+def _cared(project: Project, capsys: pytest.CaptureFixture[str], brief: Path) -> str:
+    """Send, report, accept one assignment of ``brief``; it stands accepted."""
+    _enroll(project, "bob", "claude", "--inbox")
+    assert _send(project, brief=brief) == 0
+    _report(project)
+    identifier = _record(project)["id"]
+    assert _run(project, "accept", identifier) == 0
+    capsys.readouterr()
+    return identifier
+
+
+def test_care_follows_the_table(project: Project, capsys: pytest.CaptureFixture[str]):
+    brief = _ergon_brief(project, "E1-x", "1")
+    _cared(project, capsys, brief)
+    same = _ergon_brief(project, "E1-x", "2")
+    other = _ergon_brief(project, "E2-y", "1")
+
+    _peer_call(project, 199_999)
+    code, doc = _json(project, capsys, "care", "bob", "--next", str(same))
+    assert (code, doc["advice"], doc["fill"], doc["window"], doc["threshold"]) == (0, "go on", 199_999, None, 200_000)
+    assert doc["reason"] == "the fill is under the threshold"
+
+    _peer_call(project, 200_000)
+    code, doc = _json(project, capsys, "care", "bob", "--next", str(same))
+    assert (code, doc["advice"]) == (0, "compact")
+    assert doc["reason"] == "the head does it and asks the developer first when they may have written there"
+
+    _peer_call(project, 199_999)
+    code, doc = _json(project, capsys, "care", "bob", "--next", str(other))
+    assert (code, doc["advice"], doc["reason"]) == (0, "clear", "the developer decides, each time")
+
+    _peer_call(project, 200_000)
+    code, doc = _json(project, capsys, "care", "bob", "--next", str(other))
+    assert (code, doc["advice"]) == (0, "clear")
+
+    # The advice changes nothing: the assignment still stands accepted.
+    assert _status(project, capsys)["state"] == "accepted"
+
+
+def test_an_unknown_fill_advises_nothing(project: Project, capsys: pytest.CaptureFixture[str]):
+    brief = _ergon_brief(project, "E1-x", "1")
+    identifier = _cared(project, capsys, brief)
+    project.env["CLAUDE_CONFIG_DIR"] = str(project.root / "empty-home")
+    same = _ergon_brief(project, "E1-x", "2")
+
+    code, doc = _json(project, capsys, "care", "bob", "--next", str(same))
+    assert code == 0
+    assert (doc["fill"], doc["window"], doc["estimated"], doc["threshold"]) == (None, None, False, 200_000)
+    assert doc["advice"] == "go on"
+    assert doc["reason"] == "nothing is compacted without a known fill"
+
+    assert _run(project, "care", "bob", "--next", str(same)) == 0
+    out = capsys.readouterr().out
+    assert out.startswith(f"bob: fill unknown (no session record of bob holds the acknowledgement of {identifier})")
+    assert out.splitlines()[1] == "advice: go on — nothing is compacted without a known fill"
+
+    code, doc = _json(project, capsys, "care", "bob")
+    assert (code, doc["advice"]) == (0, "go on")
+    assert doc["reason"] == "no next was given; nothing is compacted without a known fill"
+
+
+def test_care_waits_while_an_assignment_is_open(project: Project, capsys: pytest.CaptureFixture[str]):
+    brief = _ergon_brief(project, "E1-x", "1")
+    _enroll(project, "bob", "claude", "--inbox")
+    assert _send(project, brief=brief) == 0
+    identifier = _record(project)["id"]
+    project.env["CLAUDE_CONFIG_DIR"] = str(project.root / "empty-home")
+
+    code, doc = _json(project, capsys, "care", "bob")
+    assert code == 0
+    assert doc["advice"] == "wait"
+    assert identifier in doc["reason"]
+
+    _report(project)
+    assert _run(project, "accept", identifier) == 0
+    code, doc = _json(project, capsys, "care", "bob")
+    assert (code, doc["advice"]) == (0, "go on")
+
+
+# R17.3 to R17.5, R18.1: the compact and clear acts, between assignments
+
+
+def _care_file(project: Project, peer: str = "bob") -> Path:
+    return _state_dir(project) / "care" / f"{peer}.json"
+
+
+def _peer_call_path(project: Project) -> Path:
+    from common import transcripts
+
+    home = project.root / "claude-home"
+    return home / "projects" / transcripts.munged_project_dir(project.root) / "s1.jsonl"
+
+
+def _compact_record(project: Project, tokens: int) -> None:
+    """Append a compaction boundary to the peer's record: the fill becomes an estimate of ``tokens``."""
+    with _peer_call_path(project).open("a", encoding="utf-8") as handle:
+        handle.write(
+            json.dumps({"type": "system", "subtype": "compact_boundary", "compactMetadata": {"postTokens": tokens}})
+            + "\n"
+        )
+
+
+def _terminal_peer(
+    project: Project, tokens: int = 250_000, *, turn: int = 5, name: str = "bob", harness: str = "claude"
+) -> Path:
+    """A peer with a terminal, one accepted assignment, a kept turn count and a known fill."""
+    project.hc.set({"t1": {**terminal(app="claude-code", state="idle"), "turn": turn}})
+    _enroll(project, name, harness, "--terminal", "t1")
+    brief = _ergon_brief(project, "E1-x", "1")
+    assert _send(project, peer=name, brief=brief) == 0
+    if tokens is not None:
+        _peer_call(project, tokens)
+    _report(project)
+    assert _run(project, "accept", _record(project)["id"]) == 0
+    return brief
+
+
+def _settled(project: Project, capsys: pytest.CaptureFixture[str]) -> None:
+    """Drain the setup's output and the fake hc's call log, so the act under test stands alone."""
+    capsys.readouterr()
+    (project.hc.folder / "calls.jsonl").unlink(missing_ok=True)
+
+
+def _typed(project: Project, tokens: int) -> delivery.Adapter:
+    """A wrapper adapter that types and appends a compaction to the peer's record."""
+
+    def adapter(_endpoint, _line, _bound):
+        _compact_record(project, tokens)
+        return delivery.Attempt("wrapper", delivery.Result.SENT, "typed")
+
+    return adapter
+
+
+def test_no_care_during_an_assignment(project: Project, capsys: pytest.CaptureFixture[str]):
+    brief = _ergon_brief(project, "E1-x", "1")
+    _enroll(project, "bob", "claude", "--inbox")
+    assert _send(project, brief=brief) == 0
+    identifier = _record(project)["id"]
+    for verb in ("compact", "clear"):
+        assert _run(project, verb, "bob") == 1
+        assert f"assignment {identifier} is open" in capsys.readouterr().err
+    _report(project)
+    for verb in ("compact", "clear"):
+        assert _run(project, verb, "bob") == 1
+        assert f"assignment {identifier} is open" in capsys.readouterr().err
+    assert project.hc.calls("send") == []
+
+
+def test_clear_needs_consent(project: Project, capsys: pytest.CaptureFixture[str]):
+    _terminal_peer(project)
+    _settled(project, capsys)
+    for style in ("delegating", "controlling"):
+        project.set_style(style)
+        assert _run(project, "clear", "bob") == 1
+        assert "clear always needs the developer's word" in capsys.readouterr().err
+    assert project.hc.calls("send") == []
+
+
+def test_an_unprobed_harness_is_handed(project: Project, capsys: pytest.CaptureFixture[str]):
+    _enroll(project, "cx", "codex", "--terminal", "t1")
+    capsys.readouterr()
+    assert _run(project, "compact", "cx") == 3
+    assert capsys.readouterr().out == (
+        "handed: the developer types /compact into the session of cx between assignments\n"
+    )
+    _enroll(project, "other", "opencode", "--terminal", "t1")
+    capsys.readouterr()
+    assert _run(project, "clear", "other") == 3
+    assert "no probed command" in capsys.readouterr().out
+    _enroll(project, "plain", "claude", "--inbox")
+    capsys.readouterr()
+    assert _run(project, "compact", "plain") == 3
+    assert capsys.readouterr().out == (
+        "handed: the developer types /compact into the session of plain between assignments\n"
+    )
+    assert project.hc.calls("send") == []
+
+
+def test_a_foreign_turn_asks_first(project: Project, capsys: pytest.CaptureFixture[str]):
+    _terminal_peer(project)
+    _settled(project, capsys)
+    project.hc.set({"t1": {**terminal(app="claude-code", state="idle"), "turn": 6}})
+    assert _run(project, "compact", "bob") == 1
+    assert "turn count is 6, kept 5" in capsys.readouterr().err
+    project.hc.set({"t1": {**terminal(app="claude-code", state="idle"), "turn": 4}})
+    assert _run(project, "compact", "bob") == 1
+    assert "turn count is 4, kept 5" in capsys.readouterr().err
+    project.hc.set({"t1": terminal(app="claude-code", state="idle")})
+    assert _run(project, "compact", "bob") == 1
+    assert "turn count is none, kept 5" in capsys.readouterr().err
+    _care_file(project).unlink()
+    project.hc.set({"t1": {**terminal(app="claude-code", state="idle"), "turn": 5}})
+    assert _run(project, "compact", "bob") == 1
+    assert "turn count is 5, kept none" in capsys.readouterr().err
+    assert project.hc.calls("send") == []
+
+
+def test_the_care_acts_refuse_what_the_rest_refuses(project: Project, capsys: pytest.CaptureFixture[str]):
+    project.env["AKMON_ACTOR"] = "autonomous"
+    for verb in ("compact", "clear"):
+        assert _run(project, verb, "bob") == 1
+        assert "autonomous" in capsys.readouterr().err
+    del project.env["AKMON_ACTOR"]
+    for verb in ("compact", "clear"):
+        assert _run(project, verb, "no such name!") == 2
+        assert "is not 1-32" in capsys.readouterr().err
+        assert _run(project, verb, "nobody") == 1
+        assert "nobody is not enrolled" in capsys.readouterr().err
+
+
+def test_a_terminal_that_changed_refuses_the_act(project: Project, capsys: pytest.CaptureFixture[str]):
+    _terminal_peer(project)
+    _settled(project, capsys)
+    project.hc.set({"t1": {**terminal(app="claude-code", state="idle", pid=999), "turn": 5}})
+    for verb in ("compact", "clear"):
+        assert _run(project, verb, "bob") == 1
+        assert "now runs another session" in capsys.readouterr().err
+    project.hc.set({})
+    assert _run(project, "compact", "bob") == 1
+    assert "cannot be identified" in capsys.readouterr().err
+    assert project.hc.calls("send") == []
+
+
+def test_compact_asks_under_controlling_and_unknown_fill(project: Project, capsys: pytest.CaptureFixture[str]):
+    _terminal_peer(project)
+    _settled(project, capsys)
+    project.set_style("controlling")
+    assert _run(project, "compact", "bob") == 1
+    err = capsys.readouterr().err
+    assert "controlling style: nothing is typed" in err
+    assert "Would type /compact into the session of bob" in err
+    project.set_style("delegating")
+    project.env["CLAUDE_CONFIG_DIR"] = str(project.root / "empty-home")
+    assert _run(project, "compact", "bob") == 1
+    assert "the fill of bob is unknown" in capsys.readouterr().err
+    assert project.hc.calls("send") == []
+
+
+def test_a_busy_session_defers_the_act(project: Project, capsys: pytest.CaptureFixture[str]):
+    _terminal_peer(project)
+    _settled(project, capsys)
+    project.hc.set({"t1": {**terminal(app="claude-code", state="working"), "turn": 5}})
+    assert _run(project, "compact", "bob") == 4
+    assert capsys.readouterr().out == "the session is busy or waits for an answer; nothing was typed\n"
+    assert project.hc.calls("send") == []
+
+
+def test_compact_types_and_watches_the_record(project: Project, capsys: pytest.CaptureFixture[str]):
+    # The clock stands in 2026, so the old clear below is earlier than the delivery and is not a clear.
+    project.now = 1_767_225_600.0
+    _terminal_peer(project)
+    _care_file(project).write_text('{"turn": 5, "cleared_at": "2020-01-01T00:00:00+00:00"}\n', encoding="utf-8")
+    capsys.readouterr()
+    assert _run(project, "compact", "bob", adapters={"wrapper": _typed(project, 12_000)}) == 0
+    assert capsys.readouterr().out == (
+        "typed /compact into the session of bob between two turns\nfill 250000 → 12000 (estimate)\n"
+    )
+    assert project.now == 1_767_225_600.0
+    assert json.loads(_care_file(project).read_text()) == {"turn": 5, "cleared_at": "2020-01-01T00:00:00+00:00"}
+
+
+def test_compact_that_sees_no_compaction(project: Project, capsys: pytest.CaptureFixture[str]):
+    _terminal_peer(project)
+
+    def adapter(_endpoint, _line, _bound):
+        return delivery.Attempt("wrapper", delivery.Result.SENT, "typed")
+
+    capsys.readouterr()
+    assert _run(project, "compact", "bob", adapters={"wrapper": adapter}) == 1
+    assert capsys.readouterr().out == "typed /compact into the session of bob; the record shows no compaction yet\n"
+    assert project.now == 1_000_000.0 + 120
+    assert json.loads(_care_file(project).read_text())["turn"] == 5
+
+
+def test_clear_types_and_care_reads_the_stamp(project: Project, capsys: pytest.CaptureFixture[str]):
+    _terminal_peer(project)
+    _settled(project, capsys)
+    assert _run(project, "clear", "bob", "--confirmed") == 0
+    assert (
+        capsys.readouterr().out
+        == "typed /clear into the session of bob; the fill is known again after the next assignment\n"
+    )
+    care = json.loads(_care_file(project).read_text())
+    assert care["turn"] == 5
+    assert care["cleared_at"]
+
+    same = _ergon_brief(project, "E1-x", "2")
+    other = _ergon_brief(project, "E2-y", "1")
+    identifier = _record(project)["id"]
+    code, doc = _json(project, capsys, "care", "bob", "--next", str(other))
+    assert (code, doc["advice"], doc["fill"], doc["estimated"]) == (0, "go on", None, False)
+    assert doc["reason"] == (
+        "the session was cleared since the last assignment; every next brief starts with a known fill"
+    )
+    assert _run(project, "care", "bob") == 0
+    assert capsys.readouterr().out.startswith(f"bob: fill unknown (cleared since the assignment {identifier})")
+    code, doc = _json(project, capsys, "care", "bob", "--next", str(same))
+    assert (code, doc["advice"]) == (0, "go on")
+
+    # The wait rule still comes first: a new open assignment makes the advice wait.
+    brief3 = _ergon_brief(project, "E1-x", "3")
+    assert _send(project, brief=brief3) == 0
+    code, doc = _json(project, capsys, "care", "bob")
+    assert doc["advice"] == "wait"
+
+
+def test_accept_keeps_the_count(project: Project, capsys: pytest.CaptureFixture[str]):
+    project.hc.set({"t1": {**terminal(app="claude-code", state="idle"), "turn": 5}})
+    _enroll(project, "bob", "claude", "--terminal", "t1")
+    assert _send(project) == 0
+    _report(project)
+    assert _run(project, "accept", _record(project)["id"]) == 0
+    assert json.loads(_care_file(project).read_text()) == {"turn": 5, "cleared_at": ""}
+
+    # A peer with no terminal keeps null.
+    _enroll(project, "carol", "claude", "--inbox")
+    brief2 = _ergon_brief(project, "E1-x", "2")
+    assert _send(project, peer="carol", brief=brief2) == 0
+    carol = next(row for row in _records(project) if row["peer"] == "carol")
+    _report(project, record=carol)
+    assert _run(project, "accept", carol["id"]) == 0
+    assert json.loads(_care_file(project, "carol").read_text()) == {"turn": None, "cleared_at": ""}
+
+    # The wrapper does not answer: null is kept and the acceptance succeeds all the same.
+    project.env["PATH"] = "/nowhere"
+    brief3 = _ergon_brief(project, "E1-x", "3")
+    assert _send(project, brief=brief3) == 3
+    bob = next(row for row in _records(project) if row["peer"] == "bob" and row["brief"] == str(brief3))
+    _report(project, record=bob)
+    assert _run(project, "accept", bob["id"]) == 0
+    assert json.loads(_care_file(project).read_text()) == {"turn": None, "cleared_at": ""}
+
+
+def test_a_broken_care_file_is_refused(project: Project, capsys: pytest.CaptureFixture[str]):
+    _terminal_peer(project)
+    _settled(project, capsys)
+    _care_file(project).write_text("{broken", encoding="utf-8")
+    for args in (["care", "bob"], ["compact", "bob"], ["clear", "bob", "--confirmed"]):
+        assert _run(project, *args) == 1
+        assert "not a usable record" in capsys.readouterr().err
+    assert project.hc.calls("send") == []
+
+
+def test_enrolling_again_removes_the_care_file(project: Project, capsys: pytest.CaptureFixture[str]):
+    _terminal_peer(project)
+    assert _care_file(project).is_file()
+    assert _run(project, "enroll", "bob", "--harness", "claude", "--terminal", "t1", "--replace") == 0
+    assert not _care_file(project).exists()
+
+
+# Round 2: the seven defects of the remarks
+
+
+def test_compact_after_a_clear_asks_and_never_watches(project: Project, capsys: pytest.CaptureFixture[str]):
+    _terminal_peer(project)
+    assert _run(project, "clear", "bob", "--confirmed") == 0
+    _settled(project, capsys)
+    # Without the word the fill reads unknown — cleared since — so the compact asks.
+    assert _run(project, "compact", "bob") == 1
+    assert "the fill of bob is unknown" in capsys.readouterr().err
+    # With the word it types, does not watch, keeps the count, and shows no compaction at once.
+    assert _run(project, "compact", "bob", "--confirmed") == 1
+    assert capsys.readouterr().out == "typed /compact into the session of bob; the record shows no compaction yet\n"
+    assert project.now == 1_000_000.0
+    assert json.loads(_care_file(project).read_text())["turn"] == 5
+
+
+def test_a_cleared_old_compaction_is_never_the_new_one(project: Project, capsys: pytest.CaptureFixture[str]):
+    _terminal_peer(project)
+    _compact_record(project, 9000)
+    assert _run(project, "clear", "bob", "--confirmed") == 0
+    _settled(project, capsys)
+    assert _run(project, "compact", "bob", "--confirmed") == 1
+    out = capsys.readouterr().out
+    assert "shows no compaction yet" in out
+    assert "9000" not in out
+    assert project.now == 1_000_000.0  # the old record is never watched
+
+
+def test_an_act_and_a_send_exclude_each_other(project: Project, capsys: pytest.CaptureFixture[str]):
+    _terminal_peer(project)
+    _settled(project, capsys)
+    refused: list[int] = []
+
+    def adapter(_endpoint, _line, _bound):
+        # While the send delivers, an act must be refused.
+        refused.append(_run(project, "compact", "bob"))
+        return delivery.Attempt("wrapper", delivery.Result.SENT, "typed")
+
+    brief2 = _ergon_brief(project, "E1-x", "2")
+    assert _run(project, "send", str(brief2), "--to", "bob", adapters={"wrapper": adapter}) == 0
+    assert refused == [1]
+    # A send while an act holds the peer's lock is refused and writes no assignment.
+    lock = _state_dir(project) / "locks" / f"{hashlib.sha256(b'bob').hexdigest()[:16]}.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    lock.write_text("1\n", encoding="utf-8")
+    brief3 = _ergon_brief(project, "E1-x", "3")
+    before = len(_records(project))
+    assert _run(project, "send", str(brief3), "--to", "bob") == 1
+    assert "another route command holds" in capsys.readouterr().err
+    assert len(_records(project)) == before
+
+
+def test_accept_succeeds_when_the_count_cannot_be_kept(project: Project, capsys: pytest.CaptureFixture[str]):
+    _enroll(project, "bob", "claude", "--terminal", "t1")
+    project.hc.set({"t1": {**terminal(app="claude-code", state="idle"), "turn": 5}})
+    assert _send(project) == 0
+    _report(project)
+    identifier = _record(project)["id"]
+    (_state_dir(project) / "care").write_text("", encoding="utf-8")
+    capsys.readouterr()
+    assert _run(project, "accept", identifier) == 0
+    out = capsys.readouterr().out
+    assert out.startswith(f"accepted {identifier}; nothing is committed\n")
+    assert f"the terminal's turn count was not kept: {_state_dir(project) / 'care' / 'bob.json'}" in out
+
+
+def test_a_harness_named_like_a_member_is_handed_blank(project: Project, capsys: pytest.CaptureFixture[str]):
+    _enroll(project, "ctor", "constructor", "--inbox")
+    capsys.readouterr()
+    assert _run(project, "compact", "ctor") == 3
+    assert "no probed command" in capsys.readouterr().out
+
+
+def test_a_kept_turn_spelled_as_a_float_counts(project: Project, capsys: pytest.CaptureFixture[str]):
+    _terminal_peer(project)
+    _care_file(project).write_text('{"turn": 5.0, "cleared_at": ""}\n', encoding="utf-8")
+    _settled(project, capsys)
+    assert _run(project, "compact", "bob", adapters={"wrapper": _typed(project, 12_000)}) == 0
+
+
+@pytest.mark.parametrize(
+    "cleared",
+    ["2026-02-01", "2026-02-01T00:00:00", "Sun, 01 Feb 2026 00:00:00 GMT", "x 1", "2026", "2026-02-30T00:00:00+00:00"],
+)
+def test_a_cleared_at_outside_the_stamp_form_is_broken(
+    project: Project, capsys: pytest.CaptureFixture[str], cleared: str
+):
+    _terminal_peer(project)
+    _care_file(project).write_text(json.dumps({"turn": 5, "cleared_at": cleared}), encoding="utf-8")
+    assert _run(project, "care", "bob") == 1
+    assert "not a usable record" in capsys.readouterr().err
+
+
+def test_a_deep_care_file_is_broken(project: Project, capsys: pytest.CaptureFixture[str]):
+    _terminal_peer(project)
+    _care_file(project).write_text("[" * 20000, encoding="utf-8")
+    assert _run(project, "care", "bob") == 1
+    assert "not a usable record" in capsys.readouterr().err
+
+
+def test_a_count_past_the_double_bound_is_no_count(project: Project, capsys: pytest.CaptureFixture[str]):
+    _terminal_peer(project)
+    project.hc.set({"t1": {**terminal(app="claude-code", state="idle"), "turn": 9007199254740993}})
+    _settled(project, capsys)
+    assert _run(project, "compact", "bob") == 1
+    assert "turn count is none, kept 5" in capsys.readouterr().err
+
+
+# Round 3: the three lock-order defects of the second remarks
+
+
+def test_an_assignment_written_while_the_act_takes_the_lock_is_seen(project: Project, capsys, monkeypatch):
+    _terminal_peer(project)
+    _settled(project, capsys)
+    real_locked = route._locked
+    fired = False
+
+    @contextlib.contextmanager
+    def locked_spy(context, key):
+        nonlocal fired
+        if not fired:
+            fired = True
+            row = {**_record(project), "id": "call-aaaaaaaaaa", "closed": ""}
+            (_state_dir(project) / "assignments" / "call-aaaaaaaaaa.json").write_text(json.dumps(row), encoding="utf-8")
+        with real_locked(context, key) as held:
+            yield held
+
+    monkeypatch.setattr(route, "_locked", locked_spy)
+    assert _run(project, "compact", "bob") == 1
+    assert "is open" in capsys.readouterr().err
+    assert project.hc.calls("send") == []
+
+
+def test_accept_under_a_held_lock_leaves_no_row(project: Project, capsys):
+    _enroll(project, "bob", "claude", "--terminal", "t1")
+    project.hc.set({"t1": {**terminal(app="claude-code", state="idle"), "turn": 5}})
+    assert _send(project) == 0
+    _report(project)
+    identifier = _record(project)["id"]
+    lock = _state_dir(project) / "locks" / f"{hashlib.sha256(b'bob').hexdigest()[:16]}.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    lock.write_text("1\n", encoding="utf-8")
+    assert _run(project, "accept", identifier) == 1
+    assert "another route command holds" in capsys.readouterr().err
+    evaluations = project.root / "_aitna" / ".local" / "dispatch-evaluations.jsonl"
+    assert not evaluations.exists()
+    assert _record(project)["closed"] == ""
+    assert not _care_file(project).exists()
+    lock.unlink()
+    capsys.readouterr()
+    assert _run(project, "accept", identifier) == 0
+    assert len(evaluations.read_text(encoding="utf-8").splitlines()) == 1
+    assert _record(project)["closed"] == "accepted"
+    assert json.loads(_care_file(project).read_text())["turn"] == 5
+
+
+def test_return_under_a_held_lock_leaves_no_remarks(project: Project, capsys):
+    _enroll(project, "bob", "claude", "--terminal", "t1")
+    assert _send(project) == 0
+    _report(project)
+    identifier = _record(project)["id"]
+    remarks = project.root / "m.md"
+    remarks.write_text("1. fix", encoding="utf-8")
+    lock = _state_dir(project) / "locks" / f"{hashlib.sha256(b'bob').hexdigest()[:16]}.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    lock.write_text("1\n", encoding="utf-8")
+    assert _run(project, "return", identifier, "--remarks", str(remarks)) == 1
+    assert "another route command holds" in capsys.readouterr().err
+    assert not list((project.root / "job").glob("*-remarks-*"))
+    assert _record(project)["incarnation"] == 1
+    assert _record(project)["closed"] == ""
+    lock.unlink()
+    capsys.readouterr()
+    assert _run(project, "return", identifier, "--remarks", str(remarks)) == 0
+    assert len(list((project.root / "job").glob("*-remarks-*"))) == 1
+    assert _record(project)["incarnation"] == 2
+
+
+def test_the_card_is_read_once_in_a_send(project: Project, capsys: pytest.CaptureFixture[str]):
+    _enroll(project)
+    card = _state_dir(project) / "cards" / "bob.md"
+    card.parent.mkdir(parents=True, exist_ok=True)
+    card.write_text("one line\n", encoding="utf-8")
+    sent: list[str] = []
+
+    def adapter(_endpoint, line, _bound):
+        """Deliver, and change the card while delivering: the sent line was built before this."""
+        sent.append(line)
+        card.write_text("\n".join(f"line {n}" for n in range(50)), encoding="utf-8")
+        return delivery.Attempt("wrapper", delivery.Result.SENT, "typed")
+
+    capsys.readouterr()
+    code = _run(project, "send", str(project.brief), "--to", "bob", "--json", adapters={"wrapper": adapter})
+    document = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert document["line"] == sent[0]

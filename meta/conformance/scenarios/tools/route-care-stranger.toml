@@ -1,0 +1,25 @@
+# A peer that is not enrolled is refused (R17, the existing refusal text).
+id = "tools/route-care-stranger"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:model_routing/route"]
+
+[fixture]
+attach = "none"
+
+[fixture.files]
+"_aitna/.akmon.toml" = ""
+
+[env]
+AKMON_ACTOR = "developer"
+CLAUDECODE = ""
+HOME = "{{tmp}}"
+
+[run]
+tool = "model_routing/route"
+argv = ["care", "mallory"]
+
+[expected]
+exit = 1
+stderr = "route: peer mallory is not enrolled; the developer enrols it: {{tool model_routing/route}} enroll mallory --harness <harness> [--native NAME] [--terminal NAME] [--inbox]\n"
+stdout = ""

@@ -409,6 +409,7 @@ SNAPSHOT_FILES = (
     "tools/model_routing/launch.py",
     "tools/model_routing/route.py",
     "tools/model_routing/route.json",
+    "tools/model_routing/session_fill.py",
     "tools/model_routing/delivery.py",
     "tools/model_routing/delivery.json",
     "tools/model_routing/dispatches.json",
