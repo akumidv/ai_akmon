@@ -76,8 +76,13 @@ A change that has a specification is the [implement stage](spec-flow.md#stage-3-
    propose, so the branch's commits become one commit on the owner's branch. When the owner says the
    carry is done, confirm it with `park worktrees <branch>` (carried by content) — never from the
    owner's words or from `git log` — and say which command is missing when it is not. After a
-   verified carry, print `git worktree remove <path>` (git refuses it while anything is uncommitted);
-   keep the branch as a backup until a later check reads it as carried (`park worktrees <branch>`,
+   verified carry, remove the worktree yourself when an agent made it for this work, nothing in it is
+   uncommitted and no lease is live (look first: files git ignores there are lost); otherwise print
+   `git worktree remove <path>`. **Several jobs of one task** gather on an integration branch,
+   `_aitna/<id>-wave.<n>`, in its own worktree: each reviewed job enters as one commit after the gates
+   pass on the gathered tree, new commits of the work branch are merged in first, and the owner takes
+   the wave with `git merge --ff-only <integration branch>`. The work branch is made off the default
+   branch when the work starts, and a merge request takes it there. Keep the branch as a backup until a later check reads it as carried (`park worktrees <branch>`,
    exit 0) with no live lease, then delete it — at a periodic check, on request, or when the task closes.
 
 ## Gates (must hold to advance)

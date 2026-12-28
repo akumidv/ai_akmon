@@ -43,10 +43,10 @@ Runtime check: privilege.no-escalation — whole; detail in [hooks/README.md](..
   `_aitna/<id>-<name>.<n>`. Inside that worktree the agent commits its own work on that branch
   without asking. It never pushes or tags — but an `autonomous` run (no developer) pushes its own
   branch and opens a pull request into the default branch, never committing to it or to `develop`.
-  Carrying the branch's work into the branch the owner is on is
-  started by the owner only. When the job is ready the agent commits it there and prints the squash
-  — `git merge --squash <branch>` in the owner's checkout, then a commit with its proposed message —
-  which the owner runs or asks the agent to run. The branch stays as a backup, deleted only
+  Only the owner starts the carry into the task's work branch. The agent commits the ready job and
+  prints the squash — `git merge --squash <branch>` in the owner's checkout, and the commit with its
+  message — which the owner runs or asks the agent to run. Several jobs gather first on
+  `_aitna/<id>-wave.<n>`, one commit each, taken by `git merge --ff-only`. The branch stays as a backup, deleted only
   after `park worktrees <branch>` reads it as carried, never on words or the log, and no lease is live
   ([code-flow](../pipelines/code-flow.md), Carry). A commit once made stays as made: the agent does not
   rewrite it (amend, rebase, reset) to ease the carry unless the owner says so, and

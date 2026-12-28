@@ -305,6 +305,11 @@ they bump the pin. Convention ([ADR 0001](https://github.com/akumidv/ai_akmon/bl
   `akmon tool model_routing/second_opinion --question <file> --dry-run`.
 
 ### Changed
+- **Several jobs of one task gather on an integration branch, and the agent removes a carried worktree it made
+  (A83, [ADR-0029/D14](https://github.com/akumidv/ai_akmon/blob/main/docs/adr/0029-ergon-athlos-step-one-method-of-work.md)).**
+  Each reviewed job enters `_aitna/<id>-wave.<n>` as one commit; the owner takes it whole into the task's work branch
+  with `git merge --ff-only`. A single job is still carried by a squash. Guardrail § Commits & ownership and
+  `code-flow`, Carry. Nothing to do on upgrade.
 - **`park hold` refuses a tree that is not free, `route send --writes` accepts any tree the sender holds, and a brief
   names no path outside the project (C257, [ADR-0029/D13](https://github.com/akumidv/ai_akmon/blob/main/docs/adr/0029-ergon-athlos-step-one-method-of-work.md)).**
   `park hold <id> --number <n>` is refused when another live lease names the same tree, and in a main checkout with
