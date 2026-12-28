@@ -7,7 +7,8 @@ A **report** is what a stage returns: Files changed, Public signatures changed, 
 Decisions, Out-of-scope findings, Gates, Commit and For the orchestrator. The check refuses a record that
 misses a section, and the contract's own rules besides:
 
-- Scope names the path of the stage's checkpoint;
+- Scope names the path of the stage's checkpoint, and names no path outside the project and its worktrees
+  (design [places-of-work](../../docs/design/work-orchestration/places-of-work.md) §2, §6);
 - every Source carries its status (accepted, proposed, landed, read) or its pin (``path@commit``), and its
   path exists from the project root;
 - every Open item is ``D-<code>: <question> — <who answers> — <what the stage does until then>``;
@@ -79,7 +80,8 @@ def check_brief(text: str, root: Path, texts: Mapping) -> None:
     Raises:
         BriefError: one problem for each missing or empty section, misplaced order, source without its
             status or pin or whose path does not exist, Open item without its default, gate without its
-            expected result, Scope without a checkpoint path, and Do without a numbered step.
+            expected result, Scope without a checkpoint path or naming a path outside the project's
+            trees, and Do without a numbered step.
     """
     try:
         task_check.check(task_model.parse_sections(text), "brief", task_check.CheckContext(root), texts["contract"])

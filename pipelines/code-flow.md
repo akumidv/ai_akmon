@@ -76,9 +76,9 @@ A change that has a specification is the [implement stage](spec-flow.md#stage-3-
    propose, so the branch's commits become one commit on the owner's branch. When the owner says the
    carry is done, confirm it with `park worktrees <branch>` (carried by content) — never from the
    owner's words or from `git log` — and say which command is missing when it is not. After a
-   verified carry, print `git worktree remove <path>`; keep the branch as a backup until a later check
-   reads it as carried (`park worktrees <branch>`, exit 0), then delete it — at a periodic check, on
-   request, or when the task closes.
+   verified carry, print `git worktree remove <path>` (git refuses it while anything is uncommitted);
+   keep the branch as a backup until a later check reads it as carried (`park worktrees <branch>`,
+   exit 0) with no live lease, then delete it — at a periodic check, on request, or when the task closes.
 
 ## Gates (must hold to advance)
 

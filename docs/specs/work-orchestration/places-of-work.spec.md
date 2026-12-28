@@ -10,28 +10,28 @@ Taking a lease SHALL be refused while another live lease names the same tree, th
 
 - **R1.1 — a held tree is refused.** GIVEN session A holds athlos 1 in the main checkout · WHEN session B takes athlos 2 there ·
   THEN it is refused, naming A and the worktree to make.
-  Test: `unit meta/tests/test_park.py::test_a_held_tree_is_refused` (not yet written); `twin`.
+  Test: `unit meta/tests/test_park.py::test_a_held_tree_is_refused`; `twin`.
 - **R1.2 — two worktrees are two trees.** GIVEN A holds athlos 1 in one worktree · WHEN B takes athlos 2 in another · THEN it is
   taken.
-  Test: `unit meta/tests/test_park.py::test_two_worktrees_two_writers` (not yet written); `twin`.
+  Test: `unit meta/tests/test_park.py::test_two_worktrees_two_writers`; `twin`.
 - **R1.3 — unclaimed changes are not free.** GIVEN the main checkout with an uncommitted change and no lease · WHEN a session takes
   it · THEN it is refused, naming the path; with `--own-changes` it is taken.
-  Test: `unit meta/tests/test_park.py::test_unclaimed_changes_refuse_the_tree` (not yet written); `twin`.
+  Test: `unit meta/tests/test_park.py::test_unclaimed_changes_refuse_the_tree`; `twin`.
 - **R1.4 — a tree without an athlos.** GIVEN no ergon · WHEN `park hold --tree` runs · THEN the tree is held, and R1.1 holds for it.
-  Test: `unit meta/tests/test_park.py::test_a_tree_is_held_alone` (not yet written); `twin`.
+  Test: `unit meta/tests/test_park.py::test_a_tree_is_held_alone`; `twin`.
 
 ### R2-one-writer-current-tree — One writer may be sent to the current tree · ADDED (ADR 0029/D13; replaces the job worktree that the test of launch-and-routing R13.3 asks for) · A98.1
 
 `route send --writes` SHALL accept any tree of the project that the sender holds, and no other.
 
 - **R2.1 — the main checkout.** GIVEN the sender holds the main checkout · WHEN a brief that writes is sent for it · THEN it is sent.
-  Test: `unit meta/tests/test_route.py::test_a_writer_in_the_current_tree` (not yet written); `twin`.
+  Test: `unit meta/tests/test_route.py::test_a_writer_in_the_current_tree`; `twin`.
 - **R2.2 — not held.** GIVEN a tree held by nobody or by another session · WHEN the brief is sent · THEN it is refused, naming the
   lease to take.
-  Test: `unit meta/tests/test_route.py::test_a_tree_the_sender_does_not_hold` (not yet written); `twin`.
+  Test: `unit meta/tests/test_route.py::test_a_tree_the_sender_does_not_hold`; `twin`.
 - **R2.3 — headless stays in a worktree.** GIVEN the sender holds the main checkout · WHEN a headless launch that writes is asked
   for · THEN it is refused as before.
-  Test: `unit meta/tests/test_launch.py::test_headless_write_still_needs_a_worktree` (not yet written); `twin`.
+  Test: `unit meta/tests/test_launch.py::test_headless_write_still_needs_a_worktree`; `twin`.
 
 ### R3-brief-inside — A brief sends nobody outside the project · ADDED (ADR 0029/D13) · A98.1
 
@@ -39,10 +39,10 @@ The brief check SHALL refuse a Scope that names a path outside the project and i
 
 - **R3.1 — an outside path.** GIVEN a Scope with `~/.tmp/x`, `/tmp/x` or a sibling folder · WHEN the brief is checked · THEN it is
   refused, naming the path and `.tmp/`.
-  Test: `unit meta/tests/test_brief_report.py::test_a_scope_outside_the_project` (not yet written); `twin`.
+  Test: `unit meta/tests/test_brief_report.py::test_a_scope_outside_the_project`; `twin`.
 - **R3.2 — the ergon from a worktree.** GIVEN a brief for a linked worktree whose checkpoint is in the main checkout's ergon ·
   WHEN it is checked · THEN it passes.
-  Test: `unit meta/tests/test_brief_report.py::test_the_main_checkout_is_inside` (not yet written); `twin`.
+  Test: `unit meta/tests/test_brief_report.py::test_the_main_checkout_is_inside`; `twin`.
 
 ### R4-outside-write-denied — A write outside the project is denied with the place to use · ADDED (ADR 0029/D13) · A98.2
 

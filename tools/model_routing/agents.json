@@ -199,8 +199,8 @@
     "unknown_mode": "unknown launch mode '{{mode}}' (the modes are {{modes}})",
     "no_write_fence": "provider '{{provider}}' declares no write fence, so it is offered read-only; a write-capable launch cannot be fenced to a worktree for it",
     "bad_write_fence": "provider '{{provider}}' declares a write_fence that is not a non-empty list of non-empty strings; write it as the carrier's whole argv for a write-capable launch, or remove it to offer the carrier read-only",
-    "not_job_worktree": "a write-capable launch runs only in a job worktree under its athlos lease, and {{root}} is not one; start it from .worktrees/<ergon>-<name>.<n> on its _aitna/ branch, whose athlos `akmon tool park/park hold <ergon> <n>` takes",
-    "lease_not_held": "the job worktree {{root}} is athlos {{unit}}, and no live lease of it names this worktree ({{holder}}); take the lease with `akmon tool park/park hold {{ergon}} {{number}}` first, then launch"
+    "not_job_worktree": "a write-capable launch runs only in a job worktree under its athlos lease, and {{root}} is not one; start it from .worktrees/<ergon>-<name>.<n> on its _aitna/ branch, whose athlos `akmon tool park/park hold <ergon> --number <n>` takes",
+    "lease_not_held": "the job worktree {{root}} is athlos {{unit}}, and no live lease of it names this worktree ({{holder}}); take the lease with `akmon tool park/park hold {{ergon}} --number {{number}}` first, then launch"
   },
   "launch": {
     "notice": "launch: {{carrier}} (model {{model}}) serves in place of the session's own {{session}}: {{reason}}",

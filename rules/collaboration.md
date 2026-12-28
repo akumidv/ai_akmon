@@ -18,6 +18,8 @@ Runtime check: role.declaration — subset (a switch is not observable); detail 
   and a recommendation **in chat first**. The go-ahead the
   [guardrail](../guardrails/_common.md#analysis-before-mutation) requires is the owner's, and a
   consequential choice is put to the owner as a decision request.
+- **Handing work to a writer,** name its tree in the brief, hold the lease (`park hold`), and do not
+  write there until you accept or return the report. Several portions take a worktree.
 
 ## Language of a reply
 

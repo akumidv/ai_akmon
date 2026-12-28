@@ -259,6 +259,33 @@ test("test_write_launch_refused_outside_worktree", () => {
   );
 });
 
+test("test_headless_write_still_needs_a_worktree", () => {
+  const root = mainCheckout();
+  const holder = { harness: "claude", sessionId: "s1", machine: leaseContext(0).machine, worktree: root };
+  acquireLease(path.join(root, "_aitna", ".ergon", ERGON, "1"), holder, parkTexts(), leaseContext(Date.now() / 1000));
+  declareCarrier(root, { argv: ["true"], write_fence: ["true"] });
+  assert.throws(
+    () =>
+      call(
+        AGENTS,
+        RUNTIME,
+        registryOf(root),
+        {},
+        {
+          request: new CallRequest({
+            callId: "call-0123456789",
+            operation: "implement",
+            target: new LaunchTarget("fake", null, null),
+            prompt: "do it",
+            mode: WRITE_MODE,
+          }),
+          site: site(root),
+        },
+      ),
+    LaunchModeError,
+  );
+});
+
 test("test_write_launch_needs_the_lease_of_its_athlos", () => {
   const root = mainCheckout();
   const worktree = jobWorktree(root, false);

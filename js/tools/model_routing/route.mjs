@@ -62,7 +62,23 @@ import { shlexJoin } from "../../common/shlex.mjs";
 import { codePointCompare } from "../../common/sort.mjs";
 import * as workStyle from "../../common/work_style.mjs";
 import { BriefError, briefTexts, checkBrief, checkReport } from "../park/brief.mjs";
-import { acquireLease, activeUnit, athlosFolder, parkTexts, readLease, releaseLease } from "../park/park.mjs";
+import {
+  WORKTREES_DIR,
+  activeUnit,
+  athlosFolder,
+  holdUnitInTree,
+  holderLabel,
+  holderSameAs,
+  ParkError,
+  parkTexts,
+  projectTrees,
+  readLease,
+  releaseLease,
+  treeHoldings,
+  treeOf,
+  unitName,
+  worktreeUnit,
+} from "../park/park.mjs";
 import * as delivery from "./delivery.mjs";
 import {
   EvaluationRow,
@@ -71,18 +87,10 @@ import {
   buildWriteCommand,
   call,
   evaluationsPath,
-  jobWorktree,
   leaseContext,
   newCallId,
 } from "./launch.mjs";
-import {
-  LaunchModeError,
-  WRITE_MODE,
-  defaultModelToken,
-  loadRegistry,
-  readModelAliases,
-  resolveOpinionModel,
-} from "./routing.mjs";
+import { WRITE_MODE, defaultModelToken, loadRegistry, readModelAliases, resolveOpinionModel } from "./routing.mjs";
 import * as sessionFill from "./session_fill.mjs";
 
 const PROG = "route.mjs";
@@ -1095,18 +1103,85 @@ function _checkBrief(path, root, context) {
 }
 
 /**
+ * The tree of an assignment that writes, and the sender that holds it (R2, places of work).
  * @param {string} worktree
  * @param {Context} context
  */
 function _checkWrites(worktree, context) {
+  const tree = _writeTree(worktree, context);
+  if (context.sender === "" || context.sessionId === "") {
+    throw context.refusal("write_no_sender");
+  }
+  _writeHold(tree, context);
+}
+
+/**
+ * The tree the assignment writes in: its worktree field, else the root the command was given.
+ * @param {string} worktree
+ * @param {Context} context
+ * @returns {string}
+ */
+function _writeTree(worktree, context) {
+  const folder = worktree || context.root;
+  if (!isDir(folder)) {
+    throw context.refusal("write_no_folder", { path: folder });
+  }
+  const tree = treeOf(folder, context.root);
+  if (!projectTrees(context.root).includes(tree)) {
+    throw context.refusal("write_not_a_tree", { path: tree });
+  }
+  return tree;
+}
+
+/**
+ * Refuse the write when the tree is held by another live lease, or by no lease at all.
+ * @param {string} tree
+ * @param {Context} context
+ */
+function _writeHold(tree, context) {
+  const clock = leaseContext(context.clock());
+  const holder = { harness: context.sender, sessionId: context.sessionId, machine: clock.machine, worktree: tree };
+  /** @type {Array<[string, import("../park/park.mjs").Lease]>} */
+  let holdings;
   try {
-    jobWorktree(context.agents, worktree || context.root, leaseContext(context.clock()));
+    holdings = treeHoldings(context.root, parkTexts(), clock, tree);
   } catch (exc) {
-    if (!(exc instanceof LaunchModeError)) {
+    if (!(exc instanceof ParkError)) {
       throw exc;
     }
-    throw context.refusal("no_worktree", { reason: exc.message });
+    throw context.refusal("write_bad_lease", { reason: /** @type {Error} */ (exc).message });
   }
+  const others = holdings.filter(([, lease]) => !holderSameAs(lease.holder, holder));
+  if (others.length > 0) {
+    const [unit, lease] = others[0];
+    throw context.refusal("write_tree_held", {
+      tree,
+      unit: unitName(unit, context.root),
+      holder: holderLabel(lease.holder),
+    });
+  }
+  if (!holdings.some(([, lease]) => holderSameAs(lease.holder, holder))) {
+    const [key, values] = _writeTake(tree, context.root);
+    throw context.refusal(key, { tree, ...values });
+  }
+}
+
+/**
+ * The stored text naming how to take the tree: the athlos of a job worktree, the tree alone for the
+ * main checkout.
+ * @param {string} tree
+ * @param {string} root
+ * @returns {[string, Record<string, unknown>]}
+ */
+function _writeTake(tree, root) {
+  if (tree === projectTrees(root)[0]) {
+    return ["write_take_tree", {}];
+  }
+  const unit = worktreeUnit(tree);
+  if (unit !== null && posix.basename(posix.dirname(tree)) === WORKTREES_DIR) {
+    return ["write_take_job", { ergon: unit.ergonId, number: unit.number }];
+  }
+  return ["write_take_other", {}];
 }
 
 /**
@@ -2330,14 +2405,15 @@ function _draft(work, registry, stored, { agents, runtime, data }) {
  *
  * Controlling and unconfirmed: nothing is launched; the brief and the command are printed and the
  * round record `<dev root>/.local/route/rounds/<call_id>.json` reads `draft`. Otherwise the athlos
- * lease of the site's root, when it is a job worktree, is held for the launch's duration.
+ * lease of the site's root, when it is a job worktree, is taken through the tree check — so the
+ * launch does not write beside another session — and released after it, only when taken here.
  * @param {HeadlessWork} work
  * @param {any} registry
  * @param {any} stored the resolved model aliases
  * @param {{agents: any, runtime: any, data?: RouteData, launcher?: Launcher}} tables `agents.json` and
  *   `runtime.json` parsed
  * @returns {HeadlessOutcome}
- * @throws {import("../park/park.mjs").ParkError} another session holds the athlos
+ * @throws {import("../park/park.mjs").ParkError} another session holds the athlos or the tree
  * @throws {Error} the launch layer refuses the launch
  */
 export function routeHeadless(work, registry, stored, { agents, runtime, data = readData(), launcher }) {
@@ -2354,7 +2430,7 @@ export function routeHeadless(work, registry, stored, { agents, runtime, data = 
   let taken = false;
   if (folder !== null) {
     taken = readLease(folder, texts) === null;
-    acquireLease(folder, work.holder, texts, site.lease);
+    holdUnitInTree(site.root, folder, texts, site.lease, { holder: work.holder });
   }
   let result;
   try {

@@ -16,12 +16,12 @@ import { read } from "../../common/jsondata.mjs";
 import { tempDir } from "../../common/temp_dir.test.mjs";
 import { mungedProjectDir } from "../../common/transcripts.mjs";
 import { sha256Hex } from "../../common/sha256.mjs";
-import { acquireLease, parkTexts, readLease } from "../park/park.mjs";
+import { acquireLease, parkTexts, readLease, releaseLease } from "../park/park.mjs";
 import { Attempt, Result } from "./delivery.mjs";
 import { CallRequest, CallResult, Site, evaluationsPath, leaseContext, readEvaluations } from "./launch.mjs";
 import { launchTarget, loadRegistry } from "./routing.mjs";
 import { main, routeHeadless, styleOf } from "./route.mjs";
-import { Project, REPORT_BODY, terminal } from "./routekit.test.mjs";
+import { BRIEF, Project, REPORT_BODY, terminal } from "./routekit.test.mjs";
 
 const AKMON = embeddedTreeRoot();
 const AGENTS = /** @type {any} */ (read(path.join(AKMON, "tools", "model_routing", "agents.json")));
@@ -405,18 +405,230 @@ test("R13.3 work that writes holds its lease", () => {
   const brief = Project.addBrief(worktree, "job");
   at.now = Date.now() / 1000;
   assert.equal(run(at, ["enroll", "bob", "--harness", "claude", "--inbox"], { root: worktree }).code, 0);
+  const sender = ["--session-provider", "claude", "--session-id", "s1"];
   const argv = ["send", brief, "--to", "bob", "--writes", "--worktree", worktree];
-  const refused = run(at, argv, { root: worktree });
+  const refused = run(at, [...sender, ...argv], { root: worktree });
   assert.equal(refused.code, 1);
-  assert.match(refused.err, /no live lease/);
+  assert.ok(refused.err.includes("park hold C5 --number 1"));
   const assignments = path.join(root, "_aitna", ".local", "route", "assignments");
   assert.equal(fs.existsSync(assignments), false);
-  assert.equal(run(at, ["send", brief, "--to", "bob", "--writes"], { root: worktree }).code, 1);
-  const holder = { harness: "", sessionId: "", machine: os.hostname(), worktree };
+  assert.equal(run(at, [...sender, "send", brief, "--to", "bob", "--writes"], { root: worktree }).code, 1);
+  const holder = { harness: "claude", sessionId: "s1", machine: os.hostname(), worktree };
   acquireLease(athlos, holder, parkTexts(), leaseContext(Date.now() / 1000));
-  assert.equal(run(at, argv, { root: worktree }).code, 0);
+  assert.equal(run(at, [...sender, ...argv], { root: worktree }).code, 0);
   // The records of a linked worktree are the main checkout's.
   assert.ok(fs.readdirSync(assignments).length > 0);
+});
+
+// R2 (places of work): the tree a send that writes is judged against
+
+/**
+ * @param {import("./routekit.test.mjs").Project} at
+ * @param {string} root
+ */
+function enrollIn(at, root) {
+  assert.equal(run(at, ["enroll", "bob", "--harness", "claude", "--inbox"], { root }).code, 0);
+}
+
+/**
+ * @param {string} root
+ * @param {string} session
+ * @param {string} worktree
+ * @param {number} [number]
+ */
+function holdAthlos(root, session, worktree, number = 1) {
+  const folder = path.join(root, "_aitna", ".ergon", "C5-alpha", String(number));
+  const holder = { harness: "claude", sessionId: session, machine: os.hostname(), worktree };
+  acquireLease(folder, holder, parkTexts(), leaseContext(Date.now() / 1000));
+  return folder;
+}
+
+/**
+ * A brief whose Sources name nothing: the brief check passes for any worktree, so the write check is
+ * what answers.
+ * @param {string} root
+ * @returns {string}
+ */
+function sourcelessBrief(root) {
+  const file = path.join(root, "job", "BRIEF.md");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, BRIEF.replace("- `docs/d.md@abc1234` — design", "none"));
+  return file;
+}
+
+test("R2.1 a writer in the current tree", () => {
+  const at = project();
+  const { root } = jobRepository(tempDir("route-writes-tree-"));
+  enrollIn(at, root);
+  at.now = Date.now() / 1000;
+  holdAthlos(root, "s1", root);
+  const brief = sourcelessBrief(root);
+  const done = run(
+    at,
+    ["--session-provider", "claude", "--session-id", "s1", "send", brief, "--to", "bob", "--writes"],
+    {
+      root,
+    },
+  );
+  assert.equal(done.code, 0);
+  assert.equal(fs.readdirSync(path.join(root, "_aitna", ".local", "route", "assignments")).length, 1);
+});
+
+test("R2.2 a tree the sender does not hold", () => {
+  const at = project();
+  const { root } = jobRepository(tempDir("route-writes-free-"));
+  enrollIn(at, root);
+  const brief = sourcelessBrief(root);
+  const refused = run(
+    at,
+    ["--session-provider", "claude", "--session-id", "a", "send", brief, "--to", "bob", "--writes"],
+    { root },
+  );
+  assert.equal(refused.code, 1);
+  assert.ok(refused.err.includes("park hold --tree"));
+  assert.equal(fs.existsSync(path.join(root, "_aitna", ".local", "route", "assignments")), false);
+});
+
+test("a write to a place that is no tree is refused", () => {
+  const at = project();
+  const { root, worktree } = jobRepository(tempDir("route-writes-notree-"));
+  enrollIn(at, root);
+  const brief = sourcelessBrief(root);
+  const sender = ["--session-provider", "claude", "--session-id", "a"];
+  for (const place of [path.join(root, "nope"), path.join(root, "AGENTS.md")]) {
+    const refused = run(at, [...sender, "send", brief, "--to", "bob", "--writes", "--worktree", place], { root });
+    assert.equal(refused.code, 1);
+    assert.ok(refused.err.includes("not a folder"));
+  }
+  const other = path.join(path.dirname(root), "other");
+  fs.mkdirSync(other);
+  git(other, ["init", "-q"]);
+  const nested = path.join(root, "nested");
+  fs.mkdirSync(nested);
+  git(nested, ["init", "-q"]);
+  for (const place of [other, nested]) {
+    const refused = run(at, [...sender, "send", brief, "--to", "bob", "--writes", "--worktree", place], { root });
+    assert.equal(refused.code, 1);
+    assert.ok(refused.err.includes("not a tree of the project"));
+  }
+  fs.rmSync(worktree, { recursive: true, force: true });
+  const gone = run(at, [...sender, "send", brief, "--to", "bob", "--writes", "--worktree", worktree], { root });
+  assert.equal(gone.code, 1);
+  assert.ok(gone.err.includes("not a folder"));
+  assert.equal(fs.existsSync(path.join(root, "_aitna", ".local", "route", "assignments")), false);
+});
+
+test("a write needs a named sender", () => {
+  const at = project();
+  enroll(at);
+  for (const flags of [[], ["--session-provider", "claude"], ["--session-id", "s1"]]) {
+    const refused = run(at, [...flags, "send", at.brief, "--to", "bob", "--writes"]);
+    assert.equal(refused.code, 1);
+    assert.ok(refused.err.includes("--session-provider"));
+    assert.ok(refused.err.includes("--session-id"));
+  }
+  assert.deepEqual(records(at), []);
+});
+
+test("a write to a tree another session holds is refused", () => {
+  const at = project();
+  const { root } = jobRepository(tempDir("route-writes-other-"));
+  enrollIn(at, root);
+  holdAthlos(root, "z", root);
+  const brief = sourcelessBrief(root);
+  const sender = ["--session-provider", "claude", "--session-id", "a"];
+  const refused = run(at, [...sender, "send", brief, "--to", "bob", "--writes"], { root });
+  assert.equal(refused.code, 1);
+  assert.ok(refused.err.includes("held by"));
+  assert.ok(refused.err.includes("C5-alpha/1"));
+  assert.ok(refused.err.includes("claude z"));
+  // The sender's own lease of the tree does not pass another's.
+  holdAthlos(root, "a", root, 2);
+  const again = run(at, [...sender, "send", brief, "--to", "bob", "--writes"], { root });
+  assert.equal(again.code, 1);
+  assert.equal(fs.existsSync(path.join(root, "_aitna", ".local", "route", "assignments")), false);
+});
+
+test("a write to an unheld tree names the command", () => {
+  const at = project();
+  const { root, worktree } = jobRepository(tempDir("route-writes-unheld-"));
+  enrollIn(at, root);
+  const brief = sourcelessBrief(root);
+  const sender = ["--session-provider", "claude", "--session-id", "a"];
+  const job = run(at, [...sender, "send", brief, "--to", "bob", "--writes", "--worktree", worktree], { root });
+  assert.equal(job.code, 1);
+  assert.ok(job.err.includes("park hold C5 --number 1"));
+  assert.ok(job.err.includes("run in it"));
+  const odd = path.join(root, ".worktrees", "odd");
+  git(root, ["worktree", "add", "-q", odd, "-b", "odd"]);
+  const other = run(at, [...sender, "send", brief, "--to", "bob", "--writes", "--worktree", odd], { root });
+  assert.equal(other.code, 1);
+  assert.ok(other.err.includes("<ergon> --number <n>"));
+  const main = run(at, [...sender, "send", brief, "--to", "bob", "--writes"], { root });
+  assert.equal(main.code, 1);
+  assert.ok(main.err.includes("park hold --tree"));
+});
+
+test("a project in a subfolder names the tree lease", () => {
+  const at = project();
+  const { root } = jobRepository(tempDir("route-writes-subfolder-"));
+  const inner = path.join(root, "pkg");
+  fs.mkdirSync(path.join(inner, "_aitna"), { recursive: true });
+  fs.writeFileSync(path.join(inner, "AGENTS.md"), "# Agents\n");
+  enrollIn(at, inner);
+  const brief = sourcelessBrief(inner);
+  const sender = ["--session-provider", "claude", "--session-id", "a"];
+  const refused = run(at, [...sender, "send", brief, "--to", "bob", "--writes"], { root: inner });
+  assert.equal(refused.code, 1);
+  assert.ok(refused.err.includes("park hold --tree"), refused.err);
+});
+
+test("a broken lease file stops the write check", () => {
+  const at = project();
+  const { root, athlos } = jobRepository(tempDir("route-writes-broken-"));
+  enrollIn(at, root);
+  fs.writeFileSync(path.join(athlos, "HOLDER"), Buffer.from("---\nharness: \xff\n---\n", "latin1"));
+  const brief = sourcelessBrief(root);
+  const refused = run(
+    at,
+    ["--session-provider", "claude", "--session-id", "a", "send", brief, "--to", "bob", "--writes"],
+    { root },
+  );
+  assert.equal(refused.code, 1);
+  assert.ok(!refused.err.includes("Traceback"));
+  assert.ok(refused.err.includes("lease"));
+});
+
+test("the write checks run on every send", () => {
+  const at = project();
+  const { root, athlos } = jobRepository(tempDir("route-writes-every-"));
+  enrollIn(at, root);
+  at.now = Date.now() / 1000;
+  holdAthlos(root, "a", root);
+  const brief = sourcelessBrief(root);
+  const argv = ["--session-provider", "claude", "--session-id", "a", "send", brief, "--to", "bob", "--writes"];
+  assert.equal(run(at, argv, { root }).code, 0);
+  // Past the inbox bound, so the repeat is asked again; the rung below is manual.
+  at.now += 1000;
+  assert.equal(run(at, argv, { root }).code, 3);
+  releaseLease(athlos);
+  const refused = run(at, argv, { root });
+  assert.equal(refused.code, 1);
+  assert.ok(refused.err.includes("park hold --tree"));
+});
+
+test("the verbs that are not send do not ask", () => {
+  const at = project();
+  enroll(at);
+  assert.equal(run(at, ["send", at.brief, "--to", "bob"]).code, 0);
+  const { id } = record(at);
+  assert.equal(run(at, ["wait", id, "--timeout", "0"]).code, 1);
+  writeReport(at);
+  const remarks = path.join(at.root, "remarks.txt");
+  fs.writeFileSync(remarks, "again\n");
+  assert.equal(run(at, ["return", id, "--remarks", remarks]).code, 0);
+  writeReport(at);
+  assert.equal(run(at, ["accept", id]).code, 0);
 });
 
 test("two sends at once make one assignment", () => {

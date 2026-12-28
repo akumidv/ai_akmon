@@ -1,0 +1,27 @@
+id = "tools/park-hold-tree-held"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:park/park"]
+
+# A tree held by another session's tree lease refuses `hold --tree`: the holder is named and the
+# worktree placeholder printed. Outside git the project root is the tree, so the fixture lease's
+# worktree field is the command's own folder (`.`), which resolves to the tree.
+
+[fixture]
+attach = "none"
+
+[fixture.files]
+"_aitna/.akmon.toml" = ""
+"_aitna/.local/tree/HOLDER" = "---\nharness: claude\nsession: s1\nmachine: laptop\nworktree: .\nwritten: 2099-01-01T00:00:00Z\n---\n"
+
+[run]
+tool = "park/park"
+argv = ["hold", "--tree", "--harness", "claude", "--session-id", "s2", "--machine", "laptop"]
+
+[expected]
+exit = 1
+stderr = "error: tree is held by claude s1 laptop .; make a worktree: git worktree add .worktrees/<ergon>-<name>.<n> -b _aitna/<ergon>-<name>.<n>\n"
+stdout = ""
+
+[expected.files]
+"_aitna/.local/tree/HOLDER" = "---\nharness: claude\nsession: s1\nmachine: laptop\nworktree: .\nwritten: 2099-01-01T00:00:00Z\n---\n"

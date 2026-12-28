@@ -147,6 +147,18 @@ def test_open_needs_default(root: Path) -> None:
     assert task_check.check(_sections(done), "task", task_check.CheckContext(root), TEXTS) == ()
 
 
+def test_scope_paths_only_in_brief_mode(root: Path) -> None:
+    """The Scope-path rule is the brief mode's own flag: the other modes keep their behaviour."""
+    sections = {**TASK_SECTIONS, "Scope": "Owns tools/x.py. See /tmp/x and ~/y."}
+    assert task_check.check(_sections(sections), "task", task_check.CheckContext(root), TEXTS) == ()
+    problems = _problems(sections, "portable", root)
+    assert len(problems) == 2
+    assert all("another reader cannot open" in problem for problem in problems)
+    problems = _problems(sections, "brief", root)
+    assert any(problem.startswith("Scope names /tmp/x,") for problem in problems)
+    assert any(problem.startswith("Scope names ~/y,") for problem in problems)
+
+
 def test_order_and_unknown(root: Path) -> None:
     reordered = {
         "Scope": TASK_SECTIONS["Scope"],

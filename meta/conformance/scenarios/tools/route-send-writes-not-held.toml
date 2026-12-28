@@ -1,0 +1,26 @@
+# A brief that writes, outside git and with the root held by nobody: `send --writes` is refused,
+# naming the tree lease to take (places-of-work R2.2).
+id = "tools/route-send-writes-not-held"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:model_routing/route"]
+
+[fixture]
+attach = "none"
+
+[fixture.files]
+"_aitna/.akmon.toml" = ""
+"job/BRIEF.md" = "# Brief\n\n## Goal\n\nRead one file.\n\n## Sources\n\nnone\n\n## Scope\n\nCheckpoint: meta/.ergon/A1-x/sessions/s1.md\n\n## Out of scope\n\nEverything else.\n\n## Working shape\n\none pass\n\n## Decided\n\nnone\n\n## Open\n\nnone\n\n## Do\n\n1. Read it.\n\n## Done when\n\n- R1.1\n\n## Report\n\nAs the report contract.\n"
+"_aitna/.local/route/peers.json" = "{\n  \"peers\": {\n    \"bob\": {\n      \"harness\": \"claude\",\n      \"native\": \"\",\n      \"terminal\": \"\",\n      \"inbox\": true,\n      \"worktree\": \"\",\n      \"identity\": null\n    }\n  }\n}\n"
+
+[env]
+AKMON_ACTOR = "developer"
+
+[run]
+tool = "model_routing/route"
+argv = ["--session-provider", "claude", "--session-id", "s1", "send", "job/BRIEF.md", "--to", "bob", "--writes"]
+
+[expected]
+exit = 1
+stderr = "route: the tree {{root}} is held by no lease; take it with {{tool park/park}} hold --tree\n"
+stdout = ""

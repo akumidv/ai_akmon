@@ -21,7 +21,8 @@
       "required": ["Goal", "Scope", "Done when"],
       "checkpoint": false,
       "numbered_steps": false,
-      "portable": false
+      "portable": false,
+      "scope_paths": false
     },
     "brief": {
       "required": [
@@ -38,13 +39,15 @@
       ],
       "checkpoint": true,
       "numbered_steps": true,
-      "portable": false
+      "portable": false,
+      "scope_paths": true
     },
     "portable": {
       "required": ["Goal", "Scope", "Done when"],
       "checkpoint": false,
       "numbered_steps": false,
-      "portable": true
+      "portable": true,
+      "scope_paths": false
     }
   },
   "sections": {
@@ -76,6 +79,7 @@
     "missing_section": "section {{name}} is missing or empty → write it, in the order {{order}}",
     "section_order": "the sections are not in the contract's order {{order}} → reorder them",
     "scope_checkpoint": "Scope names no checkpoint path → add a line such as 'Checkpoint: <path>.md'",
+    "scope_outside": "Scope names {{path}}, which is outside the project's trees → scratch goes to .tmp/<task>/ of the tree the work is given; a path only mentioned belongs in Out of scope",
     "source_status": "source {{source}} has neither a status ({{statuses}}) nor a pin (path@commit) → add one",
     "source_missing": "source {{source}} does not resolve: no {{path}} under the project root → write a path that exists, from the project root",
     "source_absolute": "source {{source}} is an absolute path → write it from the project root",

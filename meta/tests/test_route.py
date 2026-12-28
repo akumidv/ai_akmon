@@ -8,6 +8,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import shutil
 import subprocess
 import sys
 import threading
@@ -25,7 +26,7 @@ import delivery  # noqa: E402
 import launch  # noqa: E402
 import route  # noqa: E402
 import routing  # noqa: E402
-from routekit import REPORT_BODY, Project, terminal  # noqa: E402
+from routekit import BRIEF, REPORT_BODY, Project, terminal  # noqa: E402
 
 park = launch.park
 
@@ -347,18 +348,305 @@ def test_work_that_writes_holds_its_lease(project: Project, tmp_path: Path, caps
     brief = Project.add_brief(worktree, "job")
     project.now = time.time()
     assert _run(project, "enroll", "bob", "--harness", "claude", "--inbox", root=worktree) == 0
+    sender = ("--session-provider", "claude", "--session-id", "s1")
     send = ("send", str(brief), "--to", "bob", "--writes", "--worktree", str(worktree))
     capsys.readouterr()
-    assert _run(project, *send, root=worktree) == 1
-    assert "no live lease" in capsys.readouterr().err
+    assert _run(project, *sender, *send, root=worktree) == 1
+    assert "park hold C5 --number 1" in capsys.readouterr().err
     assert not (root / "_aitna" / ".local" / "route" / "assignments").exists()
-    assert _run(project, "send", str(brief), "--to", "bob", "--writes", root=worktree) == 1
-    holder = park.Holder("", "", park._machine_label(), str(worktree))
+    assert _run(project, *sender, "send", str(brief), "--to", "bob", "--writes", root=worktree) == 1
+    holder = park.Holder("claude", "s1", park._machine_label(), str(worktree))
     folder = root / "_aitna" / ".ergon" / "C5-alpha" / "1"
     park.acquire_lease(folder, holder, park._texts(), launch.lease_context(time.time()))
-    assert _run(project, *send, root=worktree) == 0
+    assert _run(project, *sender, *send, root=worktree) == 0
     # The records of a linked worktree are the main checkout's.
     assert list((root / "_aitna" / ".local" / "route" / "assignments").glob("*.json"))
+
+
+# R2 (places of work): the tree a send that writes is judged against
+
+
+def _write_repo(tmp_path: Path) -> tuple[Path, Path, Path]:
+    """A git project with the ergon ``A1-alpha``, athlos 1 and its job worktree: ``(root, worktree, folder)``."""
+    root = tmp_path / "repo"
+    folder = root / "_aitna" / ".ergon" / "A1-alpha" / "1"
+    folder.mkdir(parents=True)
+    Project.add_marker(root)
+    for args in (("init", "-q"), ("add", "AGENTS.md"), ("commit", "-q", "-m", "init")):
+        _git(root, *args)
+    worktree = root / ".worktrees" / "A1-alpha.1"
+    _git(root, "worktree", "add", "-q", str(worktree), "-b", "_aitna/A1-alpha.1")
+    Project.add_marker(worktree)
+    return root, worktree, folder
+
+
+def _enroll_in(project: Project, root: Path) -> None:
+    assert _run(project, "enroll", "bob", "--harness", "claude", "--inbox", root=root) == 0
+
+
+def _hold_athlos(root: Path, session: str, worktree: Path, number: int = 1) -> Path:
+    """Take the lease of A1-alpha.<number> for ``session`` in ``worktree``; its folder, for the tests to hold."""
+    folder = root / "_aitna" / ".ergon" / "A1-alpha" / str(number)
+    holder = park.Holder("claude", session, park._machine_label(), str(worktree))
+    park.acquire_lease(folder, holder, park._texts(), launch.lease_context(time.time()))
+    return folder
+
+
+def _assignments(root: Path) -> list[Path]:
+    return list((root / "_aitna" / ".local" / "route" / "assignments").glob("*.json"))
+
+
+def _sourceless_brief(root: Path) -> Path:
+    """A brief whose Sources name nothing: the brief check passes for any worktree."""
+    path = root / "job" / "BRIEF.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(BRIEF.replace("- `docs/d.md@abc1234` — design", "none"), encoding="utf-8")
+    return path
+
+
+def test_a_writer_in_the_current_tree(project: Project, tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    """R2.1: the sender holds the main checkout, and the brief that writes is sent for it."""
+    root, _worktree, _folder = _write_repo(tmp_path)
+    _enroll_in(project, root)
+    project.now = time.time()
+    _hold_athlos(root, "s1", root)
+    brief = _sourceless_brief(root)
+    capsys.readouterr()
+    assert (
+        _run(
+            project,
+            "--session-provider",
+            "claude",
+            "--session-id",
+            "s1",
+            "send",
+            str(brief),
+            "--to",
+            "bob",
+            "--writes",
+            root=root,
+        )
+        == 0
+    )
+    assert len(_assignments(root)) == 1
+
+
+def test_a_tree_the_sender_does_not_hold(project: Project, tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    """R2.2: a tree held by nobody is refused, naming the lease to take."""
+    root, _worktree, _folder = _write_repo(tmp_path)
+    _enroll_in(project, root)
+    brief = _sourceless_brief(root)
+    capsys.readouterr()
+    assert (
+        _run(
+            project,
+            "--session-provider",
+            "claude",
+            "--session-id",
+            "a",
+            "send",
+            str(brief),
+            "--to",
+            "bob",
+            "--writes",
+            root=root,
+        )
+        == 1
+    )
+    assert "park hold --tree" in capsys.readouterr().err
+    assert _assignments(root) == []
+
+
+def test_a_write_to_a_place_that_is_no_tree_is_refused(
+    project: Project, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    root, worktree, _folder = _write_repo(tmp_path)
+    _enroll_in(project, root)
+    brief = _sourceless_brief(root)
+    sender = ("--session-provider", "claude", "--session-id", "a")
+    for place in (root / "nope", root / "AGENTS.md"):
+        capsys.readouterr()
+        assert (
+            _run(project, *sender, "send", str(brief), "--to", "bob", "--writes", "--worktree", str(place), root=root)
+            == 1
+        )
+        assert "not a folder" in capsys.readouterr().err
+    other = tmp_path / "other"
+    other.mkdir()
+    _git(other, "init", "-q")
+    nested = root / "nested"
+    nested.mkdir()
+    _git(nested, "init", "-q")
+    for place in (other, nested):
+        capsys.readouterr()
+        assert (
+            _run(project, *sender, "send", str(brief), "--to", "bob", "--writes", "--worktree", str(place), root=root)
+            == 1
+        )
+        assert "not a tree of the project" in capsys.readouterr().err
+    shutil.rmtree(worktree)
+    capsys.readouterr()
+    assert (
+        _run(project, *sender, "send", str(brief), "--to", "bob", "--writes", "--worktree", str(worktree), root=root)
+        == 1
+    )
+    assert "not a folder" in capsys.readouterr().err
+    assert _assignments(root) == []
+
+
+def test_a_write_needs_a_named_sender(project: Project, capsys: pytest.CaptureFixture[str]):
+    _enroll(project)
+    for flags in ((), ("--session-provider", "claude"), ("--session-id", "s1")):
+        capsys.readouterr()
+        assert _run(project, *flags, "send", str(project.brief), "--to", "bob", "--writes") == 1
+        err = capsys.readouterr().err
+        assert "--session-provider" in err and "--session-id" in err
+    assert _records(project) == []
+
+
+def test_a_write_to_a_tree_another_session_holds_is_refused(
+    project: Project, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    root, _worktree, _folder = _write_repo(tmp_path)
+    _enroll_in(project, root)
+    _hold_athlos(root, "z", root)
+    brief = _sourceless_brief(root)
+    capsys.readouterr()
+    assert (
+        _run(
+            project,
+            "--session-provider",
+            "claude",
+            "--session-id",
+            "a",
+            "send",
+            str(brief),
+            "--to",
+            "bob",
+            "--writes",
+            root=root,
+        )
+        == 1
+    )
+    err = capsys.readouterr().err
+    assert "held by" in err and "A1-alpha/1" in err and "claude z" in err
+    # The sender's own lease of the tree does not pass another's.
+    _hold_athlos(root, "a", root, number=2)
+    capsys.readouterr()
+    assert (
+        _run(
+            project,
+            "--session-provider",
+            "claude",
+            "--session-id",
+            "a",
+            "send",
+            str(brief),
+            "--to",
+            "bob",
+            "--writes",
+            root=root,
+        )
+        == 1
+    )
+    assert _assignments(root) == []
+
+
+def test_a_write_to_an_unheld_tree_names_the_command(
+    project: Project, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    root, worktree, _folder = _write_repo(tmp_path)
+    _enroll_in(project, root)
+    brief = _sourceless_brief(root)
+    sender = ("--session-provider", "claude", "--session-id", "a")
+    capsys.readouterr()
+    assert (
+        _run(project, *sender, "send", str(brief), "--to", "bob", "--writes", "--worktree", str(worktree), root=root)
+        == 1
+    )
+    err = capsys.readouterr().err
+    assert "park hold A1 --number 1" in err and "run in it" in err
+    odd = root / ".worktrees" / "odd"
+    _git(root, "worktree", "add", "-q", str(odd), "-b", "odd")
+    capsys.readouterr()
+    assert _run(project, *sender, "send", str(brief), "--to", "bob", "--writes", "--worktree", str(odd), root=root) == 1
+    assert "<ergon> --number <n>" in capsys.readouterr().err
+    capsys.readouterr()
+    assert _run(project, *sender, "send", str(brief), "--to", "bob", "--writes", root=root) == 1
+    assert "park hold --tree" in capsys.readouterr().err
+
+
+def test_a_project_in_a_subfolder_names_the_tree_lease(
+    project: Project, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    """The main checkout is git's top level, not the project folder inside it."""
+    root, _worktree, _folder = _write_repo(tmp_path)
+    inner = root / "pkg"
+    inner.mkdir()
+    Project.add_marker(inner)
+    _enroll_in(project, inner)
+    brief = _sourceless_brief(inner)
+    sender = ("--session-provider", "claude", "--session-id", "a")
+    capsys.readouterr()
+    assert _run(project, *sender, "send", str(brief), "--to", "bob", "--writes", root=inner) == 1
+    assert "park hold --tree" in capsys.readouterr().err
+
+
+def test_a_broken_lease_file_stops_the_write_check(
+    project: Project, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    root, _worktree, folder = _write_repo(tmp_path)
+    _enroll_in(project, root)
+    (folder / "HOLDER").write_bytes(b"---\nharness: \xff\n---\n")
+    brief = _sourceless_brief(root)
+    capsys.readouterr()
+    assert (
+        _run(
+            project,
+            "--session-provider",
+            "claude",
+            "--session-id",
+            "a",
+            "send",
+            str(brief),
+            "--to",
+            "bob",
+            "--writes",
+            root=root,
+        )
+        == 1
+    )
+    err = capsys.readouterr().err
+    assert "Traceback" not in err and "lease" in err
+
+
+def test_the_write_checks_run_on_every_send(project: Project, tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    root, _worktree, folder = _write_repo(tmp_path)
+    _enroll_in(project, root)
+    project.now = time.time()
+    _hold_athlos(root, "a", root)
+    brief = _sourceless_brief(root)
+    argv = ("--session-provider", "claude", "--session-id", "a", "send", str(brief), "--to", "bob", "--writes")
+    assert _run(project, *argv, root=root) == 0
+    project.now += 1000  # past the inbox bound, so the repeat is asked again; the rung below is manual
+    assert _run(project, *argv, root=root) == 3
+    park.release_lease(folder)
+    capsys.readouterr()
+    assert _run(project, *argv, root=root) == 1
+    assert "park hold --tree" in capsys.readouterr().err
+
+
+def test_the_verbs_that_are_not_send_do_not_ask(project: Project, capsys: pytest.CaptureFixture[str]):
+    _enroll(project)
+    assert _run(project, "send", str(project.brief), "--to", "bob") == 0
+    identifier = _record(project)["id"]
+    assert _run(project, "wait", identifier, "--timeout", "0") == 1
+    _report(project)
+    remarks = project.root / "remarks.txt"
+    remarks.write_text("again\n", encoding="utf-8")
+    assert _run(project, "return", identifier, "--remarks", str(remarks)) == 0
+    _report(project)
+    assert _run(project, "accept", identifier) == 0
 
 
 def test_two_sends_at_once_make_one_assignment(project: Project):

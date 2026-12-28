@@ -77,7 +77,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import spec_parse
 
 from common import jsondata, work_style
-from common.project_root import ergon_root, git_common_root, local_root, resolve_project_root
+from common.project_root import LOCAL_DIR_NAME, ergon_root, git_common_root, local_root, resolve_project_root
 from common.record import RecordError
 
 _SECONDS_PER_DAY = 86400
@@ -108,6 +108,7 @@ _STEP_UNDONE = "- [ ] "
 _STEP_DONE = "- [x] "
 _CLOSED_DIR = ".closed"
 _WORKTREES_DIR = ".worktrees"
+_TREE_DIR = "tree"
 _TASK_SEPARATOR = "·"
 _FIELD_SEPARATOR = ","
 _PATH_SEPARATOR = "/"
@@ -119,6 +120,10 @@ _LINE_BREAKS_RE = re.compile(r"[\r\n]+")
 
 class ParkError(Exception):
     """A failure the command line reports as one line on stderr with exit 1."""
+
+
+class TreeNotFreeError(ParkError):
+    """The tree of a hold has another writer, or changes nobody claims."""
 
 
 @dataclass(frozen=True)
@@ -937,11 +942,20 @@ def parse_lease(text: str, source: str, texts: Mapping) -> Lease:
 
 
 def read_lease(unit: Path, texts: Mapping) -> Lease | None:
-    """The lease of a unit, or ``None`` when the unit is free."""
+    """The lease of a unit, or ``None`` when the unit is free.
+
+    A lease file that cannot be read — a folder, or bytes that are not UTF-8 — stops the command
+    with one line that names it: a hold cannot say the tree is free over one.
+    """
     path = _lease_path(unit)
-    if not path.is_file():
+    source = f"{unit.name}/{_HOLDER_FILE}"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:  # absent, or released between two looks: the unit is free
         return None
-    return parse_lease(path.read_text(encoding="utf-8"), f"{unit.name}/{_HOLDER_FILE}", texts)
+    except (OSError, UnicodeDecodeError):
+        raise _error(texts, "bad_lease_file", path=source) from None
+    return parse_lease(text, source, texts)
 
 
 def lease_is_stale(lease: Lease, context: LeaseContext) -> bool:
@@ -1037,6 +1051,227 @@ def release_leases(ergon: Path) -> None:
         release_lease(folder)
 
 
+# --------------------------------------------------------------------------------------
+# the tree lease: one live lease per git tree
+# --------------------------------------------------------------------------------------
+
+
+def tree_of(cwd: Path, root: Path) -> Path:
+    """The tree a folder belongs to: git's top level with links resolved; outside git, the project root.
+
+    Two leases name one tree when these are equal.
+    """
+    toplevel = _git(["rev-parse", "--show-toplevel"], cwd)
+    if toplevel:
+        return Path(toplevel).resolve()
+    return root.resolve()
+
+
+def _lease_tree(worktree: str) -> Path | None:
+    """The tree a lease's ``worktree`` field names.
+
+    Git's top level of that folder with links resolved; outside git, the resolved folder itself.
+    An empty field, or one of a folder that is gone, names none.
+    """
+    if not worktree:
+        return None
+    folder = Path(worktree)
+    if not folder.is_dir():
+        return None
+    toplevel = _git(["rev-parse", "--show-toplevel"], folder)
+    if toplevel:
+        return Path(toplevel).resolve()
+    return folder.resolve()
+
+
+def _tree_folder(root: Path) -> Path:
+    """The folder that holds the tree's own lease: ``<dev root>/.local/tree/``."""
+    return local_root(root) / _TREE_DIR
+
+
+def _is_tree_folder(unit: Path) -> bool:
+    """Whether a unit is the tree itself, held with no athlos."""
+    return (unit.parent.name, unit.name) == (LOCAL_DIR_NAME, _TREE_DIR)
+
+
+def read_tree_lease(root: Path, texts: Mapping) -> Lease | None:
+    """The lease of the tree alone, or ``None`` when the tree is free."""
+    return read_lease(_tree_folder(root), texts)
+
+
+def release_tree_lease(root: Path) -> None:
+    """Release the tree lease."""
+    release_lease(_tree_folder(root))
+
+
+def unit_name(unit: Path) -> str:
+    """How a unit is named in an error text: an athlos as ``<ergon folder>/<number>``, the tree as ``tree``."""
+    if _is_tree_folder(unit):
+        return _TREE_DIR
+    return f"{unit.parent.name}/{unit.name}"
+
+
+def _worktree_command(unit: Path, texts: Mapping) -> str:
+    """The worktree command a refusal names: the real one of the ergon asked for, the placeholder for the tree."""
+    if _is_tree_folder(unit):
+        return texts["tree"]["worktree_placeholder"]
+    ergon, number = unit.parent.name, unit.name
+    return f"git worktree add .worktrees/{ergon}.{number} -b _aitna/{ergon}.{number}"
+
+
+@dataclass(frozen=True)
+class TreeContext:
+    """What a tree check is judged against: the project, its texts and the clock."""
+
+    root: Path
+    texts: Mapping
+    clock: LeaseContext
+
+
+@dataclass(frozen=True)
+class _TreeFacts:
+    """What one hold asks of the tree check: the unit taken, and what the caller allows."""
+
+    unit: Path
+    takeover: bool = False
+    own_changes: bool = False
+
+
+def _all_live_leases(judged: TreeContext) -> list[tuple[Path, Lease]]:
+    """Every live lease that can name a tree: the tree's own and every athlos of every live ergon.
+
+    The lease of an ergon itself protects the ergon's records, not a tree: it is neither
+    here nor counted. Closed ergons are not read.
+    """
+    result: list[tuple[Path, Lease]] = []
+    tree_lease = read_lease(_tree_folder(judged.root), judged.texts)
+    if tree_lease is not None and not lease_is_stale(tree_lease, judged.clock):
+        result.append((_tree_folder(judged.root), tree_lease))
+    for name in _ergon_names(judged.root):
+        for folder in _athlos_folders(ergon_root(judged.root) / name):
+            lease = read_lease(folder, judged.texts)
+            if lease is not None and not lease_is_stale(lease, judged.clock):
+                result.append((folder, lease))
+    return result
+
+
+def tree_holdings(tree: Path, judged: TreeContext) -> list[tuple[Path, Lease]]:
+    """The live leases that name ``tree``, as ``(unit, lease)``.
+
+    The lease of an ergon itself is not one of them: it protects the ergon's records.
+    """
+    return [(unit, lease) for unit, lease in _all_live_leases(judged) if _lease_tree(lease.holder.worktree) == tree]
+
+
+def project_trees(root: Path) -> tuple[Path, ...]:
+    """The project's trees: the main checkout first, then every worktree git lists for it; outside git, the root."""
+    out = _git(["worktree", "list", "--porcelain"], root)
+    if out is None:
+        return (root.resolve(),)
+    return tuple(Path(entry.path).resolve() for entry in parse_worktree_list(out))
+
+
+def _held_by_another(judged: TreeContext, tree: Path, holder: Holder, facts: _TreeFacts) -> TreeNotFreeError | None:
+    """The refusal when another live lease names the tree, or ``None``; the unit being taken over is not another."""
+    texts = judged.texts
+    others = [
+        (unit, lease)
+        for unit, lease in tree_holdings(tree, judged)
+        if not lease.holder.same_as(holder) and (not facts.takeover or unit != facts.unit)
+    ]
+    if not others:
+        return None
+    blocker, lease = others[0]
+    values = {"unit": unit_name(blocker), "holder": lease.holder.label()}
+    return TreeNotFreeError(str(_error(texts, "tree_held", **values, command=_worktree_command(facts.unit, texts))))
+
+
+def _unclaimed_paths(root: Path, tree: Path) -> list[str]:
+    """The uncommitted paths of the main checkout, less the records under ``.ergon/``, ``.local/`` and ``.worktrees/``.
+
+    None for a tree that is not the project's main checkout: only that one is asked.
+    """
+    layers = [folder.resolve() for folder in (ergon_root(root), local_root(root))]
+    if not _in_main_checkout(tree) or not all(folder.is_relative_to(tree) for folder in layers):
+        return []
+    records = (*(f"{folder.relative_to(tree).as_posix()}/" for folder in layers), f"{_WORKTREES_DIR}/")
+    return [path for path in _status_paths(tree) if not path.startswith(records)]
+
+
+def _unclaimed_changes(judged: TreeContext, tree: Path, holder: Holder, facts: _TreeFacts) -> TreeNotFreeError | None:
+    """The refusal when the main checkout has uncommitted changes nobody claims, or ``None``.
+
+    The refusal names the paths (at most three, then ``, …``) and the worktree to make.
+    The caller's own leases of this tree, ``--own-changes``, and a takeover whose replaced lease
+    names this tree skip it; a linked worktree and a folder outside git are not asked — only the
+    main checkout is.
+    """
+    root, texts = judged.root, judged.texts
+    if facts.own_changes:
+        return None
+    if facts.takeover:
+        replaced = read_lease(facts.unit, texts)
+        if replaced is not None and _lease_tree(replaced.holder.worktree) == tree:
+            return None
+    unclaimed = _unclaimed_paths(root, tree)
+    if not unclaimed:
+        return None
+    if any(lease.holder.same_as(holder) for _, lease in tree_holdings(tree, judged)):
+        return None
+    limit = texts["worktrees"]["verdict_paths"]
+    shown = unclaimed[:limit]
+    more = texts["worktrees"]["verdict_more"] if len(unclaimed) > limit else ""
+    values = {"tree": tree, "paths": ", ".join(shown) + more}
+    return TreeNotFreeError(
+        str(_error(texts, "tree_unclaimed", **values, command=_worktree_command(facts.unit, texts)))
+    )
+
+
+def hold_unit_in_tree(
+    unit: Path,
+    holder: Holder,
+    judged: TreeContext,
+    *,
+    takeover: bool = False,
+    own_changes: bool = False,
+) -> Lease:
+    """Take a unit's lease when its tree is free: one writer to a tree (ADR 0029 D13).
+
+    Refused while another live lease names the tree, or while the main checkout has changes nobody
+    claims. Two sessions may take two athloses of one tree at the same moment, so the leases are read
+    again after the write: when another one names the tree now, or cannot be read, the own lease goes
+    back as it was, absent or the former text. Both may be refused; both never win.
+
+    The tree's own lease keeps no ``SESSIONS`` file: there is no note for it.
+
+    Raises:
+        TreeNotFreeError: the tree is not free, or the race for it is lost.
+        ParkError: the unit is held by another, or a lease file cannot be read.
+    """
+    texts = judged.texts
+    tree = tree_of(Path(holder.worktree), judged.root)
+    facts = _TreeFacts(unit=unit, takeover=takeover, own_changes=own_changes)
+    why = _held_by_another(judged, tree, holder, facts) or _unclaimed_changes(judged, tree, holder, facts)
+    if why is not None:
+        raise why
+    path = _lease_path(unit)
+    existing = read_lease(unit, texts)  # a lease that cannot be read stops the hold here
+    prior = path.read_text(encoding="utf-8") if existing is not None else None
+    lease = acquire_lease(unit, holder, texts, judged.clock, takeover=takeover)
+    try:
+        # An anonymous holder is not the same as itself, so the own unit is left out by its place.
+        lost = _held_by_another(judged, tree, holder, _TreeFacts(unit=unit, takeover=True))
+        if lost is not None:
+            raise lost
+    except BaseException:
+        if prior is None:
+            path.unlink(missing_ok=True)
+        else:
+            _write_atomically(path, prior)
+        raise
+    return lease
+
+
 def _unit_note(unit: Path) -> Path | None:
     """The file that carries a unit's sessions: ``PARK.md`` for an ergon, an athlos's file, or ``None``."""
     for name in (_PARK_FILE, _ATHLOS_FILE, _LEGACY_ATHLOS_FILE):
@@ -1075,11 +1310,13 @@ def remember_holder(unit: Path, holder: Holder, texts: Mapping) -> None:
     ``write`` merges that file into the note and removes it. The note is read first, so a note that
     does not parse stops the takeover before anything changes, and the file is replaced atomically.
     A holder that names no harness or no session is no session a note can carry, so it is not
-    recorded.
+    recorded, and the lease of a tree alone has no record to keep it in.
 
     Raises:
         ParkError: the unit's note, or its pending sessions, do not parse.
     """
+    if _is_tree_folder(unit):
+        return
     note = _unit_note(unit)
     source = f"{unit.name}/{note.name}" if note is not None else ""
     text = note.read_text(encoding="utf-8") if note is not None else ""
@@ -2515,14 +2752,17 @@ def _add_note_commands(commands: Any, common: argparse.ArgumentParser) -> None:
 def _add_unit_commands(commands: Any, common: argparse.ArgumentParser) -> None:
     """The commands that act on one unit: hold, release, athlos, active, worktrees, close, export, local-id."""
     hold = commands.add_parser("hold", parents=[common], help="Take the lease of a unit.", allow_abbrev=False)
-    hold.add_argument("id")
+    hold.add_argument("id", nargs="?")
     hold.add_argument("--number", type=int, default=None)
     hold.add_argument("--takeover", action="store_true")
+    hold.add_argument("--tree", action="store_true")
+    hold.add_argument("--own-changes", action="store_true")
     _add_holder_flags(hold)
 
     release = commands.add_parser("release", parents=[common], help="Release the lease of a unit.", allow_abbrev=False)
-    release.add_argument("id")
+    release.add_argument("id", nargs="?")
     release.add_argument("--number", type=int, default=None)
+    release.add_argument("--tree", action="store_true")
 
     athlos = commands.add_parser("athlos", parents=[common], help="Write an athlos's own file.", allow_abbrev=False)
     athlos.add_argument("id")
@@ -2694,11 +2934,15 @@ def _write_athlos(run: _Run, args: argparse.Namespace) -> None:
     """Write an athlos's own file: create it from the plan's athlos line, then add its steps.
 
     Everything that can be refused is checked before the lease is taken or a file is touched. The
-    first write into an athlos's folder takes its lease, so two sessions never write one file. The
-    file lands in the folder of the athlos's number; a record written in the retired ``jobs/``
-    layout is carried there by this write (ADR 0029 D11, D12). A write that marks the athlos done
-    releases the lease it took, since a done athlos holds nothing (C238). The plan's shared-path
+    first write into an athlos's folder takes its lease, so two sessions never write one file; a
+    foreign lease of the unit itself is refused first, always. The file lands in the folder of the
+    athlos's number; a record written in the retired ``jobs/`` layout is carried there by this
+    write (ADR 0029 D11, D12). A write that marks the athlos done releases the lease the caller
+    holds, taken now or before, since a done athlos holds nothing (C238). The plan's shared-path
     warnings go to stderr.
+
+    When the tree is not free by both checks, the record is written but no lease is taken; one
+    line on stderr says so, naming the unit.
 
     Raises:
         ParkError: the ergon has no plan, the plan has no usable line for the athlos, or the athlos
@@ -2718,11 +2962,23 @@ def _write_athlos(run: _Run, args: argparse.Namespace) -> None:
         doc = athlos_doc_for(line, ergon_id, ergon.name[len(ergon_id) + 1 :], plan, run.cwd)
         _check_athlos_doc(doc, ergon.name, texts)
     folder = move_athlos_folder(ergon, args.number, folder)
-    acquire_lease(folder, _holder_of(args, run), texts, context)
+    holder = _holder_of(args, run)
+    # The refusal of a foreign lease of the unit itself comes first, always.
+    existing = read_lease(folder, texts)
+    if existing is not None and not existing.holder.same_as(holder):
+        code = "held_stale" if lease_is_stale(existing, context) else "held"
+        raise _error(texts, code, unit=folder.name, holder=existing.holder.label())
+    # The tree decides whether this write takes a lease; the record is written either way.
+    try:
+        hold_unit_in_tree(folder, holder, TreeContext(root, texts, context))
+    except TreeNotFreeError:
+        print(jsondata.fill(texts["tree"]["no_lease"], {"unit": unit_name(folder)}), file=sys.stderr)
     steps = doc.steps + tuple((text, False) for text in _stripped(args.step))
     write_athlos_doc(folder, AthlosDoc(header=doc.header, steps=steps, done=doc.done or args.done), texts)
     if args.done:
-        release_lease(folder)  # a done athlos holds nothing: the write's own lease goes with it
+        current = read_lease(folder, texts)
+        if current is not None and current.holder.same_as(holder):
+            release_lease(folder)  # a done athlos holds nothing: the lease goes with it, taken now or before
     print(_display_path(folder, root))
     for warning in shared_path_warnings(plan, texts):
         print(warning, file=sys.stderr)
@@ -2998,14 +3254,67 @@ def _takes_over_a_lease(args: argparse.Namespace, unit: Path, run: _Run) -> bool
 
 
 def _cmd_hold(args: argparse.Namespace, run: _Run) -> int:
-    ergon = find_ergon(run.root, args.id.strip(), run.texts)
-    unit = _unit_of(ergon, args.number, run.texts)
-    if args.number is not None and _is_fresh_hold(unit, run) and not _takes_over_a_lease(args, unit, run):
-        refuse_unready_athlos(ergon, args.number, run.root, run.texts)
+    tree_flag = args.tree
+    has_id = args.id is not None
+    # Mutual exclusion checks
+    if tree_flag and has_id:
+        raise _error(run.texts, "hold_tree_with_id")
+    if not tree_flag and not has_id:
+        raise _error(run.texts, "hold_neither_id_nor_tree")
+    if tree_flag and args.number is not None:
+        raise _error(run.texts, "hold_number_with_tree")
+    if args.own_changes and has_id and args.number is None:
+        raise _error(run.texts, "hold_id_needs_number")
     holder = _holder_of(args, run)
+    if tree_flag:
+        return _cmd_hold_tree(run, holder, args)
+    return _cmd_hold_unit(args, run, holder)
+
+
+def _cmd_hold_tree(run: _Run, holder: Holder, args: argparse.Namespace) -> int:
+    """Handle ``hold --tree``: take the tree-only lease.
+
+    Outside git the project root is the tree, for the caller in any subfolder of it, and the lease
+    is taken; a linked worktree is refused — the tree lease belongs to the main
+    checkout.
+    """
+    if _git(["rev-parse", "--git-dir"], run.cwd) is not None and not _in_main_checkout(run.cwd):
+        raise _error(run.texts, "tree_in_worktree")
+    unit = _tree_folder(run.root)
     if args.takeover:
         _print_replaced_paths(unit, holder, run)
-    lease = acquire_lease(unit, holder, run.texts, run.lease, takeover=args.takeover)
+    lease = hold_unit_in_tree(
+        unit, holder, TreeContext(run.root, run.texts, run.lease), takeover=args.takeover, own_changes=args.own_changes
+    )
+    print(f"tree: {lease.holder.label()}")
+    return 0
+
+
+def _cmd_hold_unit(args: argparse.Namespace, run: _Run, holder: Holder) -> int:
+    """Handle ``hold <id> [--number N]``: take the unit lease.
+
+    An athlos hold (``--number``) goes through the tree check, after the plan refusals; an ergon
+    hold protects the ergon's records, not a tree, and is not checked.
+    """
+    ergon = find_ergon(run.root, args.id.strip(), run.texts)
+    if args.number is not None:
+        folder = athlos_folder(ergon, args.number)
+        unit_for_check = folder if folder is not None else ergon / str(args.number)
+        if _is_fresh_hold(unit_for_check, run) and not _takes_over_a_lease(args, unit_for_check, run):
+            refuse_unready_athlos(ergon, args.number, run.root, run.texts)
+    unit = _unit_of(ergon, args.number, run.texts)
+    if args.takeover:
+        _print_replaced_paths(unit, holder, run)
+    if args.number is None:
+        lease = acquire_lease(unit, holder, run.texts, run.lease, takeover=args.takeover)
+    else:
+        lease = hold_unit_in_tree(
+            unit,
+            holder,
+            TreeContext(run.root, run.texts, run.lease),
+            takeover=args.takeover,
+            own_changes=args.own_changes,
+        )
     print(f"{unit.name}: {lease.holder.label()}")
     return 0
 
@@ -3029,6 +3338,19 @@ def _print_replaced_paths(unit: Path, holder: Holder, run: _Run) -> None:
 
 
 def _cmd_release(args: argparse.Namespace, run: _Run) -> int:
+    if args.tree:
+        if args.id is not None:
+            raise _error(run.texts, "hold_tree_with_id")
+        if args.number is not None:
+            raise _error(run.texts, "hold_number_with_tree")
+        unit = _tree_folder(run.root)
+        if read_lease(unit, run.texts) is None:
+            raise _error(run.texts, "no_tree_holder")
+        release_lease(unit)
+        print("tree")
+        return 0
+    if args.id is None:
+        raise _error(run.texts, "hold_neither_id_nor_tree")
     ergon = find_ergon(run.root, args.id.strip(), run.texts)
     unit = _unit_of(ergon, args.number, run.texts)
     if read_lease(unit, run.texts) is None:

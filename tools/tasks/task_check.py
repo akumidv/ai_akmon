@@ -5,8 +5,9 @@ Out of scope, Working shape, Decided, Open, Do, Done when, Report. A **mode** sa
 which rules it adds:
 
 - ``task`` (a backlog task or an issue): Goal, Scope and Done when;
-- ``brief`` (one stage handed to a session): every section, Scope naming the stage's checkpoint path, Do holding
-  a numbered step — the rules ``tools/park/brief.py`` carried, moved here;
+- ``brief`` (one stage handed to a session): every section, Scope naming the stage's checkpoint path and holding
+  no path outside the project and its worktrees, Do holding a numbered step — the rules ``tools/park/brief.py``
+  carried, moved here;
 - ``portable`` (any text a tracker carries): as ``task``, and no reference another reader cannot open (a local
   file, a plan, a checkpoint).
 
@@ -20,6 +21,7 @@ Reads only; stdlib-only, and nothing happens at import time.
 
 from __future__ import annotations
 
+import os
 import re
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -29,7 +31,9 @@ from typing import TYPE_CHECKING
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "park"))
 
+import park
 import task_model
 
 from common import jsondata
@@ -46,7 +50,10 @@ _NUMBERED = re.compile(r"^[0-9]+[.)]\s+\S")
 _ARROW = re.compile(r"(?:→|->)\s*[^\s`]")
 _CODE_SPAN = re.compile(r"`[^`]*`")
 _REFERENCE_TOKEN = re.compile(r"[^\s`()\[\],;]+")
+_SCHEME = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*)://")
 _PART_SEPARATOR = " — "
+_SCOPE_BREAKS = set("`'\"()[],;")
+_HOME_PREFIXES = ("~/", "$HOME/", "${HOME}/")
 
 
 class ContractError(task_model.TaskError):
@@ -206,6 +213,84 @@ def _items_of(present: Mapping[str, tuple[str, ...]], name: str, texts: Mapping)
     return [] if is_none(items, texts) else items
 
 
+def _is_scope_break(ch: str) -> bool:
+    """Whether a character ends a Scope word: white space, a backtick, a quote, a bracket, a comma or a semicolon."""
+    return ch.isspace() or ch in _SCOPE_BREAKS
+
+
+def _scope_words(line: str, trees: Sequence[str]) -> list[str]:
+    """The words of one Scope line; a word that starts with a tree path continues after that path."""
+    words: list[str] = []
+    index = 0
+    while index < len(line):
+        if _is_scope_break(line[index]):
+            index += 1
+            continue
+        tree = next((tree for tree in trees if line.startswith(tree, index)), None)
+        end = index + len(tree) if tree is not None else index
+        while end < len(line) and not _is_scope_break(line[end]):
+            end += 1
+        words.append(line[index:end])
+        index = end
+    return words
+
+
+def _absolute_scope_path(word: str) -> str | None:
+    """An absolute word as a path when it holds two names, or one name this machine knows; ``/`` is none."""
+    names = [part for part in word.split("/") if part]
+    if names[1:]:
+        return word
+    return word if names and Path(word).exists() else None
+
+
+def _scope_path(word: str, root: Path, home: str | None) -> str | None:
+    """The filesystem path a Scope word names, or ``None``; a relative word with a ``..`` part is read from ``root``."""
+    word = word.rstrip(".:")
+    if word.startswith("//"):
+        return None
+    scheme = _SCHEME.match(word)
+    if scheme is not None:
+        return word[len(scheme.group(1)) + 3 :] if scheme.group(1) == "file" else None
+    if word.startswith("/"):
+        return _absolute_scope_path(word)
+    for prefix in _HOME_PREFIXES:
+        if word.startswith(prefix):
+            return None if home is None else f"{home}/{word[len(prefix) :]}"
+    if ".." in word.split("/"):
+        return str(root / word)
+    return None
+
+
+def _scope_under(path: str, place: str) -> bool:
+    """Whether a path is ``place`` or lies in it — with links not followed, then with them."""
+    return any(
+        candidate == place or candidate.startswith(f"{place}/")
+        for candidate in (os.path.normpath(path), os.path.realpath(path))
+    )
+
+
+def _scope_path_problems(lines: Sequence[str], root: Path, texts: Mapping) -> list[str]:
+    """One problem for each Scope path outside the project's trees: as written, each once, in text order.
+
+    The trees are read once, and only when Scope names a path at all.
+    """
+    home = os.environ.get("HOME")
+    if all(_scope_path(word, root, home) is None for line in lines for word in _scope_words(line, ())):
+        return []
+    trees = tuple(str(tree) for tree in park.project_trees(root))
+    problems: list[str] = []
+    seen: set[str] = set()
+    for line in lines:
+        for word in _scope_words(line, trees):
+            written = word.rstrip(".:")
+            path = _scope_path(word, root, home)
+            if path is None or written in seen or any(_scope_under(path, tree) for tree in trees):
+                continue
+            seen.add(written)
+            problems.append(_problem(texts, "scope_outside", path=written))
+    return problems
+
+
 def _section_problems(
     present: Mapping[str, tuple[str, ...]], context: CheckContext, mode: Mapping, texts: Mapping
 ) -> list[str]:
@@ -214,6 +299,8 @@ def _section_problems(
     scope = present.get(names["scope"].lower())
     if mode["checkpoint"] and scope is not None and not _CHECKPOINT_PATH.search("\n".join(scope)):
         problems.append(_problem(texts, "scope_checkpoint"))
+    if mode["scope_paths"] and scope is not None:
+        problems.extend(_scope_path_problems(scope, context.root, texts))
     checks: tuple[tuple[str, Callable[[str], list[str]]], ...] = (
         (names["sources"], lambda item: _source_problems(item, context.root, texts)),
         (names["open"], lambda item: _open_problems(item, texts)),
@@ -239,7 +326,8 @@ def check(sections: Sequence[task_model.Section], mode: str, context: CheckConte
         ContractError: one problem for each unknown mode, missing or empty required section, misplaced order,
             source without its status or pin or whose path does not exist, Open item without its default, gate
             without its expected result, requirement id the specification does not hold and, by mode, Scope
-            without a checkpoint path, Do without a numbered step and a reference another reader cannot open.
+            without a checkpoint path or naming a path outside the project's trees, Do without a numbered
+            step and a reference another reader cannot open.
     """
     modes = texts["modes"]
     if mode not in modes:

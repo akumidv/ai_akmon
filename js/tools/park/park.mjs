@@ -95,6 +95,7 @@ import {
  * @property {{none: string, line: string}} active
  * @property {{columns: string[], separator: string, yes: string, no: string, detached: string, harness_branch_prefixes: string[], kinds: {main: string, athlos: string, harness: string, branch_only: string}, states: {main: string, harness: string, working: string, ready: string, carried: string, backup: string, not_carried_backup: string}, command_worktree: string, command_branch: string, carry_cd: string, carry_squash: string, carry_commit: string, verdict_carried: string, verdict_not_carried: string, verdict_reverted: string, verdict_unreadable: string, verdict_missing: string, verdict_paths: number, verdict_more: string}} worktrees
  * @property {{uncommitted: string, unreadable: string}} takeover
+ * @property {{worktree_placeholder: string, no_lease: string}} tree
  * @property {{style: string, heading: string, cd: string, add: string, commit: string, placeholder: string, propose: string, reminder: string}} block_commit
  * @property {{title: string, file_header: string, end: string}} export
  * @property {Record<string, string>} errors
@@ -273,7 +274,7 @@ const DONE_MARKER = "done";
 const STEP_UNDONE = "- [ ] ";
 const STEP_DONE = "- [x] ";
 const CLOSED_DIR = ".closed";
-const WORKTREES_DIR = ".worktrees";
+export const WORKTREES_DIR = ".worktrees";
 const BRANCH_NAMESPACE = "_aitna/"; // ADR 0028 D04: an athlos's branch is `_aitna/<id>-<name>.<n>`
 const HEADS = "refs/heads/";
 const TASK_SEPARATOR = "·";
@@ -357,6 +358,9 @@ export class ParkError extends Error {
     this.name = "ParkError";
   }
 }
+
+/** The tree of a hold has another writer, or changes nobody claims. */
+export class TreeNotFreeError extends ParkError {}
 
 /**
  * The header fields with the dataclass's defaults filled in.
@@ -1370,10 +1374,20 @@ export function parseLease(text, source, texts) {
  */
 export function readLease(unit, texts) {
   const path = _leasePath(unit);
-  if (!isFile(path)) {
+  const source = `${posix.basename(unit)}/${HOLDER_FILE}`;
+  if (!fs.existsSync(path)) {
     return null;
   }
-  return parseLease(readText(path), `${posix.basename(unit)}/${HOLDER_FILE}`, texts);
+  let text;
+  try {
+    text = readText(path);
+  } catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error).code === "ENOENT") {
+      return null; // released between two looks: the unit is free
+    }
+    throw _error(texts, "bad_lease_file", { path: source });
+  }
+  return parseLease(text, source, texts);
 }
 
 /**
@@ -1420,40 +1434,318 @@ export function releaseLeases(ergon) {
   }
 }
 
+// --------------------------------------------------------------------------------------
+// the tree lease: one live lease per git tree
+// --------------------------------------------------------------------------------------
+
+/**
+ * The tree a folder belongs to: git's top level with links resolved; outside git, the project root.
+ * @param {string} cwd
+ * @param {string} root
+ * @returns {string}
+ */
+export function treeOf(cwd, root) {
+  const toplevel = _git(["rev-parse", "--show-toplevel"], cwd);
+  if (toplevel) {
+    return _realPath(toplevel);
+  }
+  return _realPath(root);
+}
+
+/**
+ * The tree a lease's `worktree` field names.
+ *
+ * Git's top level of that folder with links resolved; outside git, the resolved folder itself.
+ * An empty field, or one of a folder that is gone, names none.
+ * @param {string} worktree
+ * @returns {string | null}
+ */
+function _leaseTree(worktree) {
+  if (!worktree || !isDir(worktree)) {
+    return null;
+  }
+  const toplevel = _git(["rev-parse", "--show-toplevel"], worktree);
+  if (toplevel) {
+    return _realPath(toplevel);
+  }
+  return _realPath(worktree);
+}
+
+/**
+ * The folder that holds the tree's own lease: `<dev root>/.local/tree/`.
+ * @param {string} root
+ * @returns {string}
+ */
+function _treeFolder(root) {
+  return pyPath(localRoot(root), "tree");
+}
+
+/**
+ * The lease of the tree alone, or `null` when the tree is free.
+ * @param {string} root
+ * @param {ParkData} texts
+ * @returns {Lease | null}
+ */
+function readTreeLease(root, texts) {
+  return readLease(_treeFolder(root), texts);
+}
+
+/**
+ * Release the tree lease.
+ * @param {string} root
+ */
+function releaseTreeLease(root) {
+  releaseLease(_treeFolder(root));
+}
+
+/**
+ * How a unit is named in an error text: an athlos as `<ergon folder>/<number>`, the tree as `tree`.
+ * @param {string} unit
+ * @param {string} root
+ * @returns {string}
+ */
+export function unitName(unit, root) {
+  if (unit === _treeFolder(root)) {
+    return "tree";
+  }
+  return `${posix.basename(dirname(unit))}/${posix.basename(unit)}`;
+}
+
+/**
+ * The worktree command a refusal names: the real one of the ergon asked for, the placeholder for the tree.
+ * @param {string} unit
+ * @param {string} root
+ * @param {ParkData} texts
+ * @returns {string}
+ */
+function _worktreeCommand(unit, root, texts) {
+  if (unit === _treeFolder(root)) {
+    return texts.tree.worktree_placeholder;
+  }
+  const ergon = posix.basename(dirname(unit));
+  const number = posix.basename(unit);
+  return `git worktree add .worktrees/${ergon}.${number} -b _aitna/${ergon}.${number}`;
+}
+
+/**
+ * Every live lease that can name a tree: the tree's own and every athlos of every live ergon.
+ *
+ * The lease of an ergon itself protects the ergon's records, not a tree: it is neither
+ * here nor counted. Closed ergons are not read.
+ * @param {string} root
+ * @param {ParkData} texts
+ * @param {LeaseContext} context
+ * @returns {Array<[string, Lease]>}
+ */
+function _allLiveLeases(root, texts, context) {
+  /** @type {Array<[string, Lease]>} */
+  const result = [];
+  const treeFolder = _treeFolder(root);
+  const treeLease = readLease(treeFolder, texts);
+  if (treeLease !== null && !leaseIsStale(treeLease, context)) {
+    result.push([treeFolder, treeLease]);
+  }
+  for (const name of _ergonNames(root)) {
+    for (const folder of _athlosFolders(pyPath(ergonRoot(root), name))) {
+      const lease = readLease(folder, texts);
+      if (lease !== null && !leaseIsStale(lease, context)) {
+        result.push([folder, lease]);
+      }
+    }
+  }
+  return result;
+}
+
+/**
+ * The live leases that name `tree`, as `[unit, lease]`.
+ *
+ * The lease of an ergon itself is not one of them: it protects the ergon's records.
+ * @param {string} root
+ * @param {ParkData} texts
+ * @param {LeaseContext} context
+ * @param {string} tree
+ * @returns {Array<[string, Lease]>}
+ */
+export function treeHoldings(root, texts, context, tree) {
+  /** @type {Array<[string, Lease]>} */
+  const result = [];
+  for (const [unit, lease] of _allLiveLeases(root, texts, context)) {
+    if (_leaseTree(lease.holder.worktree) === tree) {
+      result.push([unit, lease]);
+    }
+  }
+  return result;
+}
+
+/**
+ * The refusal when another live lease names the tree, or `null`; the unit being taken over is not another.
+ * @param {string} root
+ * @param {ParkData} texts
+ * @param {LeaseContext} context
+ * @param {string} tree
+ * @param {{holder: Holder, unit: string, takeover?: boolean}} options
+ * @returns {TreeNotFreeError | null}
+ */
+function _heldByAnother(root, texts, context, tree, { holder, unit, takeover = false }) {
+  const others = treeHoldings(root, texts, context, tree).filter(
+    ([other, lease]) => !holderSameAs(lease.holder, holder) && (!takeover || other !== unit),
+  );
+  if (others.length === 0) {
+    return null;
+  }
+  const [blocker, lease] = others[0];
+  const { message } = _error(texts, "tree_held", {
+    unit: unitName(blocker, root),
+    holder: holderLabel(lease.holder),
+    command: _worktreeCommand(unit, root, texts),
+  });
+  return new TreeNotFreeError(message);
+}
+
+/**
+ * The uncommitted paths of the main checkout, less the records under `.ergon/`, `.local/` and `.worktrees/`.
+ *
+ * None for a tree that is not the project's main checkout: only that one is asked.
+ * @param {string} root
+ * @param {string} tree
+ * @returns {string[]}
+ */
+function _unclaimedPaths(root, tree) {
+  const layers = [ergonRoot(root), localRoot(root)].map((folder) => relativePath(tree, _realPath(folder)));
+  if (!_inMainCheckout(tree) || layers.some((folder) => folder === ".." || folder.startsWith("../"))) {
+    return [];
+  }
+  const records = [...layers, WORKTREES_DIR].map((folder) => `${folder}/`);
+  return _statusPaths(tree).filter((path) => !records.some((folder) => path.startsWith(folder)));
+}
+
+/**
+ * The refusal when the main checkout has uncommitted changes nobody claims, or `null`.
+ *
+ * The refusal names the paths (at most three, then ``, …``) and the worktree to make.
+ * The caller's own leases of this tree, `--own-changes`, and a takeover whose replaced lease
+ * names this tree skip it; a linked worktree and a folder outside git are not asked — only the
+ * main checkout is.
+ * @param {string} root
+ * @param {ParkData} texts
+ * @param {LeaseContext} context
+ * @param {string} tree
+ * @param {{holder: Holder, unit: string, takeover?: boolean, ownChanges?: boolean}} options
+ * @returns {TreeNotFreeError | null}
+ */
+function _unclaimedChanges(root, texts, context, tree, options) {
+  const { holder, unit } = options;
+  if (options.ownChanges) {
+    return null;
+  }
+  if (options.takeover ?? false) {
+    const replaced = readLease(unit, texts);
+    if (replaced !== null && _leaseTree(replaced.holder.worktree) === tree) {
+      return null;
+    }
+  }
+  const unclaimed = _unclaimedPaths(root, tree);
+  if (unclaimed.length === 0) {
+    return null;
+  }
+  if (treeHoldings(root, texts, context, tree).some(([, lease]) => holderSameAs(lease.holder, holder))) {
+    return null;
+  }
+  const limit = texts.worktrees.verdict_paths;
+  const shown = unclaimed.slice(0, limit);
+  const more = unclaimed.length > limit ? texts.worktrees.verdict_more : "";
+  const { message } = _error(texts, "tree_unclaimed", {
+    tree,
+    paths: shown.join(", ") + more,
+    command: _worktreeCommand(unit, root, texts),
+  });
+  return new TreeNotFreeError(message);
+}
+
+/**
+ * Take a unit's lease when its tree is free: one writer to a tree (ADR 0029 D13).
+ *
+ * Refused while another live lease names the tree, or while the main checkout has changes nobody
+ * claims. Two sessions may take two athloses of one tree at the same moment, so the leases are read
+ * again after the write: when another one names the tree now, or cannot be read, the own lease goes
+ * back as it was, absent or the former text. Both may be refused; both never win.
+ *
+ * The tree's own lease keeps no `SESSIONS` file: there is no note for it.
+ * @param {string} root
+ * @param {string} unit
+ * @param {ParkData} texts
+ * @param {LeaseContext} clock
+ * @param {{holder: Holder, takeover?: boolean, ownChanges?: boolean}} options
+ * @returns {Lease}
+ */
+export function holdUnitInTree(root, unit, texts, clock, { holder, takeover = false, ownChanges = false }) {
+  const tree = treeOf(holder.worktree, root);
+  const options = { holder, unit, takeover, ownChanges };
+  const why = _heldByAnother(root, texts, clock, tree, options) ?? _unclaimedChanges(root, texts, clock, tree, options);
+  if (why !== null) {
+    throw why;
+  }
+  const path = _leasePath(unit);
+  const existing = readLease(unit, texts); // a lease that cannot be read stops the hold here
+  const prior = existing !== null ? readText(path) : null;
+  const lease = acquireLease(unit, holder, texts, clock, {
+    takeover,
+    remember: unit !== _treeFolder(root),
+  });
+  try {
+    // An anonymous holder is not the same as itself, so the own unit is left out by its place.
+    const lost = _heldByAnother(root, texts, clock, tree, { holder, unit, takeover: true });
+    if (lost !== null) {
+      throw lost;
+    }
+  } catch (error) {
+    if (prior === null) {
+      unlinkMissingOk(path);
+    } else {
+      _writeAtomically(path, prior);
+    }
+    throw error;
+  }
+  return lease;
+}
+
+/**
+ * The project's trees: the main checkout first, then every worktree git lists for it; outside git, the root alone.
+ * @param {string} root
+ * @returns {string[]}
+ */
+export function projectTrees(root) {
+  const out = _git(["worktree", "list", "--porcelain"], root);
+  if (out === null) {
+    return [_realPath(root)];
+  }
+  return parseWorktreeList(out).map((entry) => _realPath(entry.path));
+}
+
 /**
  * Take the lease of a unit, or refuse with the holder named.
  *
  * The file is created exclusively, so two sessions racing for it cannot both win. A lease held by
  * this same session is renewed. A lease held by another session is refused; a stale one is refused
  * too, and taken over only on the owner's word (`takeover`) — the holder it replaces is kept in the
- * note's sessions, so the takeover leaves a trace.
+ * note's sessions, so the takeover leaves a trace (`remember: false` skips that, for the tree's own
+ * lease, which has no note).
  * @param {string} unit
  * @param {Holder} holder
  * @param {ParkData} texts
  * @param {LeaseContext} context
- * @param {{takeover?: boolean}} [options]
+ * @param {{takeover?: boolean, remember?: boolean}} [options]
  * @returns {Lease}
  * @throws {ParkError} the unit is held by another session, and the caller did not ask for a takeover
  */
-export function acquireLease(unit, holder, texts, context, { takeover = false } = {}) {
+export function acquireLease(unit, holder, texts, context, { takeover = false, remember = true } = {}) {
   const existing = readLease(unit, texts);
   /** @type {Lease} */
   const lease = { holder, written: context.now };
   const path = _leasePath(unit);
   fs.mkdirSync(dirname(path), { recursive: true });
   if (existing === null) {
-    try {
-      _writeExclusive(path, renderLease(lease));
-    } catch (error) {
-      if (/** @type {NodeJS.ErrnoException} */ (error).code !== "EEXIST") {
-        throw error;
-      }
-      // another session created it between the read and the create
-      const winner = readLease(unit, texts);
-      const label = winner !== null ? holderLabel(winner.holder) : texts.unknown_holder;
-      throw _error(texts, "held", { unit: posix.basename(unit), holder: label });
-    }
-    return lease;
+    return _takeFreshLease(unit, path, lease, texts);
   }
   if (holderSameAs(existing.holder, holder)) {
     renewLease(unit, lease, context.now);
@@ -1463,8 +1755,33 @@ export function acquireLease(unit, holder, texts, context, { takeover = false } 
     const code = leaseIsStale(existing, context) ? "held_stale" : "held";
     throw _error(texts, code, { unit: posix.basename(unit), holder: holderLabel(existing.holder) });
   }
-  rememberHolder(unit, existing.holder, texts); // the note is read, and keeps the trace, before the lease changes
+  if (remember) {
+    rememberHolder(unit, existing.holder, texts); // the note is read, and keeps the trace, before the lease changes
+  }
   _writeAtomically(path, renderLease(lease));
+  return lease;
+}
+
+/**
+ * Create the lease file exclusively; a winner that appears in between is named.
+ * @param {string} unit
+ * @param {string} path
+ * @param {Lease} lease
+ * @param {ParkData} texts
+ * @returns {Lease}
+ */
+function _takeFreshLease(unit, path, lease, texts) {
+  try {
+    _writeExclusive(path, renderLease(lease));
+  } catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error).code !== "EEXIST") {
+      throw error;
+    }
+    // another session created it between the read and the create
+    const winner = readLease(unit, texts);
+    const label = winner !== null ? holderLabel(winner.holder) : texts.unknown_holder;
+    throw _error(texts, "held", { unit: posix.basename(unit), holder: label });
+  }
   return lease;
 }
 
@@ -3655,7 +3972,8 @@ export function nextLocalId(root) {
  * The arguments of one command, as the scanner leaves them.
  * @typedef {object} ParsedArgs
  * @property {string} command
- * @property {string} id the positional, empty for a command that takes none
+ * @property {string | undefined} id the positional; `undefined` for a command that takes none, and for an
+ *   optional one that was not given (an empty id given on the command line is `""`, which differs)
  * @property {Map<string, string | string[] | number | boolean>} values
  */
 
@@ -3725,14 +4043,19 @@ const COMMANDS = {
     options: _withCommon([_flag("--plan"), _flag("--task"), _flag("--state"), _flag("--closed", { kind: "switch" })]),
   },
   hold: {
-    id: true,
+    id: "optional",
     options: _withCommon([
       _flag("--number", { kind: "int" }),
       _flag("--takeover", { kind: "switch" }),
+      _flag("--tree", { kind: "switch" }),
+      _flag("--own-changes", { kind: "switch" }),
       ...HOLDER_OPTIONS,
     ]),
   },
-  release: { id: true, options: _withCommon([_flag("--number", { kind: "int" })]) },
+  release: {
+    id: "optional",
+    options: _withCommon([_flag("--number", { kind: "int" }), _flag("--tree", { kind: "switch" })]),
+  },
   athlos: {
     id: true,
     options: _withCommon([
@@ -3918,7 +4241,12 @@ function _finish(command, scan) {
   if (surplus.length > 0) {
     throw new UsageError(`unrecognized arguments: ${surplus.join(" ")}`);
   }
-  return { command, id: spec.id ? (scan.positionals[0] ?? "") : "", values: scan.values };
+  return {
+    command,
+    // An optional id is `undefined` when absent and `""` when given empty — the two differ
+    id: spec.id === "optional" ? scan.positionals[0] : spec.id ? (scan.positionals[0] ?? "") : "",
+    values: scan.values,
+  };
 }
 
 /**
@@ -4012,7 +4340,7 @@ function _sessionRefs(args, texts) {
  */
 function _fieldsFrom(args, texts) {
   return parkFields({
-    id: pyStrip(args.id),
+    id: pyStrip(args.id ?? ""),
     name: _text(args, "name"),
     nextAction: _text(args, "nextAction"),
     plan: _text(args, "plan"),
@@ -4200,26 +4528,57 @@ function _athlosToWrite(ergon, plan, number, texts, cwd) {
 }
 
 /**
+ * Refuse a foreign live or stale lease of the unit: the athlos write never takes one over.
+ * @param {string} folder
+ * @param {Holder} holder
+ * @param {ParkData} texts
+ * @param {LeaseContext} context
+ */
+function _refuseForeignAthlosLease(folder, holder, texts, context) {
+  const existing = readLease(folder, texts);
+  if (existing !== null && !holderSameAs(existing.holder, holder)) {
+    const code = leaseIsStale(existing, context) ? "held_stale" : "held";
+    throw _error(texts, code, { unit: posix.basename(folder), holder: holderLabel(existing.holder) });
+  }
+}
+
+/**
  * Write an athlos's own file: create it from the plan's athlos line, then add its steps.
  *
  * Everything that can be refused is checked before the lease is taken or a file is touched. The
- * first write into an athlos's folder takes its lease, so two sessions never write one file. A write
- * that marks the athlos done releases the lease it took, since a done athlos holds nothing (C238). The
- * plan's shared-path warnings go to stderr.
+ * first write into an athlos's folder takes its lease, so two sessions never write one file; a
+ * foreign lease of the unit itself is refused first, always. The file lands in the folder of the
+ * athlos's number. A write that marks the athlos done releases the lease the caller holds, taken
+ * now or before, since a done athlos holds nothing (C238). The plan's shared-path warnings go to
+ * stderr.
+ *
+ * When the tree is not free by both checks, the record is written but no lease is taken; one line
+ * on stderr says so, naming the unit.
  * @param {ParsedArgs} args
  * @param {Run} run
  * @throws {ParkError} the ergon has no plan, the plan has no usable line for the athlos, or the athlos is held
  */
 function _writeAthlos(args, run) {
   const { root, texts } = run;
-  const ergon = findErgon(root, pyStrip(args.id), texts);
+  const ergon = findErgon(root, pyStrip(args.id ?? ""), texts);
   const number = /** @type {number} */ (_numberOf(args, "number"));
   const plan = readPlan(ergon, texts);
   if (plan === null) {
     throw _error(texts, "no_plan", { ergon: posix.basename(ergon) });
   }
   const { folder, doc } = _athlosToWrite(ergon, plan, number, texts, run.cwd);
-  acquireLease(folder, _holderOf(args, run), texts, run.lease);
+  const holder = _holderOf(args, run);
+  // The refusal of a foreign lease of the unit itself comes first, always.
+  _refuseForeignAthlosLease(folder, holder, texts, run.lease);
+  // The tree decides whether this write takes a lease; the record is written either way.
+  try {
+    holdUnitInTree(root, folder, texts, run.lease, { holder });
+  } catch (error) {
+    if (!(error instanceof TreeNotFreeError)) {
+      throw error;
+    }
+    process.stderr.write(`${fill(texts.tree.no_lease, { unit: unitName(folder, root) })}\n`);
+  }
   /** @type {(readonly [string, boolean])[]} */
   const steps = [
     ...doc.steps,
@@ -4228,7 +4587,10 @@ function _writeAthlos(args, run) {
   const done = _switchOf(args, "done");
   writeAthlosDoc(folder, { header: doc.header, steps, done: doc.done || done }, texts);
   if (done) {
-    releaseLease(folder); // a done athlos holds nothing: the write's own lease goes with it
+    const current = readLease(folder, texts);
+    if (current !== null && holderSameAs(current.holder, holder)) {
+      releaseLease(folder); // a done athlos holds nothing: the lease goes with it, taken now or before
+    }
   }
   _print(_displayPath(folder, root));
   for (const warning of sharedPathWarnings(plan, texts)) {
@@ -4479,7 +4841,7 @@ function _cmdWrite(args, run) {
  * @returns {number}
  */
 function _cmdUnpark(args, run) {
-  const ergon = findErgon(run.root, pyStrip(args.id), run.texts);
+  const ergon = findErgon(run.root, pyStrip(args.id ?? ""), run.texts);
   const prompt = _readResume(ergon, run.texts); // everything that can be refused, before a lease is taken
   acquireLease(ergon, _holderOf(args, run), run.texts, run.lease);
   _print(_resumeText(prompt, ergon, run.root, run.texts, run.machine));
@@ -4497,7 +4859,7 @@ function _cmdDigest(args, run) {
   if (cap < 0) {
     throw _error(run.texts, "bad_cap", { value: cap });
   }
-  _print(digest(findErgon(run.root, pyStrip(args.id), run.texts), cap, run.root, run.texts, run.machine));
+  _print(digest(findErgon(run.root, pyStrip(args.id ?? ""), run.texts), cap, run.root, run.texts, run.machine));
   return 0;
 }
 
@@ -4626,18 +4988,101 @@ function _takesOverALease(takeover, unit, run) {
  * @returns {number}
  */
 function _cmdHold(args, run) {
-  const ergon = findErgon(run.root, pyStrip(args.id), run.texts);
-  const unit = _unitOf(ergon, _numberOf(args, "number"), run.texts);
+  const treeFlag = _switchOf(args, "tree");
+  const hasId = args.id !== undefined;
   const number = _numberOf(args, "number");
-  const takeover = _switchOf(args, "takeover");
-  if (number !== null && _isFreshHold(unit, run) && !_takesOverALease(takeover, unit, run)) {
-    refuseUnreadyAthlos(ergon, number, run.root, run.texts);
-  }
+  _refuseHoldMutualExclusion(run.texts, treeFlag, hasId, number, _switchOf(args, "ownChanges"));
   const holder = _holderOf(args, run);
+  if (treeFlag) {
+    return _cmdHoldTree(run, holder, args);
+  }
+  return _cmdHoldUnit(args, run, holder);
+}
+
+/**
+ * Refuse mutually exclusive hold flag combinations.
+ * @param {ParkData} texts
+ * @param {boolean} treeFlag
+ * @param {boolean} hasId
+ * @param {number | null} number
+ * @param {boolean} ownChanges
+ */
+function _refuseHoldMutualExclusion(texts, treeFlag, hasId, number, ownChanges) {
+  if (treeFlag && hasId) {
+    throw _error(texts, "hold_tree_with_id");
+  }
+  if (!treeFlag && !hasId) {
+    throw _error(texts, "hold_neither_id_nor_tree");
+  }
+  if (treeFlag && number !== null) {
+    throw _error(texts, "hold_number_with_tree");
+  }
+  if (ownChanges && hasId && number === null) {
+    throw _error(texts, "hold_id_needs_number");
+  }
+}
+
+/**
+ * Handle `hold --tree`: take the tree-only lease.
+ *
+ * Outside git the project root is the tree, for the caller in any subfolder of it, and the lease
+ * is taken; a linked worktree is refused — the tree lease belongs to the main checkout.
+ * @param {Run} run
+ * @param {Holder} holder
+ * @param {ParsedArgs} args
+ * @returns {number}
+ */
+function _cmdHoldTree(run, holder, args) {
+  if (_git(["rev-parse", "--git-dir"], run.cwd) !== null && !_inMainCheckout(run.cwd)) {
+    throw _error(run.texts, "tree_in_worktree");
+  }
+  const unit = _treeFolder(run.root);
+  const takeover = _switchOf(args, "takeover");
   if (takeover) {
     _printReplacedPaths(unit, holder, run);
   }
-  const lease = acquireLease(unit, holder, run.texts, run.lease, { takeover });
+  const lease = holdUnitInTree(run.root, unit, run.texts, run.lease, {
+    holder,
+    takeover,
+    ownChanges: _switchOf(args, "ownChanges"),
+  });
+  _print(`tree: ${holderLabel(lease.holder)}`);
+  return 0;
+}
+
+/**
+ * Handle `hold <id> [--number N]`: take the unit lease.
+ *
+ * An athlos hold (`--number`) goes through the tree check, after the plan refusals; an ergon hold
+ * protects the ergon's records, not a tree, and is not checked.
+ * @param {ParsedArgs} args
+ * @param {Run} run
+ * @param {Holder} holder
+ * @returns {number}
+ */
+function _cmdHoldUnit(args, run, holder) {
+  const ergon = findErgon(run.root, pyStrip(/** @type {string} */ (args.id)), run.texts);
+  const number = _numberOf(args, "number");
+  const takeover = _switchOf(args, "takeover");
+  if (number !== null) {
+    const folder = athlosFolder(ergon, number);
+    const unitForCheck = folder ?? pyPath(ergon, String(number));
+    if (_isFreshHold(unitForCheck, run) && !_takesOverALease(takeover, unitForCheck, run)) {
+      refuseUnreadyAthlos(ergon, number, run.root, run.texts);
+    }
+  }
+  const unit = _unitOf(ergon, number, run.texts);
+  if (takeover) {
+    _printReplacedPaths(unit, holder, run);
+  }
+  const lease =
+    number === null
+      ? acquireLease(unit, holder, run.texts, run.lease, { takeover })
+      : holdUnitInTree(run.root, unit, run.texts, run.lease, {
+          holder,
+          takeover,
+          ownChanges: _switchOf(args, "ownChanges"),
+        });
   _print(`${posix.basename(unit)}: ${holderLabel(lease.holder)}`);
   return 0;
 }
@@ -4672,7 +5117,24 @@ function _printReplacedPaths(unit, holder, run) {
  * @returns {number}
  */
 function _cmdRelease(args, run) {
-  const ergon = findErgon(run.root, pyStrip(args.id), run.texts);
+  if (_switchOf(args, "tree")) {
+    if (args.id !== undefined) {
+      throw _error(run.texts, "hold_tree_with_id");
+    }
+    if (_numberOf(args, "number") !== null) {
+      throw _error(run.texts, "hold_number_with_tree");
+    }
+    if (readTreeLease(run.root, run.texts) === null) {
+      throw _error(run.texts, "no_tree_holder");
+    }
+    releaseTreeLease(run.root);
+    _print("tree");
+    return 0;
+  }
+  if (args.id === undefined) {
+    throw _error(run.texts, "hold_neither_id_nor_tree");
+  }
+  const ergon = findErgon(run.root, pyStrip(args.id ?? ""), run.texts);
   const unit = _unitOf(ergon, _numberOf(args, "number"), run.texts);
   if (readLease(unit, run.texts) === null) {
     throw _error(run.texts, "no_holder", { unit: posix.basename(unit) });
@@ -4709,7 +5171,7 @@ function _cmdActive(_args, run) {
  */
 function _cmdWorktrees(args, run) {
   const rows = listWorktrees(run.root, run.texts, run.lease);
-  const target = pyStrip(args.id);
+  const target = pyStrip(args.id ?? "");
   if (target !== "") {
     return _printWorktreeVerdict(selectWorktrees(rows, target), target, run);
   }
@@ -4745,7 +5207,7 @@ function _printWorktreeVerdict(rows, target, run) {
  * @returns {number}
  */
 function _cmdClose(args, run) {
-  const ergon = findErgon(run.root, pyStrip(args.id), run.texts);
+  const ergon = findErgon(run.root, pyStrip(args.id ?? ""), run.texts);
   _refuseLiveForeignLease(ergon, _holderOf(args, run), run);
   const closed = pyPath(ergonRoot(run.root), CLOSED_DIR);
   const target = pyPath(closed, posix.basename(ergon));
@@ -4795,7 +5257,7 @@ function _refuseLiveForeignLease(ergon, holder, run) {
  * @returns {number}
  */
 function _cmdExport(args, run) {
-  const ergon = findErgon(run.root, pyStrip(args.id), run.texts);
+  const ergon = findErgon(run.root, pyStrip(args.id ?? ""), run.texts);
   const out = pyPath(/** @type {string} */ (args.values.get("out")));
   exportErgon(ergon, out, run.texts);
   _print(out);

@@ -6,10 +6,12 @@
  */
 
 import fs from "node:fs";
+import { posix } from "node:path";
 
 import { fill, read } from "../../common/jsondata.mjs";
 import { pyPath, pyStrip } from "../../common/pyvalue.mjs";
 import { embeddedTreeRoot } from "../../akmon/_tree.mjs";
+import { projectTrees } from "../park/park.mjs";
 import { TaskError } from "./task_model.mjs";
 
 /**
@@ -17,7 +19,7 @@ import { TaskError } from "./task_model.mjs";
  * @typedef {object} ContractTexts
  * @property {string[]} none_words
  * @property {string[]} contract_sections
- * @property {Record<string, {required: string[], checkpoint: boolean, numbered_steps: boolean, portable: boolean}>} modes
+ * @property {Record<string, {required: string[], checkpoint: boolean, numbered_steps: boolean, portable: boolean, scope_paths: boolean}>} modes
  * @property {Record<string, string>} sections
  * @property {string[]} source_statuses
  * @property {string[]} unportable_references
@@ -46,7 +48,10 @@ const NUMBERED = /^[0-9]+[.)]\s+\S/u;
 const ARROW = /(?:→|->)\s*[^\s`]/u;
 const CODE_SPAN = /`[^`]*`/gu;
 const REFERENCE_TOKEN = /[^\s`()[\],;]+/gu;
+const SCHEME = /^([A-Za-z][A-Za-z0-9+.-]*):\/\//u;
 const PART_SEPARATOR = " — ";
+const SCOPE_BREAKS = new Set("`'\"()[],;");
+const HOME_PREFIXES = ["~/", "$HOME/", "${HOME}/"];
 
 /** A description that breaks its contract; `problems` holds one line for each break. */
 export class ContractError extends TaskError {
@@ -320,6 +325,176 @@ function _itemsOf(present, name, texts) {
 }
 
 /**
+ * Whether a character ends a Scope word: white space as Python reads it, a backtick, a quote, a bracket, a comma
+ * or a semicolon.
+ * @param {string} char
+ * @returns {boolean}
+ */
+function _isScopeBreak(char) {
+  return SCOPE_BREAKS.has(char) || pyStrip(char) === "";
+}
+
+/**
+ * The words of one Scope line; a word that starts with a tree path continues after that path.
+ * @param {string} line
+ * @param {readonly string[]} trees
+ * @returns {string[]}
+ */
+function _scopeWords(line, trees) {
+  /** @type {string[]} */
+  const words = [];
+  let index = 0;
+  while (index < line.length) {
+    if (_isScopeBreak(line[index])) {
+      index += 1;
+      continue;
+    }
+    const tree = trees.find((candidate) => line.startsWith(candidate, index));
+    let end = index + (tree === undefined ? 0 : tree.length);
+    while (end < line.length && !_isScopeBreak(line[end])) {
+      end += 1;
+    }
+    words.push(line.slice(index, end));
+    index = end;
+  }
+  return words;
+}
+
+/**
+ * An absolute word as a path when it holds two names, or one name this machine knows; `/` is none.
+ * @param {string} word
+ * @returns {string | null}
+ */
+function _absoluteScopePath(word) {
+  const names = word.split("/").filter((part) => part !== "");
+  return names.length >= 2 || (names.length === 1 && fs.existsSync(word)) ? word : null;
+}
+
+/**
+ * The filesystem path a Scope word names, or `null`; a relative word with a `..` part is read from `root`.
+ * @param {string} word
+ * @param {string} root
+ * @param {string | null} home
+ * @returns {string | null}
+ */
+function _scopePath(word, root, home) {
+  word = word.replace(/[.:]+$/u, "");
+  if (word.startsWith("//")) {
+    return null;
+  }
+  const scheme = SCHEME.exec(word);
+  if (scheme !== null) {
+    return scheme[1] === "file" ? word.slice(scheme[1].length + 3) : null;
+  }
+  if (word.startsWith("/")) {
+    return _absoluteScopePath(word);
+  }
+  for (const prefix of HOME_PREFIXES) {
+    if (word.startsWith(prefix)) {
+      return home === null ? null : `${home}/${word.slice(prefix.length)}`;
+    }
+  }
+  if (word.split("/").includes("..")) {
+    return `${root}/${word}`;
+  }
+  return null;
+}
+
+/**
+ * `os.path.realpath` that does not throw on a path that is not there: the longest existing prefix is
+ * resolved and the rest appended, as Python's non-strict walk does.
+ * @param {string} path
+ * @returns {string}
+ */
+function _realPath(path) {
+  /** @type {string[]} */
+  const tail = [];
+  let cur = path;
+  for (;;) {
+    try {
+      return fs.realpathSync(cur) + tail.join("");
+    } catch {
+      const parent = posix.dirname(cur);
+      if (parent === cur) {
+        return posix.normalize(path);
+      }
+      const cut = cur.slice(parent.length);
+      tail.unshift(cut.startsWith("/") ? cut : `/${cut}`);
+      cur = parent;
+    }
+  }
+}
+
+/**
+ * Whether a path is `place` or lies in it — with links not followed, then with them.
+ * @param {string} path
+ * @param {string} place
+ * @returns {boolean}
+ */
+function _scopeUnder(path, place) {
+  return [posix.normalize(path), _realPath(path)].some(
+    (candidate) => candidate === place || candidate.startsWith(`${place}/`),
+  );
+}
+
+/**
+ * One problem for each Scope path outside the project's trees: as written, each once, in text order.
+ * The trees are read once, and only when Scope names a path at all.
+ * @param {readonly string[]} lines
+ * @param {string} root
+ * @param {ContractTexts} texts
+ * @returns {string[]}
+ */
+function _scopePathProblems(lines, root, texts) {
+  const home = process.env.HOME ?? null;
+  if (!lines.some((line) => _scopeWords(line, []).some((word) => _scopePath(word, root, home) !== null))) {
+    return [];
+  }
+  const trees = projectTrees(root);
+  /** @type {string[]} */
+  const problems = [];
+  /** @type {Set<string>} */
+  const seen = new Set();
+  for (const line of lines) {
+    for (const word of _scopeWords(line, trees)) {
+      const written = word.replace(/[.:]+$/u, "");
+      const path = _scopePath(word, root, home);
+      if (path === null || seen.has(written) || trees.some((tree) => _scopeUnder(path, tree))) {
+        continue;
+      }
+      seen.add(written);
+      problems.push(_problem(texts, "scope_outside", { path: written }));
+    }
+  }
+  return problems;
+}
+
+/**
+ * The Scope section's own problems: its checkpoint path and, in the mode that asks it, its paths.
+ * @param {Map<string, readonly string[]>} present
+ * @param {CheckContext} context
+ * @param {ContractTexts["modes"][string]} mode
+ * @param {ContractTexts} texts
+ * @returns {string[]}
+ */
+function _scopeProblems(present, context, mode, texts) {
+  const names = texts.sections;
+  const scope = present.get(names.scope.toLowerCase());
+  if (scope === undefined) {
+    return [];
+  }
+  /** @type {string[]} */
+  const problems = [];
+  if (mode.checkpoint && !CHECKPOINT_PATH.test(scope.join("\n"))) {
+    problems.push(_problem(texts, "scope_checkpoint"));
+  }
+  if (mode.scope_paths) {
+    problems.push(..._scopePathProblems(scope, context.root, texts));
+  }
+  return problems;
+}
+
+/**
  * @param {Map<string, readonly string[]>} present
  * @param {CheckContext} context
  * @param {ContractTexts["modes"][string]} mode
@@ -329,11 +504,7 @@ function _itemsOf(present, name, texts) {
 function _sectionProblems(present, context, mode, texts) {
   const names = texts.sections;
   /** @type {string[]} */
-  const problems = [];
-  const scope = present.get(names.scope.toLowerCase());
-  if (mode.checkpoint && scope !== undefined && !CHECKPOINT_PATH.test(scope.join("\n"))) {
-    problems.push(_problem(texts, "scope_checkpoint"));
-  }
+  const problems = _scopeProblems(present, context, mode, texts);
   /** @type {[string, (item: string) => string[]][]} */
   const checks = [
     [names.sources, (item) => _sourceProblems(item, context.root, texts)],

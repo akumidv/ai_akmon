@@ -2699,9 +2699,9 @@ test("a usage error is one line on stderr and exit 2", () => {
     [["list", "--plan", "--state", "x"], "argument --plan: expected one argument"],
     [["list", "--closed=x"], "argument --closed: ignored explicit argument 'x'"],
     [["digest", "C1", "--cap", "abc"], "argument --cap: invalid int value: 'abc'"],
-    [["hold"], "the following arguments are required: id"],
+    // hold without id or --tree is now a runtime error (exit 1), not a usage error
     [["hold", "C1", "--number", "abc"], "argument --number: invalid int value: 'abc'"],
-    [["release"], "the following arguments are required: id"],
+    // release without id or --tree is now a runtime error (exit 1), not a usage error
     [["athlos", "C1"], "the following arguments are required: --number"],
     [["athlos"], "the following arguments are required: id, --number"],
     [["active", "C1"], "unrecognized arguments: C1"],
@@ -3781,4 +3781,339 @@ test("blockCommitLines names paths, quotes them and leaves a message out as a pl
     `${BLOCK.heading}\ncd '/srv/the main'\ngit add -- 'a b'\ngit commit -m "${BLOCK.placeholder}"`,
     `${BLOCK.propose}\n${fill(BLOCK.reminder, { resume: "R.md" })}`,
   ]);
+});
+
+// --------------------------------------------------------------------------------------
+// R1: a tree has one live lease
+// --------------------------------------------------------------------------------------
+
+const TREE_PLAN = `---
+id: C1
+name: demo
+title: Demo plan
+tasks: C1
+---
+# Demo
+
+## Athlos
+
+- C1.1 · Build core · tasks C1 · paths src/a · result: core built
+- C1.3 · Extra · paths other · result: extra done
+`;
+
+/**
+ * A git project root with AGENTS.md, a dev layer, and a committed file.
+ * @returns {string}
+ */
+function treeProject() {
+  const root = tempDir("park-tree-");
+  fs.mkdirSync(path.join(root, "_aitna"), { recursive: true });
+  fs.writeFileSync(path.join(root, "AGENTS.md"), "# agents\n");
+  fs.writeFileSync(path.join(root, "_aitna", ".akmon.toml"), "");
+  git(root, ["init", "-q", "-b", "main"]);
+  git(root, ["add", "AGENTS.md", "_aitna/.akmon.toml"]);
+  gitAsTester(root, ["commit", "-q", "-m", "init"]);
+  return root;
+}
+
+/**
+ * An ergon with the tree plan (two athlos, no dependencies between them).
+ * @param {string} root
+ * @returns {string}
+ */
+function treeErgon(root) {
+  const ergon = ergonPath(root, "C1-demo");
+  fs.mkdirSync(ergon, { recursive: true });
+  fs.writeFileSync(path.join(ergon, "PLAN.md"), TREE_PLAN);
+  return ergon;
+}
+
+const S_A = ["--harness", "claude", "--session-id", "a", "--machine", "m1"];
+const S_B = ["--harness", "claude", "--session-id", "b", "--machine", "m1"];
+const S_C = ["--harness", "claude", "--session-id", "c", "--machine", "m1"];
+const S_SETUP = ["--harness", "claude", "--session-id", "setup", "--machine", "m1"];
+
+/**
+ * Create an athlos folder through the command and leave no lease on it.
+ * @param {string} root
+ * @param {number} number
+ * @param {string[]} [session]
+ */
+function folder(root, number, session = S_SETUP) {
+  assert.equal(run(["athlos", "C1", "--number", String(number), ...session, "--root", root], root).code, 0);
+  run(["release", "C1", "--number", String(number), "--root", root], root);
+}
+
+/**
+ * Write a lease of an athlos folder straight from the types.
+ * @param {string} root
+ * @param {number} number
+ * @param {Holder} holder
+ * @param {number} written
+ */
+function setLease(root, number, holder, written) {
+  const file = path.join(root, "_aitna", ".ergon", "C1-demo", String(number), "HOLDER");
+  fs.writeFileSync(file, renderLease({ holder, written }));
+}
+
+/**
+ * A live holder of the tree.
+ * @param {string} root
+ * @param {string} [worktree]
+ * @returns {Holder}
+ */
+function holderOf(root, worktree = root) {
+  return { harness: "claude", sessionId: "a", machine: "m1", worktree };
+}
+
+test("a held tree is refused", { skip: !gitAvailable() }, () => {
+  const root = treeProject();
+  treeErgon(root);
+  assert.equal(run(["athlos", "C1", "--number", "1", ...S_A, "--root", root], root).code, 0);
+  folder(root, 3);
+  const refused = run(["hold", "C1", "--number", "3", ...S_B, "--root", root], root);
+  assert.equal(refused.code, 1);
+  assert.ok(refused.stderr.includes("claude a"), refused.stderr);
+  assert.ok(refused.stderr.includes("C1-demo/1 is held by"), refused.stderr);
+  assert.ok(refused.stderr.includes("git worktree add .worktrees/C1-demo.3"), refused.stderr);
+});
+
+test("two worktrees are two trees", { skip: !gitAvailable() }, () => {
+  const root = treeProject();
+  treeErgon(root);
+  folder(root, 3);
+  const worktree = path.join(root, ".worktrees", "C1-demo.1");
+  git(root, ["worktree", "add", "-q", "-b", "_aitna/C1-demo.1", worktree]);
+  assert.equal(run(["athlos", "C1", "--number", "1", ...S_A, "--root", root], worktree).code, 0);
+  assert.equal(run(["hold", "C1", "--number", "3", ...S_B, "--root", root], root).code, 0);
+});
+
+test("unclaimed changes refuse the tree", { skip: !gitAvailable() }, () => {
+  const root = treeProject();
+  treeErgon(root);
+  folder(root, 1);
+  fs.writeFileSync(path.join(root, "dirty.txt"), "dirty");
+  const refused = run(["hold", "C1", "--number", "1", ...S_B, "--root", root], root);
+  assert.equal(refused.code, 1);
+  assert.ok(refused.stderr.includes("dirty.txt"), refused.stderr);
+  assert.ok(refused.stderr.includes("--own-changes"), refused.stderr);
+  assert.ok(refused.stderr.includes("git worktree add .worktrees/C1-demo.1"), refused.stderr);
+  assert.equal(run(["hold", "C1", "--number", "1", ...S_B, "--root", root, "--own-changes"], root).code, 0);
+});
+
+test("a tree is held alone", { skip: !gitAvailable() }, () => {
+  const root = treeProject();
+  assert.equal(run(["hold", "--tree", ...S_A, "--root", root], root).code, 0);
+  assert.ok(fs.existsSync(path.join(root, "_aitna", ".local", "tree", "HOLDER")));
+  treeErgon(root);
+  folder(root, 3, S_A); // the record is written; the tree lease blocks no athlos of a
+  const refused = run(["hold", "C1", "--number", "3", ...S_B, "--root", root], root);
+  assert.equal(refused.code, 1);
+  assert.ok(refused.stderr.includes("tree is held by claude a"), refused.stderr);
+  assert.ok(refused.stderr.includes("git worktree add .worktrees/C1-demo.3"), refused.stderr);
+});
+
+test("the same session holds two athloses", { skip: !gitAvailable() }, () => {
+  const root = treeProject();
+  treeErgon(root);
+  folder(root, 1);
+  folder(root, 3);
+  assert.equal(run(["hold", "C1", "--number", "1", ...S_A, "--root", root], root).code, 0);
+  assert.equal(run(["hold", "C1", "--number", "3", ...S_A, "--root", root], root).code, 0);
+});
+
+test("a stale lease does not hold a tree", { skip: !gitAvailable() }, () => {
+  const root = treeProject();
+  treeErgon(root);
+  folder(root, 1);
+  folder(root, 3);
+  const old = Date.now() / 1000 - 90 * 3600;
+  setLease(root, 1, holderOf(root), old);
+  assert.equal(run(["hold", "C1", "--number", "3", ...S_B, "--root", root], root).code, 0);
+  run(["release", "C1", "--number", "3", "--root", root], root);
+  setLease(root, 1, { harness: "claude", sessionId: "a", machine: "z", worktree: root }, Date.now() / 1000);
+  assert.equal(run(["hold", "C1", "--number", "3", ...S_B, "--root", root], root).code, 0);
+  run(["release", "C1", "--number", "3", "--root", root], root);
+  setLease(root, 1, { harness: "claude", sessionId: "a", machine: "m1", worktree: "" }, Date.now() / 1000);
+  assert.equal(run(["hold", "C1", "--number", "3", ...S_B, "--root", root], root).code, 0);
+});
+
+test("an anonymous lease still holds its tree", { skip: !gitAvailable() }, () => {
+  const root = treeProject();
+  treeErgon(root);
+  folder(root, 1);
+  folder(root, 3);
+  setLease(root, 1, { harness: "", sessionId: "a", machine: "m1", worktree: root }, Date.now() / 1000);
+  assert.equal(run(["hold", "C1", "--number", "3", "--machine", "m1", "--root", root], root).code, 1);
+});
+
+test("an anonymous session takes a free tree", { skip: !gitAvailable() }, () => {
+  const root = treeProject();
+  treeErgon(root);
+  folder(root, 1);
+  assert.equal(run(["hold", "C1", "--number", "1", "--machine", "m1", "--root", root], root).code, 0);
+});
+
+test("an ergon's lease is neither counted nor checked", { skip: !gitAvailable() }, () => {
+  const root = treeProject();
+  assert.equal(write(root, S_B, { ergonId: "B2", name: "beta" }).code, 0);
+  treeErgon(root);
+  folder(root, 3);
+  // B2's ergon lease names the tree but is not counted
+  assert.equal(run(["hold", "C1", "--number", "3", ...S_C, "--root", root], root).code, 0);
+  // An ergon hold is not checked: it passes over a dirty tree and over another unit's lease
+  fs.writeFileSync(path.join(root, "d.txt"), "x");
+  assert.equal(run(["hold", "B2", ...S_B, "--root", root], root).code, 0);
+  assert.equal(run(["hold", "C1", ...S_C, "--root", root], root).code, 0);
+});
+
+test("a takeover of another unit's tree is refused", { skip: !gitAvailable() }, () => {
+  const root = treeProject();
+  treeErgon(root);
+  assert.equal(run(["athlos", "C1", "--number", "1", ...S_A, "--root", root], root).code, 0);
+  assert.equal(run(["athlos", "C1", "--number", "3", ...S_C, "--root", root], root).code, 0);
+  setLease(
+    root,
+    3,
+    { harness: "claude", sessionId: "c", machine: "m1", worktree: root },
+    Date.now() / 1000 - 90 * 3600,
+  );
+  const refused = run(["hold", "C1", "--number", "3", ...S_B, "--root", root, "--takeover"], root);
+  assert.equal(refused.code, 1);
+  assert.ok(refused.stderr.includes("claude a"), refused.stderr);
+});
+
+test("a takeover skips step two when the replaced lease names the tree", { skip: !gitAvailable() }, () => {
+  const root = treeProject();
+  treeErgon(root);
+  assert.equal(run(["athlos", "C1", "--number", "3", ...S_C, "--root", root], root).code, 0);
+  fs.writeFileSync(path.join(root, "d"), "x");
+  assert.equal(run(["hold", "C1", "--number", "3", ...S_B, "--root", root, "--takeover"], root).code, 0);
+});
+
+test("a takeover does not skip when the replaced lease names another tree", { skip: !gitAvailable() }, () => {
+  const root = treeProject();
+  treeErgon(root);
+  const worktree = path.join(root, ".worktrees", "C1-demo.1");
+  git(root, ["worktree", "add", "-q", "-b", "_aitna/C1-demo.1", worktree]);
+  assert.equal(run(["athlos", "C1", "--number", "3", ...S_C, "--root", root], worktree).code, 0);
+  fs.writeFileSync(path.join(root, "d"), "x");
+  assert.equal(run(["hold", "C1", "--number", "3", ...S_B, "--root", root, "--takeover"], root).code, 1);
+});
+
+test("records under .ergon and .local are not changes", { skip: !gitAvailable() }, () => {
+  const root = treeProject();
+  treeErgon(root);
+  fs.mkdirSync(path.join(root, "_aitna", ".local"));
+  fs.writeFileSync(path.join(root, "_aitna", ".local", "x"), "x");
+  folder(root, 3);
+  assert.equal(run(["hold", "C1", "--number", "3", ...S_B, "--root", root], root).code, 0);
+});
+
+test("each refused flag mixture", { skip: !gitAvailable() }, () => {
+  const root = treeProject();
+  treeErgon(root);
+  for (const [argv, flags] of [
+    [["hold", "C1", "--tree"], S_A],
+    [["hold"], S_A],
+    [["hold", "--tree", "--number", "1"], S_A],
+    [["hold", "C1", "--own-changes"], S_A],
+    [["release"], []],
+    [["release", "C1", "--tree"], []],
+    [["hold", ""], S_A],
+    [["release", "--tree", "--number", "1"], []],
+  ]) {
+    assert.equal(run([...argv, ...flags, "--root", root], root).code, 1, argv.join(" "));
+  }
+});
+
+test("release --tree takes, renews and refuses", { skip: !gitAvailable() }, () => {
+  const root = treeProject();
+  assert.equal(run(["hold", "--tree", ...S_A, "--root", root], root).code, 0);
+  assert.equal(run(["hold", "--tree", ...S_A, "--root", root], root).code, 0); // a renewal
+  assert.equal(run(["hold", "--tree", ...S_B, "--root", root], root).code, 1); // another session
+  treeErgon(root);
+  assert.equal(run(["athlos", "C1", "--number", "1", ...S_B, "--root", root], root).code, 0);
+  assert.equal(run(["hold", "C1", "--number", "1", ...S_B, "--root", root], root).code, 1);
+  assert.equal(run(["release", "--tree", "--root", root], root).code, 0);
+  assert.equal(run(["release", "--tree", "--root", root], root).code, 1);
+  assert.equal(run(["hold", "C1", "--number", "1", ...S_B, "--root", root], root).code, 0);
+});
+
+test("athlos writes the record without a lease when the tree is not free", { skip: !gitAvailable() }, () => {
+  const root = treeProject();
+  treeErgon(root);
+  assert.equal(run(["hold", "--tree", ...S_A, "--root", root], root).code, 0);
+  const wrote = run(["athlos", "C1", "--number", "3", "--step", "one", ...S_B, "--root", root], root);
+  assert.equal(wrote.code, 0);
+  assert.ok(wrote.stderr.includes("C1-demo/3: the tree is not free, no lease taken"), wrote.stderr);
+  assert.ok(!fs.existsSync(path.join(root, "_aitna", ".ergon", "C1-demo", "3", "HOLDER")));
+});
+
+test("athlos refuses a foreign lease of the unit first", { skip: !gitAvailable() }, () => {
+  const root = treeProject();
+  treeErgon(root);
+  const worktree = path.join(root, ".worktrees", "C1-demo.1");
+  git(root, ["worktree", "add", "-q", "-b", "_aitna/C1-demo.1", worktree]);
+  assert.equal(run(["athlos", "C1", "--number", "3", ...S_C, "--root", root], worktree).code, 0);
+  assert.equal(run(["hold", "--tree", ...S_A, "--root", root], root).code, 0);
+  const refused = run(["athlos", "C1", "--number", "3", "--step", "x", ...S_B, "--root", root], root);
+  assert.equal(refused.code, 1);
+  assert.ok(refused.stderr.includes("claude c"), refused.stderr);
+});
+
+test("a done athlos releases the lease it already holds", { skip: !gitAvailable() }, () => {
+  const root = treeProject();
+  treeErgon(root);
+  assert.equal(run(["athlos", "C1", "--number", "1", ...S_A, "--root", root], root).code, 0);
+  const worktree = path.join(root, ".worktrees", "C1-demo.1");
+  git(root, ["worktree", "add", "-q", "-b", "_aitna/C1-demo.1", worktree]);
+  assert.equal(run(["athlos", "C1", "--number", "3", ...S_B, "--root", root], worktree).code, 0);
+  const done = run(["athlos", "C1", "--number", "3", "--done", ...S_B, "--root", root], root);
+  assert.equal(done.code, 0);
+  assert.ok(!fs.existsSync(path.join(root, "_aitna", ".ergon", "C1-demo", "3", "HOLDER")));
+});
+
+test("a broken lease file stops the hold", { skip: !gitAvailable() }, () => {
+  const root = treeProject();
+  treeErgon(root);
+  folder(root, 3);
+  assert.equal(run(["athlos", "C1", "--number", "1", ...S_C, "--root", root], root).code, 0);
+  const holder = path.join(root, "_aitna", ".ergon", "C1-demo", "1", "HOLDER");
+  fs.unlinkSync(holder);
+  fs.mkdirSync(holder);
+  const refused = run(["hold", "C1", "--number", "3", ...S_B, "--root", root], root);
+  assert.equal(refused.code, 1);
+  assert.ok(refused.stderr.includes("1/HOLDER"), refused.stderr);
+  fs.rmdirSync(holder);
+  fs.writeFileSync(holder, Buffer.from("---\nharness: \xff\n---\n", "binary"));
+  const refused2 = run(["hold", "C1", "--number", "3", ...S_B, "--root", root], root);
+  assert.equal(refused2.code, 1);
+  assert.ok(refused2.stderr.includes("1/HOLDER"), refused2.stderr);
+});
+
+test("a lease taken in a subfolder names its tree", { skip: !gitAvailable() }, () => {
+  const root = treeProject();
+  treeErgon(root);
+  assert.equal(run(["athlos", "C1", "--number", "1", ...S_A, "--root", root], root).code, 0);
+  folder(root, 3);
+  const src = path.join(root, "src");
+  fs.mkdirSync(src);
+  setLease(root, 1, holderOf(root, src), Date.now() / 1000);
+  assert.equal(run(["hold", "C1", "--number", "3", ...S_B, "--root", root], root).code, 1);
+});
+
+test("hold --tree outside git", () => {
+  const root = tempDir("park-plain-");
+  fs.mkdirSync(path.join(root, "_aitna"), { recursive: true });
+  fs.writeFileSync(path.join(root, "AGENTS.md"), "# agents\n");
+  fs.writeFileSync(path.join(root, "_aitna", ".akmon.toml"), "");
+  treeErgon(root);
+  assert.equal(run(["hold", "--tree", ...S_A, "--root", root], root).code, 0);
+  folder(root, 3, S_A);
+  const src = path.join(root, "src");
+  fs.mkdirSync(src);
+  const refused = run(["hold", "C1", "--number", "3", ...S_B, "--root", root], src);
+  assert.equal(refused.code, 1);
+  assert.ok(refused.stderr.includes("claude a"), refused.stderr);
 });

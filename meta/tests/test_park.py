@@ -3497,3 +3497,344 @@ def test_an_empty_owned_paths_key_in_an_athlos_file_is_read_silently_and_not_wri
     assert doc.header.owned_paths == ()
     assert capsys.readouterr().err == ""
     assert "owned_paths" not in park.render_athlos_doc(doc, TEXTS)
+
+
+# --------------------------------------------------------------------------------------
+# R1: a tree has one live lease
+# --------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def tree_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A git project root with AGENTS.md, a dev layer, and a committed file."""
+    root = tmp_path / "tree-project"
+    root.mkdir()
+    (root / "AGENTS.md").write_text("# agents\n", encoding="utf-8")
+    (root / "_aitna").mkdir()
+    (root / "_aitna" / ".akmon.toml").write_text("", encoding="utf-8")
+    _git(root, "init", "-b", "main")
+    _git(root, "add", "AGENTS.md", "_aitna/.akmon.toml")
+    _git(root, "commit", "-m", "init")
+    monkeypatch.chdir(root)
+    return root
+
+
+@pytest.fixture
+def tree_with_worktrees(tree_project: Path) -> tuple[Path, Path]:
+    """The tree project with one linked worktree ``.worktrees/C186-holders-units.1``."""
+    worktree = tree_project / ".worktrees" / f"{ERGON_NAME}.1"
+    _git(tree_project, "worktree", "add", "-b", "_aitna/C186-holders-units.1", str(worktree))
+    return tree_project, worktree.resolve()
+
+
+def _folder(tree_project: Path, number: int, session: str = "setup") -> None:
+    """Create an athlos folder through the command and leave no lease on it."""
+    _athlos(tree_project, number, session=session)
+    _run(tree_project, "release", ERGON_ID, "--number", str(number))
+
+
+def _set_lease(tree_project: Path, number: int, holder: park.Holder, written: float) -> None:
+    """Write a lease of an athlos folder straight from the types."""
+    folder = tree_project / "_aitna" / ".ergon" / ERGON_NAME / str(number)
+    (folder / "HOLDER").write_text(park.render_lease(park.Lease(holder, written)), encoding="utf-8")
+
+
+def _lease_of(tree_project: Path) -> park.Holder:
+    return park.Holder("claude", "a", LAPTOP, str(tree_project))
+
+
+def test_a_held_tree_is_refused(tree_project: Path, capsys):
+    """R1.1: session A holds athlos 1 in the main checkout; session B takes athlos 3 there → refused."""
+    _plan_ergon(tree_project)
+    assert _run(tree_project, "athlos", ERGON_ID, "--number", "1", *_session("a")) == 0
+    _folder(tree_project, 3)
+    capsys.readouterr()
+    assert _run(tree_project, "hold", ERGON_ID, "--number", "3", *_session("b")) == 1
+    err = capsys.readouterr().err
+    assert "claude a" in err  # names the holder
+    assert "C186-holders-units/1 is held by" in err  # names the unit that is held
+    assert "git worktree add .worktrees/C186-holders-units.3" in err  # the worktree to make
+
+
+def test_two_worktrees_two_writers(tree_with_worktrees: tuple[Path, Path], capsys, monkeypatch: pytest.MonkeyPatch):
+    """R1.2: A holds athlos 1 in one worktree; B takes athlos 3 in the main checkout → taken."""
+    tree_project, worktree = tree_with_worktrees
+    _plan_ergon(tree_project)
+    _folder(tree_project, 3)
+    monkeypatch.chdir(worktree)
+    assert _run(tree_project, "athlos", ERGON_ID, "--number", "1", *_session("a")) == 0
+    monkeypatch.chdir(tree_project)
+    capsys.readouterr()
+    assert _run(tree_project, "hold", ERGON_ID, "--number", "3", *_session("b")) == 0
+
+
+def test_unclaimed_changes_refuse_the_tree(tree_project: Path, capsys):
+    """R1.3: main checkout with an uncommitted change and no lease → refused; with --own-changes → taken."""
+    _plan_ergon(tree_project)
+    _folder(tree_project, 1)
+    (tree_project / "dirty.txt").write_text("dirty", encoding="utf-8")
+    assert _run(tree_project, "hold", ERGON_ID, "--number", "1", *_session("a")) == 1
+    err = capsys.readouterr().err
+    assert "dirty.txt" in err  # names the path
+    assert "--own-changes" in err  # names the flag
+    assert "git worktree add .worktrees/C186-holders-units.1" in err  # the worktree to make
+    assert _run(tree_project, "hold", ERGON_ID, "--number", "1", *_session("a"), "--own-changes") == 0
+
+
+def test_a_tree_is_held_alone(tree_project: Path, capsys):
+    """R1.4: ``park hold --tree`` runs with no ergon; the tree lease then blocks an athlos hold (R1.1)."""
+    assert _run(tree_project, "hold", "--tree", *_session("a")) == 0
+    assert (tree_project / "_aitna" / ".local" / "tree" / "HOLDER").is_file()
+    _plan_ergon(tree_project)
+    _folder(tree_project, 3, session="a")  # the record is written; the tree lease blocks no athlos of a
+    capsys.readouterr()
+    assert _run(tree_project, "hold", ERGON_ID, "--number", "3", *_session("b")) == 1
+    err = capsys.readouterr().err
+    assert "tree is held by claude a" in err
+    assert "git worktree add .worktrees/C186-holders-units.3" in err
+
+
+def test_the_same_session_holds_two_athloses(tree_project: Path, capsys):
+    """One session's own leases do not stand in the way of its other athloses."""
+    _plan_ergon(tree_project)
+    _folder(tree_project, 1)
+    _folder(tree_project, 3)
+    capsys.readouterr()
+    assert _run(tree_project, "hold", ERGON_ID, "--number", "1", *_session("a")) == 0
+    assert _run(tree_project, "hold", ERGON_ID, "--number", "3", *_session("a")) == 0
+
+
+def test_a_stale_lease_does_not_hold_a_tree(tree_project: Path, capsys):
+    """A stale lease, another machine's, or one with no worktree names no tree."""
+    _plan_ergon(tree_project)
+    _folder(tree_project, 1)
+    _folder(tree_project, 3)
+    capsys.readouterr()
+    _set_lease(tree_project, 1, _lease_of(tree_project), time.time() - 90 * 3600)
+    assert _run(tree_project, "hold", ERGON_ID, "--number", "3", *_session("b")) == 0
+    _run(tree_project, "release", ERGON_ID, "--number", "3")
+    _set_lease(tree_project, 1, park.Holder("claude", "a", "z", str(tree_project)), time.time())
+    assert _run(tree_project, "hold", ERGON_ID, "--number", "3", *_session("c")) == 0
+    _run(tree_project, "release", ERGON_ID, "--number", "3")
+    _set_lease(tree_project, 1, park.Holder("claude", "a", LAPTOP, ""), time.time())
+    assert _run(tree_project, "hold", ERGON_ID, "--number", "3", *_session("d")) == 0
+
+
+def test_an_anonymous_lease_still_holds_its_tree(tree_project: Path, capsys):
+    """A lease with no harness counts: an empty field is not an absent lease."""
+    _plan_ergon(tree_project)
+    _folder(tree_project, 1)
+    _folder(tree_project, 3)
+    capsys.readouterr()
+    _set_lease(tree_project, 1, park.Holder("", "a", LAPTOP, str(tree_project)), time.time())
+    assert _run(tree_project, "hold", ERGON_ID, "--number", "3", "--machine", LAPTOP) == 1
+
+
+def test_an_anonymous_session_takes_a_free_tree(tree_project: Path):
+    """An anonymous holder is not the same as itself, and its own new lease is still not another writer."""
+    _plan_ergon(tree_project)
+    _folder(tree_project, 1)
+    assert _run(tree_project, "hold", ERGON_ID, "--number", "1", "--machine", LAPTOP) == 0
+
+
+def test_a_lost_race_puts_the_lease_back(tree_project: Path, monkeypatch: pytest.MonkeyPatch):
+    """A lease that appears, or cannot be read, between the check and the second reading: the own one goes back."""
+    _plan_ergon(tree_project)
+    _folder(tree_project, 1)
+    _folder(tree_project, 3)
+    ergon = tree_project / "_aitna" / ".ergon" / ERGON_NAME
+    mine, other = ergon / "1", ergon / "3"
+    take = park.acquire_lease
+    for text in (park.render_lease(park.Lease(park.Holder("claude", "b", LAPTOP, str(tree_project)), time.time())), ""):
+
+        def racing(*args, late: str = text, **kwargs):
+            lease = take(*args, **kwargs)
+            (other / "HOLDER").write_text(late, encoding="utf-8")
+            return lease
+
+        monkeypatch.setattr(park, "acquire_lease", racing)
+        assert _run(tree_project, "hold", ERGON_ID, "--number", "1", *_session("a")) == 1
+        assert not (mine / "HOLDER").exists()
+        (other / "HOLDER").unlink()
+
+
+def test_an_ergons_lease_is_neither_counted_nor_checked(tree_project: Path, capsys):
+    """The lease of an ergon protects the ergon's records, not a tree."""
+    assert _write(tree_project, *_session("b"), ergon_id="B2", name="beta") == 0
+    _plan_ergon(tree_project)
+    _folder(tree_project, 3)
+    capsys.readouterr()
+    # B2's ergon lease names the tree but is not counted
+    assert _run(tree_project, "hold", ERGON_ID, "--number", "3", *_session("c")) == 0
+    # An ergon hold is not checked: it passes over a dirty tree and over another unit's lease
+    (tree_project / "d.txt").write_text("x", encoding="utf-8")
+    assert _run(tree_project, "hold", "B2", *_session("b")) == 0
+    assert _run(tree_project, "hold", ERGON_ID, *_session("c")) == 0
+
+
+def test_a_takeover_of_another_units_tree_is_refused(tree_project: Path, capsys):
+    """A takeover replaces its own unit's lease only: another unit's live lease still refuses."""
+    _plan_ergon(tree_project)
+    assert _run(tree_project, "athlos", ERGON_ID, "--number", "1", *_session("a")) == 0
+    assert _run(tree_project, "athlos", ERGON_ID, "--number", "2", *_session("c")) == 0
+    _set_lease(tree_project, 2, park.Holder("claude", "c", LAPTOP, str(tree_project)), time.time() - 90 * 3600)
+    capsys.readouterr()
+    assert _run(tree_project, "hold", ERGON_ID, "--number", "2", *_session("b"), "--takeover") == 1
+    err = capsys.readouterr().err
+    assert "claude a" in err
+
+
+def test_a_takeover_skips_step_two_when_the_replaced_lease_names_the_tree(tree_project: Path, capsys):
+    """The takeover of a lease that names this tree skips the check of unclaimed changes."""
+    _plan_ergon(tree_project)
+    assert _run(tree_project, "athlos", ERGON_ID, "--number", "2", *_session("c")) == 0
+    (tree_project / "d").write_text("x", encoding="utf-8")
+    capsys.readouterr()
+    assert _run(tree_project, "hold", ERGON_ID, "--number", "2", *_session("b"), "--takeover") == 0
+
+
+def test_a_takeover_does_not_skip_when_the_replaced_lease_names_another_tree(
+    tree_project: Path, capsys, monkeypatch: pytest.MonkeyPatch
+):
+    """A takeover whose replaced lease names another tree is still asked about this tree's changes."""
+    _plan_ergon(tree_project)
+    worktree = tree_project / ".worktrees" / f"{ERGON_NAME}.1"
+    _git(tree_project, "worktree", "add", "-b", f"_aitna/{ERGON_NAME}.1", str(worktree))
+    monkeypatch.chdir(worktree)
+    assert _run(tree_project, "athlos", ERGON_ID, "--number", "2", *_session("c")) == 0
+    monkeypatch.chdir(tree_project)
+    (tree_project / "d").write_text("x", encoding="utf-8")
+    capsys.readouterr()
+    assert _run(tree_project, "hold", ERGON_ID, "--number", "2", *_session("b"), "--takeover") == 1
+
+
+def test_records_under_ergon_and_local_are_not_changes(tree_project: Path, capsys):
+    """Paths under ``.ergon/`` and ``.local/`` are records, not changes of the tree."""
+    _plan_ergon(tree_project)
+    (tree_project / "_aitna" / ".local").mkdir()
+    (tree_project / "_aitna" / ".local" / "x").write_text("x", encoding="utf-8")
+    _folder(tree_project, 3)
+    capsys.readouterr()
+    assert _run(tree_project, "hold", ERGON_ID, "--number", "3", *_session("b")) == 0
+
+
+def test_each_refused_flag_mixture(tree_project: Path):
+    """Every mixture of --tree, an id, --number and --own-changes is refused with one line."""
+    _plan_ergon(tree_project)
+    for argv, flags in (
+        (["hold", ERGON_ID, "--tree"], _session("a")),
+        (["hold"], _session("a")),
+        (["hold", "--tree", "--number", "1"], _session("a")),
+        (["hold", ERGON_ID, "--own-changes"], _session("a")),
+        (["release"], ()),
+        (["release", ERGON_ID, "--tree"], ()),
+        (["hold", ""], _session("a")),
+        (["release", "--tree", "--number", "1"], ()),
+    ):
+        assert _run(tree_project, *argv, *flags) == 1, argv
+
+
+def test_release_tree_takes_renews_and_refuses(tree_project: Path, capsys):
+    """``release --tree`` releases the tree lease; a second release finds no holder."""
+    assert _run(tree_project, "hold", "--tree", *_session("a")) == 0
+    assert _run(tree_project, "hold", "--tree", *_session("a")) == 0  # a renewal
+    assert _run(tree_project, "hold", "--tree", *_session("b")) == 1  # another session
+    _plan_ergon(tree_project)
+    assert _athlos(tree_project, 1, session="b") == 0  # the record is written, the tree lease blocks the athlos
+    assert _run(tree_project, "hold", ERGON_ID, "--number", "1", *_session("b")) == 1
+    assert _run(tree_project, "release", "--tree") == 0
+    assert _run(tree_project, "release", "--tree") == 1
+    assert _run(tree_project, "hold", ERGON_ID, "--number", "1", *_session("b")) == 0
+
+
+def test_athlos_writes_the_record_without_a_lease_when_the_tree_is_not_free(tree_project: Path, capsys):
+    """The athlos record is written when the tree is not free; one line on stderr names the unit."""
+    _plan_ergon(tree_project)
+    assert _run(tree_project, "hold", "--tree", *_session("a")) == 0
+    capsys.readouterr()
+    assert _athlos(tree_project, 2, "--step", "one", session="b") == 0
+    err = capsys.readouterr().err
+    assert "C186-holders-units/2: the tree is not free, no lease taken" in err
+    assert not (tree_project / "_aitna" / ".ergon" / ERGON_NAME / "2" / "HOLDER").exists()
+
+
+def test_athlos_refuses_a_foreign_lease_of_the_unit_first(tree_project: Path, capsys, monkeypatch: pytest.MonkeyPatch):
+    """The refusal of a foreign lease of the unit itself comes first, always."""
+    _plan_ergon(tree_project)
+    worktree = tree_project / ".worktrees" / f"{ERGON_NAME}.1"
+    _git(tree_project, "worktree", "add", "-b", f"_aitna/{ERGON_NAME}.1", str(worktree))
+    monkeypatch.chdir(worktree)
+    assert _run(tree_project, "athlos", ERGON_ID, "--number", "2", *_session("c")) == 0  # c's lease names the worktree
+    monkeypatch.chdir(tree_project)
+    assert _run(tree_project, "hold", "--tree", *_session("a")) == 0  # a holds the main tree
+    capsys.readouterr()
+    assert _athlos(tree_project, 2, "--step", "x", session="b") == 1
+    assert "claude c" in capsys.readouterr().err
+
+
+def test_a_done_athlos_releases_the_lease_it_already_holds(tree_project: Path, capsys, monkeypatch: pytest.MonkeyPatch):
+    """A done athlos holds nothing: --done releases the caller's lease even in a tree not free."""
+    _plan_ergon(tree_project)
+    assert _run(tree_project, "athlos", ERGON_ID, "--number", "1", *_session("a")) == 0  # a holds the tree
+    worktree = tree_project / ".worktrees" / f"{ERGON_NAME}.1"
+    _git(tree_project, "worktree", "add", "-b", f"_aitna/{ERGON_NAME}.1", str(worktree))
+    monkeypatch.chdir(worktree)
+    assert _run(tree_project, "athlos", ERGON_ID, "--number", "2", *_session("b")) == 0  # b's lease names the worktree
+    monkeypatch.chdir(tree_project)
+    capsys.readouterr()
+    assert _athlos(tree_project, 2, "--done", session="b") == 0
+    assert not (tree_project / "_aitna" / ".ergon" / ERGON_NAME / "2" / "HOLDER").exists()
+
+
+def test_a_broken_lease_file_stops_the_hold(tree_project: Path, capsys):
+    """A lease file that is a folder, or not UTF-8, stops the hold with one line that names it."""
+    _plan_ergon(tree_project)
+    _folder(tree_project, 3)
+    assert _run(tree_project, "athlos", ERGON_ID, "--number", "2", *_session("c")) == 0
+    capsys.readouterr()
+    holder = tree_project / "_aitna" / ".ergon" / ERGON_NAME / "2" / "HOLDER"
+    holder.unlink()
+    holder.mkdir()
+    assert _run(tree_project, "hold", ERGON_ID, "--number", "3", *_session("b")) == 1
+    assert "2/HOLDER" in capsys.readouterr().err
+    holder.rmdir()
+    holder.write_bytes(b"---\nharness: \xff\n---\n")
+    assert _run(tree_project, "hold", ERGON_ID, "--number", "3", *_session("b")) == 1
+    assert "2/HOLDER" in capsys.readouterr().err
+
+
+def test_a_lease_taken_in_a_subfolder_names_its_tree(tree_project: Path, capsys):
+    """The worktree field goes through the same function that finds the tree: a subfolder names the tree."""
+    _plan_ergon(tree_project)
+    assert _run(tree_project, "athlos", ERGON_ID, "--number", "1", *_session("a")) == 0
+    _folder(tree_project, 3)
+    capsys.readouterr()
+    src = tree_project / "src"
+    src.mkdir()
+    _set_lease(tree_project, 1, park.Holder("claude", "a", LAPTOP, str(src)), time.time())
+    assert _run(tree_project, "hold", ERGON_ID, "--number", "3", *_session("b")) == 1
+
+
+@pytest.fixture
+def plain_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A project root outside git."""
+    root = tmp_path / "plain"
+    root.mkdir()
+    (root / "AGENTS.md").write_text("# agents\n", encoding="utf-8")
+    (root / "_aitna").mkdir()
+    (root / "_aitna" / ".akmon.toml").write_text("", encoding="utf-8")
+    monkeypatch.chdir(root)
+    return root
+
+
+def test_hold_tree_outside_git(plain_project: Path, capsys, monkeypatch: pytest.MonkeyPatch):
+    """Outside git the project root is the tree, for the caller in any subfolder of it."""
+    _plan_ergon(plain_project)
+    assert _run(plain_project, "hold", "--tree", *_session("a")) == 0
+    _folder(plain_project, 3, session="a")
+    capsys.readouterr()
+    src = plain_project / "src"
+    src.mkdir()
+    monkeypatch.chdir(src)
+    assert _run(plain_project, "hold", ERGON_ID, "--number", "3", *_session("b")) == 1
+    assert "claude a" in capsys.readouterr().err

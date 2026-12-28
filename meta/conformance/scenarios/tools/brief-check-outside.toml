@@ -1,0 +1,22 @@
+# A brief whose Scope names three paths outside the project — a home folder, the system's temporary
+# folder and a sibling folder — is refused together, each naming the path and `.tmp/` (places-of-work R3.1).
+id = "tools/brief-check-outside"
+ecosystem = "shared"
+kind = "tool"
+covers = ["tool:park/brief"]
+
+[fixture]
+attach = "none"
+
+[fixture.files]
+"_aitna/.akmon.toml" = ""
+"job/BRIEF.md" = "# Brief\n\n## Goal\n\nRead one file.\n\n## Sources\n\nnone\n\n## Scope\n\nCheckpoint: meta/.ergon/A1-x/sessions/s1.md\n\n- `~/.tmp/x`\n- /tmp/x\n- `../sibling/x`\n\n## Out of scope\n\nEverything else.\n\n## Working shape\n\none pass\n\n## Decided\n\nnone\n\n## Open\n\nnone\n\n## Do\n\n1. Read it.\n\n## Done when\n\n- R1.1\n\n## Report\n\nAs the report contract.\n"
+
+[run]
+tool = "park/brief"
+argv = ["check-brief", "job/BRIEF.md"]
+
+[expected]
+exit = 1
+stderr = "error: job/BRIEF.md: Scope names ~/.tmp/x, which is outside the project's trees → scratch goes to .tmp/<task>/ of the tree the work is given; a path only mentioned belongs in Out of scope\nerror: job/BRIEF.md: Scope names /tmp/x, which is outside the project's trees → scratch goes to .tmp/<task>/ of the tree the work is given; a path only mentioned belongs in Out of scope\nerror: job/BRIEF.md: Scope names ../sibling/x, which is outside the project's trees → scratch goes to .tmp/<task>/ of the tree the work is given; a path only mentioned belongs in Out of scope\n"
+stdout = ""

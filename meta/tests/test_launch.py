@@ -233,6 +233,19 @@ def test_write_launch_refused_outside_worktree(tmp_path: Path, capsys: pytest.Ca
         launch.check_write_launch(registry, "fake", root, launch.lease_context(time.time()))
 
 
+def test_headless_write_still_needs_a_worktree(tmp_path: Path):
+    """R2.3: the sender holds the main checkout, and a headless launch that writes is refused as before."""
+    root = _main_checkout(tmp_path)
+    folder = root / "_aitna" / ".ergon" / ERGON / "1"
+    holder = launch.park.Holder("claude", "s1", launch.park._machine_label(), str(root))
+    launch.park.acquire_lease(folder, holder, launch.park._texts(), launch.lease_context(time.time()))
+    _declare_carrier(root, argv=["true"], write_fence=["true"])
+    registry = routing.load_registry(_AKMON, root)
+    request = launch.CallRequest("call-0123456789", "implement", routing.LaunchTarget("fake", None, None), "do it")
+    with pytest.raises(routing.LaunchModeError, match="only in a job worktree"):
+        launch.call(dataclasses.replace(request, mode=routing.WRITE_MODE), registry, {}, _site(root))
+
+
 def test_write_launch_needs_the_lease_of_its_athlos(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
     root = _main_checkout(tmp_path)
     worktree = _job_worktree(root, lease=False)

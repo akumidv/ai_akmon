@@ -45,6 +45,11 @@ they bump the pin. Convention ([ADR 0001](https://github.com/akumidv/ai_akmon/bl
   each step is reported `pass`, `fail` (the command and the tail of its output under it), `missing`, `open` or
   `not run` (a `twin`, `conf` or `live` reference, with the reason; a free-text step). Exit 1 when a checked step
   fails or misses its test, 2 when the record names no runner or one that cannot be read. Both CLIs answer alike.
+- **A tree has one writer: `park hold` takes the tree with the athlos (C257, [ADR-0029/D13](https://github.com/akumidv/ai_akmon/blob/main/docs/adr/0029-ergon-athlos-step-one-method-of-work.md)).**
+  `akmon tool park/park hold --tree` (both CLIs) takes the main checkout for work with no athlos, one lease file
+  `<dev root>/.local/tree/HOLDER`; `release --tree` drops it. `--own-changes` says that the uncommitted changes in
+  the tree are the session's own. Check: `akmon tool park/park hold --tree`, then `release --tree`; your ignore list
+  already covers `.local`.
 - **A brief can be handed to another live session (A85.3, [ADR-0034/D22](https://github.com/akumidv/ai_akmon/blob/main/docs/adr/0034-work-orchestration.md)).**
   `akmon tool model_routing/route` (both CLIs) sends one line naming the brief to a peer the developer enrolled
   (`enroll`, or `open`, which starts the session first) and takes its answer as a report file: `send`, `status`,
@@ -300,6 +305,16 @@ they bump the pin. Convention ([ADR 0001](https://github.com/akumidv/ai_akmon/bl
   `akmon tool model_routing/second_opinion --question <file> --dry-run`.
 
 ### Changed
+- **`park hold` refuses a tree that is not free, `route send --writes` accepts any tree the sender holds, and a brief
+  names no path outside the project (C257, [ADR-0029/D13](https://github.com/akumidv/ai_akmon/blob/main/docs/adr/0029-ergon-athlos-step-one-method-of-work.md)).**
+  `park hold <id> --number <n>` is refused when another live lease names the same tree, and in a main checkout with
+  uncommitted changes that nobody claims; the refusal names the holder or the paths, and the worktree to make.
+  `route send --writes` asked for a job worktree; it now takes the main checkout too, and refuses a tree the sender
+  holds no lease of. It needs a named sender: `--session-provider` and `--session-id`, or the harness's own
+  variables. `park/brief check-brief`, `task check --mode brief` and so `route send` refuse a Scope that names a path
+  outside the project and its worktrees (`~/…`, `/tmp/…`, a folder beside the project). Check: move such a path to
+  `.tmp/<task>/` of the tree, or to Out of scope when it is only mentioned; take the lease before a send that writes.
+  The guardrail and the rules of the head and of a delegate state the same.
 - **Short rules from akmon's own practice.** The owner's session shows the whole text it asks to accept, and
   puts a linked design as one proposal (`rules/collaboration.md`); a delegate ends its background work before it
   reports, and reports a refused command instead of rebuilding it (`rules/unattended.md`); a review finding

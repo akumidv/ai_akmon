@@ -27,6 +27,10 @@ learning run finds in delegate or autonomous sessions is proposed here.
 
 - **The brief is the go-ahead** the [guardrail](../guardrails/_common.md#analysis-before-mutation)
   requires: write what it asks for, within its scope, and nothing it only asks you to analyze.
+- **Write in the tree the brief names, scratch in its `.tmp/<task>/`** ([ADR 0029/D13](../docs/adr/0029-ergon-athlos-step-one-method-of-work.md#d13--work-stays-inside-the-project-and-a-tree-has-one-writer)).
+  A path you need outside the project is named in the report, not tried: a harness's question about it
+  stops the run with nobody to answer. A tree that holds somebody else's uncommitted changes, or another
+  writer, is not yours to write in: report it.
 - **A consequential choice — math, data shape, architecture — is not yours to make.** A delegate
   reports it as options for the head; an autonomous run records it for the owner (below).
 

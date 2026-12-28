@@ -592,11 +592,52 @@ def _check_brief(path: Path, root: Path, context: Context) -> None:
 
 
 def _check_writes(worktree: str, context: Context) -> None:
-    root = Path(worktree) if worktree else context.root
+    """The tree of an assignment that writes, and the sender that holds it (R2, places of work)."""
+    tree = _write_tree(worktree, context)
+    if not context.sender or not context.session_id:
+        raise RouteRefusedError(context.text("write_no_sender"))
+    _write_hold(tree, context)
+
+
+def _write_tree(worktree: str, context: Context) -> Path:
+    """The tree the assignment writes in: its worktree field, else the root the command was given."""
+    folder = Path(worktree) if worktree else context.root
+    if not folder.is_dir():
+        raise RouteRefusedError(context.text("write_no_folder", path=folder))
+    tree = park.tree_of(folder, context.root)
+    if tree not in park.project_trees(context.root):
+        raise RouteRefusedError(context.text("write_not_a_tree", path=tree))
+    return tree
+
+
+def _write_hold(tree: Path, context: Context) -> None:
+    """Refuse the write when the tree is held by another live lease, or by no lease at all."""
+    clock = launch.lease_context(context.clock())
+    judged = park.TreeContext(context.root, park._texts(), clock)
+    holder = park.Holder(context.sender, context.session_id, clock.machine, str(tree))
     try:
-        launch.job_worktree(root, launch.lease_context(context.clock()))
-    except routing.LaunchModeError as exc:
-        raise RouteRefusedError(context.text("no_worktree", reason=exc)) from exc
+        holdings = park.tree_holdings(tree, judged)
+    except park.ParkError as exc:
+        raise RouteRefusedError(context.text("write_bad_lease", reason=exc)) from exc
+    others = [pair for pair in holdings if not pair[1].holder.same_as(holder)]
+    if others:
+        unit, lease = others[0]
+        raise RouteRefusedError(
+            context.text("write_tree_held", tree=tree, unit=park.unit_name(unit), holder=lease.holder.label())
+        )
+    if not any(pair[1].holder.same_as(holder) for pair in holdings):
+        key, values = _write_take(tree, context.root)
+        raise RouteRefusedError(context.text(key, tree=tree, **values))
+
+
+def _write_take(tree: Path, root: Path) -> tuple[str, dict[str, object]]:
+    """The stored text naming how to take the tree: the athlos of a job worktree, the tree for the main checkout."""
+    if tree == park.project_trees(root)[0]:
+        return "write_take_tree", {}
+    unit = park.worktree_unit(tree)
+    if unit is not None and tree.parent.name == park._WORKTREES_DIR:
+        return "write_take_job", {"ergon": unit[0], "number": unit[1]}
+    return "write_take_other", {}
 
 
 def _prepare(request: SendRequest, peer: Peer, brief: str, context: Context) -> Assignment:
@@ -1365,10 +1406,11 @@ def route_headless(
 
     Controlling and unconfirmed: nothing is launched; the brief and the command are printed and the round
     record ``<dev root>/.local/route/rounds/<call_id>.json`` reads ``draft``. Otherwise the athlos lease of
-    the site's root, when it is a job worktree, is held for the launch's duration.
+    the site's root, when it is a job worktree, is taken through the tree check — so the launch does not
+    write beside another session — and released after it, only when it was taken here.
 
     Raises:
-        park.ParkError: another session holds the athlos.
+        park.ParkError: another session holds the athlos or the tree.
         routing.LaunchModeError: the launch layer refuses the launch.
     """
     data = data or read_data()
@@ -1389,7 +1431,7 @@ def route_headless(
     taken = False
     if folder is not None:
         taken = park.read_lease(folder, texts) is None
-        park.acquire_lease(folder, work.holder, texts, site.lease)
+        park.hold_unit_in_tree(folder, work.holder, park.TreeContext(site.root, texts, site.lease))
     try:
         result = launcher(request, registry, stored, site)
     finally:

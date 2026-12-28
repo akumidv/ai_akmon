@@ -170,6 +170,19 @@
     "ergon_closed": "ergon {{ergon}} is closed and keeps its id and name; write under another id or name",
     "close_held": "{{unit}} is held by {{holder}}; close it after that session releases it, or ask the owner",
     "close_exists": "ergon {{ergon}} was not closed: {{target}} already exists",
-    "close_failed": "ergon {{ergon}} was not closed: {{reason}}"
+    "close_failed": "ergon {{ergon}} was not closed: {{reason}}",
+    "tree_held": "{{unit}} is held by {{holder}}; make a worktree: {{command}}",
+    "tree_unclaimed": "{{tree}} has uncommitted changes ({{paths}}) and no lease; make a worktree: {{command}}, or say they are your own with --own-changes",
+    "tree_in_worktree": "the tree lease is for the main checkout; hold the worktree's athlos instead",
+    "hold_tree_with_id": "--tree takes no id; use --tree alone or an id alone",
+    "hold_id_needs_number": "--own-changes needs --number with an id; it names the tree of an athlos",
+    "hold_neither_id_nor_tree": "hold needs an id or --tree",
+    "hold_number_with_tree": "--number is for an athlos of an id; --tree takes neither",
+    "no_tree_holder": "the tree has no holder file",
+    "bad_lease_file": "{{path}}: the lease file cannot be read"
+  },
+  "tree": {
+    "worktree_placeholder": "git worktree add .worktrees/<ergon>-<name>.<n> -b _aitna/<ergon>-<name>.<n>",
+    "no_lease": "{{unit}}: the tree is not free, no lease taken"
   }
 }

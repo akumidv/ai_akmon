@@ -5,6 +5,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -184,4 +185,175 @@ test("test_command_line", () => {
   assert.equal(refused.code, 1);
   assert.equal(refused.stderr.split("error: ").length - 1, TEXTS.report_sections.length);
   assert.equal(run(["check-brief", path.join(dir, "none.md"), "--root", dir]).code, 1);
+});
+
+/**
+ * @param {string} body
+ * @returns {Record<string, string>}
+ */
+function scopeSections(body) {
+  return { ...BRIEF_SECTIONS, Scope: `Checkpoint: meta/.ergon/A1-x/1/s1.md\n${body}` };
+}
+
+/**
+ * @param {string} body
+ * @param {string} dir
+ * @returns {string[]} the problems of a refused Scope, in order
+ */
+function scopeProblems(body, dir) {
+  try {
+    checkBrief(document(scopeSections(body)), dir, TEXTS);
+  } catch (exc) {
+    assert.ok(exc instanceof BriefError);
+    return exc.problems.filter((problem) => problem.includes(", which is outside"));
+  }
+  return assert.fail("the brief was not refused");
+}
+
+/**
+ * Runs `body` with HOME set to `home`, restored afterwards.
+ * @param {string} home
+ * @param {() => void} body
+ */
+function withHome(home, body) {
+  const saved = process.env.HOME;
+  process.env.HOME = home;
+  try {
+    body();
+  } finally {
+    if (saved === undefined) {
+      delete process.env.HOME;
+    } else {
+      process.env.HOME = saved;
+    }
+  }
+}
+
+test("test_a_scope_outside_the_project", () => {
+  const dir = root();
+  withHome(path.join(path.dirname(dir), "outside-home"), () => {
+    const problems = scopeProblems("- `~/.tmp/x`\n- /tmp/x\n- `../sibling/x`\n- /tmp/x", dir);
+    assert.equal(problems.length, 3);
+    const names = ["~/.tmp/x", "/tmp/x", "../sibling/x"];
+    names.forEach((name, index) => {
+      assert.ok(problems[index].includes(`Scope names ${name},`));
+      assert.ok(problems[index].includes(".tmp/"));
+      assert.ok(problems[index].includes("Out of scope"));
+    });
+  });
+});
+
+test("test_the_main_checkout_is_inside", () => {
+  const dir = tempDir("brief-mc-");
+  const main = path.join(dir, "my proj");
+  fs.mkdirSync(path.join(main, "docs", "adr"), { recursive: true });
+  fs.mkdirSync(path.join(main, "docs", "design"));
+  fs.writeFileSync(path.join(main, "docs", "adr", "a.md"), "adr\n");
+  fs.writeFileSync(path.join(main, "docs", "design", "d.md"), "design\n");
+  /** @param {string[]} args */
+  const git = (args) => {
+    const done = spawnSync("git", ["-C", main, ...args], {
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: "t",
+        GIT_AUTHOR_EMAIL: "t@t",
+        GIT_COMMITTER_NAME: "t",
+        GIT_COMMITTER_EMAIL: "t@t",
+        GIT_CONFIG_GLOBAL: "/dev/null",
+      },
+      stdio: "pipe",
+    });
+    assert.equal(done.status, 0, done.stderr.toString());
+  };
+  git(["init", "-q", "-b", "main"]);
+  git(["add", "."]);
+  git(["commit", "-qm", "i"]);
+  const worktree = path.join(main, ".worktrees", "A98-x.1");
+  git(["worktree", "add", "-q", worktree, "-b", "_aitna/A98-x.1"]);
+  const scope = `Checkpoint: ${main}/_aitna/.ergon/A98-x/1/handover/3/REPORT.md\nOwns tools/x.py.`;
+  checkBrief(document({ ...BRIEF_SECTIONS, Scope: scope }), worktree, TEXTS);
+  const climbing = "Checkpoint: ../../_aitna/.ergon/A98-x/1/handover/3/REPORT.md";
+  checkBrief(document({ ...BRIEF_SECTIONS, Scope: climbing }), worktree, TEXTS);
+  const [problem] = scopeProblems("- ../../../x", worktree);
+  assert.ok(problem.includes("Scope names ../../../x,"));
+});
+
+test("test_a_scope_path_word", () => {
+  const dir = root();
+  withHome(path.join(path.dirname(dir), "outside-home"), () => {
+    /** @param {string} body */
+    const accepted = (body) => checkBrief(document(scopeSections(body)), dir, TEXTS);
+    /** @param {string} body @returns {string} */
+    const refused = (body) => {
+      try {
+        checkBrief(document(scopeSections(body)), dir, TEXTS);
+      } catch (exc) {
+        assert.ok(exc instanceof BriefError);
+        return exc.message;
+      }
+      return assert.fail("the brief was not refused");
+    };
+    accepted("- types `/clear` and /compact");
+    accepted("- `//x/y` comment");
+    accepted("- about ~5 files, `~`, `~bob/x`, `~x/y`");
+    accepted("- / and 1/2");
+    accepted("- https://a.example/tmp/x and http://b/c");
+    accepted("- src/a.py and src/../src/a");
+    assert.ok(refused("- `/tmp`").includes("Scope names /tmp,"));
+    assert.ok(refused("- /tmp/x.").includes("Scope names /tmp/x,"));
+    assert.ok(refused("- /tmp/y:").includes("Scope names /tmp/y,"));
+    assert.ok(refused("- `~/x`").includes("Scope names ~/x,"));
+    assert.ok(refused("- ~/").includes("Scope names ~/,"));
+    assert.ok(refused("- `$HOME/x`").includes("Scope names $HOME/x,"));
+    assert.ok(refused("- `${HOME}/y`").includes("Scope names ${HOME}/y,"));
+    assert.ok(refused("- file:///tmp/x").includes("Scope names file:///tmp/x,"));
+  });
+});
+
+test("test_a_scope_tree_path_with_a_space", () => {
+  const dir = tempDir("brief-space-");
+  const project = path.join(dir, "my proj");
+  fs.mkdirSync(path.join(project, "docs", "adr"), { recursive: true });
+  fs.mkdirSync(path.join(project, "docs", "design"));
+  fs.writeFileSync(path.join(project, "docs", "adr", "a.md"), "adr\n");
+  fs.writeFileSync(path.join(project, "docs", "design", "d.md"), "design\n");
+  checkBrief(document(scopeSections(`- write in ${project}/src only\n- ${project} itself`)), project, TEXTS);
+  try {
+    checkBrief(document(scopeSections(`- \`${project}2/x\``)), project, TEXTS);
+  } catch (exc) {
+    assert.ok(exc instanceof BriefError);
+    assert.ok(exc.message.includes(`Scope names ${project}2/x,`));
+    return;
+  }
+  assert.fail("the brief was not refused");
+});
+
+test("test_scope_paths_read_trees_once", () => {
+  const dir = tempDir("brief-trees-");
+  fs.mkdirSync(path.join(dir, "docs", "adr"), { recursive: true });
+  fs.mkdirSync(path.join(dir, "docs", "design"));
+  fs.writeFileSync(path.join(dir, "docs", "adr", "a.md"), "adr\n");
+  fs.writeFileSync(path.join(dir, "docs", "design", "d.md"), "design\n");
+  const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+  const bin = path.join(dir, "bin");
+  fs.mkdirSync(bin);
+  const counter = path.join(dir, "git-calls");
+  fs.writeFileSync(path.join(bin, "git"), `#!/bin/sh\necho called >> ${counter}\nexec ${realGit} "$@"\n`, {
+    mode: 0o755,
+  });
+  const savedPath = process.env.PATH;
+  process.env.PATH = `${bin}:${savedPath}`;
+  try {
+    checkBrief(document(BRIEF_SECTIONS), dir, TEXTS);
+    assert.ok(!fs.existsSync(counter), "the trees were read without a path that needs them");
+    assert.throws(() => checkBrief(document(scopeSections("- `/tmp/x`")), dir, TEXTS), BriefError);
+    const calls = fs
+      .readFileSync(counter, "utf8")
+      .split("\n")
+      .filter((line) => line !== "");
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0] === "called");
+  } finally {
+    process.env.PATH = savedPath;
+  }
 });

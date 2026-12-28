@@ -3,12 +3,20 @@
 from __future__ import annotations
 
 import importlib.util
+import os
+import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
 _AKMON = Path(__file__).resolve().parents[2]
+_TOOLS = _AKMON / "tools"
+for _entry in (_TOOLS, _TOOLS / "park", _TOOLS / "tasks"):
+    if str(_entry) not in sys.path:
+        sys.path.insert(0, str(_entry))
+
+import task_check  # noqa: E402
 
 
 def _load():
@@ -143,3 +151,107 @@ def test_command_line(root: Path, tmp_path: Path, capsys: pytest.CaptureFixture[
     assert brief.main(["check-report", str(bad), "--root", str(root)]) == 1
     assert capsys.readouterr().err.count("error: ") == len(TEXTS["report_sections"])
     assert brief.main(["check-brief", str(tmp_path / "none.md"), "--root", str(root)]) == 1
+
+
+def _git(repo: Path, *args: str) -> None:
+    env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@t",
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": "t@t",
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+    }
+    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, env=env)
+
+
+def _scope(body: str) -> dict[str, str]:
+    """``BRIEF_SECTIONS`` whose Scope holds the checkpoint line and ``body``."""
+    return _with(BRIEF_SECTIONS, "Scope", f"Checkpoint: meta/.ergon/A1-x/1/s1.md\n{body}")
+
+
+def test_a_scope_outside_the_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """R3.1: a Scope naming a path outside the project is refused, the path as written, each once."""
+    monkeypatch.setenv("HOME", str(tmp_path.parent / "outside-home"))
+    scope = "- `~/.tmp/x`\n- /tmp/x\n- `../sibling/x`\n- /tmp/x"
+    with pytest.raises(brief.BriefError) as caught:
+        brief.check_brief(_document(_scope(scope)), tmp_path, TEXTS)
+    problems = [problem for problem in caught.value.problems if ", which is outside" in problem]
+    assert len(problems) == 3
+    for name, problem in zip(("~/.tmp/x", "/tmp/x", "../sibling/x"), problems, strict=True):
+        assert f"Scope names {name}," in problem
+        assert ".tmp/" in problem and "Out of scope" in problem
+
+
+def test_the_main_checkout_is_inside(tmp_path: Path) -> None:
+    """R3.2: a brief for a linked worktree passes when its checkpoint sits in the main checkout's ergon."""
+    main = tmp_path / "my proj"
+    (main / "docs" / "adr").mkdir(parents=True)
+    (main / "docs" / "design").mkdir()
+    (main / "docs" / "adr" / "a.md").write_text("adr\n", encoding="utf-8")
+    (main / "docs" / "design" / "d.md").write_text("design\n", encoding="utf-8")
+    _git(main, "init", "-q", "-b", "main")
+    _git(main, "add", ".")
+    _git(main, "commit", "-qm", "i")
+    worktree = main / ".worktrees" / "A98-x.1"
+    _git(main, "worktree", "add", "-q", str(worktree), "-b", "_aitna/A98-x.1")
+    scope = f"Checkpoint: {main}/_aitna/.ergon/A98-x/1/handover/3/REPORT.md\nOwns tools/x.py."
+    brief.check_brief(_document(_with(BRIEF_SECTIONS, "Scope", scope)), worktree, TEXTS)
+    climbing = "Checkpoint: ../../_aitna/.ergon/A98-x/1/handover/3/REPORT.md"
+    brief.check_brief(_document(_with(BRIEF_SECTIONS, "Scope", climbing)), worktree, TEXTS)
+    assert "Scope names ../../../x," in _refusal(_document(_scope("- ../../../x")), worktree)
+
+
+def test_a_scope_path_word(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """What is a path in Scope: the word rules of the design, each once."""
+    monkeypatch.setenv("HOME", str(root.parent / "outside-home"))
+
+    def accepted(body: str) -> None:
+        brief.check_brief(_document(_scope(body)), root, TEXTS)
+
+    def refused(body: str) -> str:
+        return _refusal(_document(_scope(body)), root)
+
+    accepted("- types `/clear` and /compact")
+    accepted("- `//x/y` comment")
+    accepted("- about ~5 files, `~`, `~bob/x`, `~x/y`")
+    accepted("- / and 1/2")
+    accepted("- https://a.example/tmp/x and http://b/c")
+    accepted("- src/a.py and src/../src/a")
+    assert "Scope names /tmp," in refused("- `/tmp`")
+    assert "Scope names /tmp/x," in refused("- /tmp/x.")
+    assert "Scope names /tmp/y," in refused("- /tmp/y:")
+    assert "Scope names ~/x," in refused("- `~/x`")
+    assert "Scope names ~/," in refused("- ~/")
+    assert "Scope names $HOME/x," in refused("- `$HOME/x`")
+    assert "Scope names ${HOME}/y," in refused("- `${HOME}/y`")
+    assert "Scope names file:///tmp/x," in refused("- file:///tmp/x")
+
+
+def test_a_scope_tree_path_with_a_space(tmp_path: Path) -> None:
+    """A tree whose path holds white space is read whole: the word continues after the tree path."""
+    root = tmp_path / "my proj"
+    (root / "docs" / "adr").mkdir(parents=True)
+    (root / "docs" / "design").mkdir()
+    (root / "docs" / "adr" / "a.md").write_text("adr\n", encoding="utf-8")
+    (root / "docs" / "design" / "d.md").write_text("design\n", encoding="utf-8")
+    brief.check_brief(_document(_scope(f"- write in {root}/src only\n- {root} itself")), root, TEXTS)
+    message = _refusal(_document(_scope(f"- `{root}2/x`")), root)
+    assert f"Scope names {root}2/x," in message
+
+
+def test_scope_paths_read_trees_once(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The trees are read once for a check, and only when Scope holds a path that needs them."""
+    calls: list[Path] = []
+    real = task_check.park.project_trees
+
+    def counting(path: Path):
+        calls.append(path)
+        return real(path)
+
+    monkeypatch.setattr(task_check.park, "project_trees", counting)
+    brief.check_brief(_document(BRIEF_SECTIONS), root, TEXTS)
+    assert calls == []
+    with pytest.raises(brief.BriefError):
+        brief.check_brief(_document(_scope("- `/tmp/x`")), root, TEXTS)
+    assert len(calls) == 1
